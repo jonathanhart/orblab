@@ -1529,6 +1529,15 @@ void main() {
     const per = k => (PROF[k] / PROF.frames).toFixed(2);
     const pre = document.createElement("pre"); pre.id = "bench";
     pre.textContent = "BENCH total=" + ((now() - t0) / 60).toFixed(2) + "ms points=" + per("points") + " lines=" + per("lines") + " dots=" + per("dots") + " rays=" + per("rays") + " palette=" + per("palette");
+    // The hex field on the GPU, at 4 rays per pixel (videos) and 1 (previews). Reading one pixel back
+    // after each frame makes the timing wait for the GPU to actually finish.
+    if (hexGL) {
+      const px = new Uint8Array(4), stepWas = S.step; S.step = 9;
+      const gpu = aa => { hexAA = aa; drawBackdrop(2.5); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        const g0 = now(); for (let i = 0; i < 30; i++) { drawBackdrop(2.5 + i / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } return ((now() - g0) / 30).toFixed(2); };
+      pre.textContent += " | HEX aa4=" + gpu(4) + "ms aa1=" + gpu(1) + "ms";
+      hexAA = 4; S.step = stepWas;
+    }
     document.body.appendChild(pre);
   }
   const report = (id, text) => { const pre = document.createElement("pre"); pre.id = id; pre.textContent = text; document.body.appendChild(pre); console.log(text); };
