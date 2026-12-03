@@ -12,11 +12,21 @@ export function renderTakeAudio(tk: Take, tl: Timeline): Float32Array {
   for (const [s, axis, note, vel, durS, pan = 0] of tk.notes) {
     const gl = Math.cos((pan + 1) * Math.PI / 4), gr = Math.sin((pan + 1) * Math.PI / 4);
     const f = 440 * 2 ** ((note - 69) / 12), v = vel / 127, dur = Math.max(0.06, durS / sr);
-    const len = Math.ceil((dur + 0.02) * sr), i0 = start + Math.round(s * sr / tk.sampleRate);
+    const len = Math.ceil((dur + (axis === 4 ? 1.2 : 0.02)) * sr), i0 = start + Math.round(s * sr / tk.sampleRate);
     let ph = 0, lp = 0, bp = 0;
     for (let i = 0; i < len && i0 + i < frames; i++) {
       const t = i / sr;
       ph = (ph + f / sr) % 1;
+      if (axis === 4) {
+        // Rhodes: a two-operator FM tine (bright attack mellowing out), a slow decay while held,
+        // a short release, and the suitcase tremolo panning it gently left and right.
+        const held = t < dur, rel = held ? 1 : Math.exp(-(t - dur) / 0.35);
+        const idx = 0.35 + 1.8 * Math.exp(-t / 0.35);
+        const y = Math.sin(2 * Math.PI * f * t + idx * Math.sin(2 * Math.PI * f * t)) * Math.min(1, t / 0.003) * Math.exp(-t / 2.4) * rel * 0.11 * v;
+        const trem = 0.5 + 0.35 * Math.sin(2 * Math.PI * 4.6 * t);
+        out[2 * (i0 + i)] += y * (1 - trem) * 1.4; out[2 * (i0 + i) + 1] += y * trem * 1.4;
+        continue;
+      }
       if (axis === 3) {
         // Bass: a sine with an 808-style pitch drop and a touch of drive, held for most of the bar.
         const fb = f * (1 + 0.5 * Math.exp(-t / 0.012));

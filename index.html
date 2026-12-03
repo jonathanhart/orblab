@@ -136,7 +136,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   const S = {
     step: 1, playing: true, trace: true, t: 0,
     count: 1400, layout: "grid", lines: 0.35, slide: 0, flow: 0.6, curl: 0.25, lineGlow: 0.8, trails: 0.3, bandGain: 1.0, kickGain: 1.0, sparkle: 0.8, patternMix: 0.35,
-    voices: 1, poly: 3, tempo: 130, gridSize: 0.5, swim: 1, noteLen: 1, scale: "minor", root: "0", axes: "xyz", quant: "16", bass: 0.8,
+    voices: 1, poly: 3, tempo: 130, gridSize: 0.5, swim: 1, noteLen: 1, scale: "minor", root: "0", axes: "xyz", quant: "16", bass: 0.8, keys: 0.7,
     spin: 0.35, tilt: 0.45,
     dist: 2.6,
     freq: 4.2, speed: 1.0, threshold: -0.3, bumps: 0.06,
@@ -291,6 +291,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
         "Now the picture makes the music. The orb swims slowly through an invisible lattice of planes filling space along x, y and z. Every time a lit bead passes through a plane, that's a note.",
         "The lattice is the key. The planes aren't evenly spaced: each plane is one note of the scale, placed by its pitch. Whole steps get a full gap, half steps get half a gap, and one octave spans twelve half-steps of space. A bead can only ever cross notes that are in the key. Change the scale and the lattice reshapes itself.",
         "Underneath, the whole orb is a note too. Its centre drifts slowly through the same lattice, and on every bar a deep bass (MIDI channel 4) plays the x-plane the centre is sitting in. When the orb pushes through a plane, the bass kicks to that degree of the scale. Behind the orb, a field of hexagonal columns shows it: each bass hit sends a ring of columns rising out from under the orb, and each key change turns the field's waves to a new heading.",
+        "Above it, Rhodes chords float in and out of the same fabric. Its four wave trains are the four voices of a chord (the 3rd, 5th, 7th and 9th over the bass, MIDI channel 5): a voice sounds while its wave has a crest under the orb, and the crests of sounding voices glow warm on the hex tops.",
         "Which axis a bead crosses picks the instrument (x is MIDI channel 1, y is channel 2, z is channel 3). Which plane it crosses picks the pitch. How fast it's moving and how bright it is set the velocity. Crossings are gathered and released on a 16th-note grid at your tempo, keeping the strongest few per step. It starts as a roar: dial back the dots that can play until a riff appears.",
       ],
       formula: "plane of a point c (per axis, g = one whole tone):\n  octave = floor(c ÷ 6g)\n  degree = how many scale notes sit at or below\n           (c − octave·6g) ÷ (g/2) half-steps\n  plane k = octave · notes_in_scale + degree\n\ncrossing:  k(this frame) ≠ k(last frame)\nnote:      root + base + 12·octave + scale[degree]",
@@ -305,6 +306,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
         { key: "scale", label: "Scale", type: "select", options: [["minor", "Minor (acid)"], ["phrygian", "Phrygian"], ["penta", "Minor pentatonic"], ["dorian", "Dorian"], ["chromatic", "Chromatic"]] },
         { key: "root", label: "Key", type: "select", options: ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"].map((n, i) => [String(i), n]) },
         { key: "axes", label: "Axes", type: "select", options: [["xyz", "x, y and z"], ["x", "x only (bass)"], ["xy", "x and y"], ["y", "y only (lead)"]] },
+        { key: "keys", label: "Rhodes chords", min: 0, max: 1, step: 0.01, fmt: v => Math.round(v * 100) + "%" },
         { key: "bass", label: "Background bass", min: 0, max: 1, step: 0.01, fmt: v => Math.round(v * 100) + "%" },
         { key: "quant", label: "Timing", type: "select", options: [["16", "Quantized to 16ths"], ["free", "Free (every crossing, as it happens)"]] },
       ],
@@ -548,8 +550,9 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   const SCALES = { minor: [0, 2, 3, 5, 7, 8, 10], phrygian: [0, 1, 3, 5, 7, 8, 10], penta: [0, 3, 5, 7, 10], dorian: [0, 2, 3, 5, 7, 9, 10], chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] };
   const AXIS_BASE = [36, 60, 48];   // x: bass (C2), y: lead (C4), z: middle voice (C3)
   const BASS_AXIS = 3, BASS_DEFAULT = 0.8; // MIDI channel 4
+  const KEYS_AXIS = 4, KEYS_DEFAULT = 0.7; // MIDI channel 5
   const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-  const SEQ = { on: false, acc: 0, stepN: 0, bassHits: 0, bassK: null, bassT0: -9, bassDeg: 0, bassPrevDeg: 0, bassKeyT0: -9, prevK: new Int32Array(0), prevC: new Float32Array(0), pend: [new Map(), new Map(), new Map()],
+  const SEQ = { on: false, acc: 0, stepN: 0, bassHits: 0, keys: [null, null, null, null], keysOffT: [-9, -9, -9, -9], keysOffVel: [0, 0, 0, 0], bassK: null, bassT0: -9, bassDeg: 0, bassPrevDeg: 0, bassKeyT0: -9, prevK: new Int32Array(0), prevC: new Float32Array(0), pend: [new Map(), new Map(), new Map()],
     flashes: [], fired: 0, rate: 0, lastNote: "", midi: null, out: null, outs: [], midiMsg: "" };
 
   /** Plane index along one axis: planes sit at the scale's notes, half a grid unit per half-step. */
@@ -629,6 +632,66 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
     SEQ.bassK = k; SEQ.bassT0 = S.t - late; SEQ.bassHits++;
   }
 
+  // ---------- Rhodes chords from the fabric's waves ----------
+  // Four wave trains roll across the hex fabric (see surface() in the shader; fieldWaves below is
+  // the same equation). Each is one voice of a chord: the 3rd, 5th, 7th and 9th stacked on the
+  // bass's degree. On every beat, a voice whose wave has a crest under the orb floats in (struck
+  // as hard as the crest is high), and fades out when the trough comes. Same pitch: it just sustains.
+  const KEY_STACK = [2, 4, 6, 8];
+  function fieldKey(t) {
+    const kAge = Math.max(0, t - SEQ.bassKeyT0), kMix = Math.min(1, kAge / 0.7), sm = kMix * kMix * (3 - 2 * kMix);
+    return SEQ.bassPrevDeg + (SEQ.bassDeg - SEQ.bassPrevDeg) * sm;
+  }
+  function fieldPitch(t) { return 0.14 * Math.sin(0.23 * t) + 0.06 * Math.sin(0.61 * t + 2.0); }
+  function fieldCam(t) { const C = swimCentre(t); return [C[0] * 1.6, C[2] * 1.6 + 0.6 * t]; }
+  /** The field point under the centre of the screen (the shader's gPivot). */
+  function fieldPivot(t) {
+    const [cx, cz] = fieldCam(t), fy = -0.82 + fieldPitch(t), l = Math.hypot(0.12, fy, 1);
+    const k = -4 / (fy / l);
+    return [cx + 0.12 / l * k, cz - 3.4 + 1 / l * k];
+  }
+  /** The four wave trains' phase (−1…1) at field point c: the shader's trainWave(). */
+  function fieldWaves(c, t) {
+    const key = fieldKey(t) * 0.8975979, out = [];
+    for (let i = 0; i < 4; i++) {
+      const a = key + i * 1.73 + 0.6 * Math.sin(t * (0.05 + 0.03 * i) + i * 2.1);
+      const k = 0.34 + 0.17 * i, w = (0.26 - 0.04 * i) * (i % 2 === 0 ? 1 : -1);
+      out.push(Math.sin((c[0] * Math.cos(a) + c[1] * Math.sin(a)) * k + t * w + i * 1.7));
+    }
+    return out;
+  }
+  function keyOff(i, at) {
+    const v = SEQ.keys[i];
+    if (!v) return;
+    if (TAKE.mode) TAKE.notes.push([v.at, KEYS_AXIS, v.note, v.vel, at - v.at, 0]);
+    if (TAKE.mode !== "replay" && SEQ.out) try { SEQ.out.send([0x80 | KEYS_AXIS, v.note, 0]); } catch (e) {}
+    SEQ.keysOffT[i] = S.t; SEQ.keysOffVel[i] = v.vel;
+    SEQ.keys[i] = null;
+  }
+  /** Release every held chord voice now (end of a take, sequencer stopped). */
+  function keysRelease() { const at = Math.round((S.t - TAKE.t0) * SR); for (let i = 0; i < 4; i++) keyOff(i, at); }
+  function fireKeys(late) {
+    const at = Math.round((S.t - late - TAKE.t0) * SR);
+    const waves = fieldWaves(fieldPivot(S.t - late), S.t - late);
+    const sc = SCALES[S.scale], n = sc.length;
+    for (let i = 0; i < 4; i++) {
+      const s = waves[i], v = SEQ.keys[i];
+      const deg = SEQ.bassDeg + KEY_STACK[i];
+      const note = Math.min(127, 48 + Number(S.root) + sc[deg % n] + 12 * Math.floor(deg / n));
+      const on = S.keys > 0 && (v ? s > 0.1 : s > 0.3); // in on a crest, out on the trough
+      if (v && (!on || v.note !== note)) keyOff(i, at);
+      if (on && !SEQ.keys[i]) {
+        const vel = Math.round(Math.max(20, Math.min(110, (30 + 70 * s) * S.keys)));
+        SEQ.keys[i] = { note, vel, at };
+        if (TAKE.mode !== "replay" && SEQ.out) try { SEQ.out.send([0x90 | KEYS_AXIS, note, vel]); } catch (e) {}
+      }
+    }
+  }
+  /** How much each chord voice should glow on the fabric right now (0…1). */
+  function keysGlow(t) {
+    return SEQ.keys.map((v, i) => v ? v.vel / 110 : (SEQ.keysOffVel[i] / 110) * Math.exp(-1.5 * Math.max(0, t - SEQ.keysOffT[i])));
+  }
+
   function tickSequencer(dt) {
     if (!SEQ.on) return;
     if (S.quant === "free") return;
@@ -637,6 +700,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
     while (SEQ.acc >= stepDur) {
       SEQ.acc -= stepDur;
       if (SEQ.stepN % 16 === 0) fireBass(stepDur, SEQ.acc);
+      if (SEQ.stepN % 4 === 0) fireKeys(SEQ.acc);
       SEQ.stepN++;
       fireStep(stepDur, SEQ.acc);
     }
@@ -713,6 +777,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
       // Don't wait on resume(): it only matters for the preview synth, and never settles without a real click.
       ensureAudio().resume().catch(() => {});
       SEQ.on = !SEQ.on; SEQ.acc = 0; SEQ.stepN = 0; logEv("seq", SEQ.on); resetLattice();
+      if (!SEQ.on) keysRelease();
       if (SEQ.on && !S.playing) { S.playing = true; syncPlay(); }
       if (SEQ.on) initMidi();
       syncMidiUI();
@@ -735,7 +800,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   const gl = bgEl.getContext("webgl", { preserveDrawingBuffer: true, antialias: false, alpha: false });
   const HEX_FS = `
 precision highp float;
-uniform vec2 uRes; uniform float uT, uHitT, uKey, uBright, uSpin, uPitch, uRoll; uniform vec2 uCam;
+uniform vec2 uRes; uniform float uT, uHitT, uKey, uBright, uSpin, uPitch, uRoll; uniform vec4 uVoices; uniform vec2 uCam;
 vec2 gPivot;   // the field point under the centre of the screen: the field turns about it
 // A field of solid hexagonal prisms, each tilted as one rigid body, ray traced exactly.
 // Every prism tilts to follow one smooth surface, so the field moves like a fabric.
@@ -765,14 +830,16 @@ vec3 rot(vec3 v, vec3 a, float t) { float c = cos(t), s = sin(t); return v * c +
 // speed, alternating which way they travel; two circular swells radiating from points that
 // wander across the field; and a ring rolling outward from under the orb on each bass hit.
 // No per-prism randomness: neighbours always move together.
+// Wave train i's phase (−1…1) at c. The Rhodes chords read these same four waves under the orb
+// (fieldWaves in the page script), one chord voice per wave.
+float trainWave(float fi, vec2 c) {
+  float a = uKey * 0.8975979 + fi * 1.73 + 0.6 * sin(uT * (0.05 + 0.03 * fi) + fi * 2.1);
+  float k = 0.34 + 0.17 * fi, w = (0.26 - 0.04 * fi) * (mod(fi, 2.0) < 0.5 ? 1.0 : -1.0);
+  return sin(dot(c, vec2(cos(a), sin(a))) * k + uT * w + fi * 1.7);
+}
 float surface(vec2 c) {
-  float key = uKey * 0.8975979, h = 0.0;
-  for (int i = 0; i < 4; i++) {
-    float fi = float(i);
-    float a = key + fi * 1.73 + 0.6 * sin(uT * (0.05 + 0.03 * fi) + fi * 2.1);
-    float k = 0.34 + 0.17 * fi, w = (0.26 - 0.04 * fi) * (mod(fi, 2.0) < 0.5 ? 1.0 : -1.0);
-    h += (0.34 / (1.0 + 0.45 * fi)) * sin(dot(c, vec2(cos(a), sin(a))) * k + uT * w + fi * 1.7);
-  }
+  float h = 0.0;
+  for (int i = 0; i < 4; i++) { float fi = float(i); h += (0.34 / (1.0 + 0.45 * fi)) * trainWave(fi, c); }
   for (int j = 0; j < 2; j++) {
     float fj = float(j);
     vec2 src = gPivot + 7.0 * vec2(sin(uT * 0.05 + fj * 2.0), cos(uT * 0.04 + fj * 3.0));
@@ -816,7 +883,7 @@ float prism(vec2 c, vec3 ro, vec3 rd, out vec3 nW, out vec3 pL) {
   pL.y = nL.y > 0.5 ? 2.0 : L - pL.y;   // on the top face: 2 (marker); on a wall: depth below the top
   return tn;
 }
-vec3 shade(vec3 nW, vec3 pL, float t) {
+vec3 shade(vec3 nW, vec3 pL, float t, vec2 c) {
   vec3 Lg = normalize(vec3(-0.45, 0.85, -0.3));
   vec3 col;
   if (pL.y > 1.5) {
@@ -826,6 +893,10 @@ vec3 shade(vec3 nW, vec3 pL, float t) {
     float spec = pow(clamp(dot(reflect(-Lg, nW), vec3(0.0, 0.6, -0.8)), 0.0, 1.0), 14.0);
     col = TOP * (0.5 + 0.55 * lit) + 0.16 * spec;
     col *= 0.92 + 0.08 * smoothstep(R, R - 0.06, e);
+    // Chord voices that are sounding glow faintly warm along their wave's crests.
+    float glow = 0.0;
+    for (int i = 0; i < 4; i++) glow += uVoices[i] * smoothstep(0.3, 1.0, trainWave(float(i), c));
+    col += glow * vec3(0.30, 0.16, 0.13);
   } else {
     float wrap = clamp((dot(nW, Lg) + 0.6) / 1.6, 0.0, 1.0);
     // Stem: each wall keeps its own shade, and fades steadily darker the further it is below the
@@ -846,7 +917,7 @@ vec3 trace(vec2 uv) {
   ro.xz = gPivot + vec2(cs * o.x - sn * o.y, sn * o.x + cs * o.y);
   rd.xz = vec2(cs * rd.x - sn * rd.z, sn * rd.x + cs * rd.z);
   vec2 c = cellCentre(ro.xz);
-  float best = 1e9; vec3 bn = vec3(0.0), bp = vec3(0.0);
+  float best = 1e9; vec3 bn = vec3(0.0), bp = vec3(0.0); vec2 bc = vec2(0.0);
   for (int k = 0; k < 70; k++) {
     // Leaving this cell: which wall, and how far.
     vec2 rel = ro.xz - c;
@@ -865,13 +936,13 @@ vec3 trace(vec2 uv) {
       if (j == 4) cc -= N1; if (j == 5) cc += N2; if (j == 6) cc -= N2;
       vec3 n, p;
       float t = prism(cc, ro, rd, n, p);
-      if (t > 0.0 && t < best) { best = t; bn = n; bp = p; }
+      if (t > 0.0 && t < best) { best = t; bn = n; bp = p; bc = cc; }
     }
     if (best <= tExit) break;                         // nothing later can be nearer
     if (ro.y + rd.y * tExit < -3.5 || tExit > 40.0) break;
     c = nextC;
   }
-  if (best < 1e8) return shade(bn, bp, best);
+  if (best < 1e8) return shade(bn, bp, best, bc);
   return mix(GAP, HAZE, clamp(1.0 + rd.y * 1.5, 0.0, 1.0));
 }
 void main() {
@@ -896,7 +967,7 @@ void main() {
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(prog, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const u = {}; for (const n of ["uRes", "uT", "uHitT", "uKey", "uBright", "uCam", "uSpin", "uPitch", "uRoll"]) u[n] = gl.getUniformLocation(prog, n);
+    const u = {}; for (const n of ["uRes", "uT", "uHitT", "uKey", "uBright", "uCam", "uSpin", "uPitch", "uRoll", "uVoices"]) u[n] = gl.getUniformLocation(prog, n);
     return u;
   })();
   function drawBackdrop(t) {
@@ -909,16 +980,17 @@ void main() {
     gl.uniform2f(hexGL.uRes, W, H);
     gl.uniform1f(hexGL.uT, t);
     gl.uniform1f(hexGL.uHitT, SEQ.bassT0);
-    gl.uniform1f(hexGL.uKey, SEQ.bassPrevDeg + (SEQ.bassDeg - SEQ.bassPrevDeg) * sm);
+    gl.uniform1f(hexGL.uKey, fieldKey(t));
+    gl.uniform4fv(hexGL.uVoices, keysGlow(t));
     gl.uniform1f(hexGL.uBright, 0.75 * S.bass);
     // The spin swings like a pendulum that never repeats: it turns one way, slows to a crawl, stops
     // and reverses, clockwise to counter-clockwise and back. How far each swing goes (1.2 to 4 rad)
     // and how long it takes (roughly 25 to 40 s) keep drifting, with a quicker shiver on top, so
     // it never settles into a pattern. A bass hit lurches it a little in whichever way it is turning.
     gl.uniform1f(hexGL.uSpin, fieldSpin(t));
-    gl.uniform1f(hexGL.uPitch, 0.14 * Math.sin(0.23 * t) + 0.06 * Math.sin(0.61 * t + 2.0));
+    gl.uniform1f(hexGL.uPitch, fieldPitch(t));
     gl.uniform1f(hexGL.uRoll, 0.12 * Math.sin(0.19 * t + 0.7) + 0.05 * Math.sin(0.53 * t));
-    gl.uniform2f(hexGL.uCam, C[0] * 1.6, C[2] * 1.6 + 0.6 * t);
+    gl.uniform2f(hexGL.uCam, ...fieldCam(t));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   function fieldSpin(t) {
@@ -1243,7 +1315,7 @@ void main() {
     if (op[1] === "p") { S[op[2]] = op[3]; return; }
     if (op[2] === "buildPoints") buildPoints();
     else if (op[2] === "resetLattice") resetLattice();
-    else if (op[2] === "seq") { SEQ.on = op[3]; SEQ.acc = 0; SEQ.stepN = 0; }
+    else if (op[2] === "seq") { SEQ.on = op[3]; SEQ.acc = 0; SEQ.stepN = 0; if (!SEQ.on) keysRelease(); }
   }
 
   // The same clean slate at the start of a take and of its replay: seed, lattice, sequencer,
@@ -1251,6 +1323,7 @@ void main() {
   function cleanSlate(seed) {
     seedRng(seed);
     SEQ.prevK = new Int32Array(0); SEQ.pend.forEach(m => m.clear()); SEQ.acc = 0; SEQ.stepN = 0; SEQ.bassK = null; SEQ.bassT0 = -9; SEQ.bassHits = 0; SEQ.bassDeg = 0; SEQ.bassPrevDeg = 0; SEQ.bassKeyT0 = -9; SEQ.flashes = [];
+    SEQ.keys = [null, null, null, null]; SEQ.keysOffT = [-9, -9, -9, -9]; SEQ.keysOffVel = [0, 0, 0, 0];
     AUD.raw.fill(0); AUD.bands.fill(0); AUD.peak.fill(0.05); AUD.ripples = [];
     AUD.lastKick = -9; AUD.lowAvg = 0; AUD.lowPrev = 0; AUD.loud = 0; AUD.high = 0;
     actx.globalCompositeOperation = "source-over"; actx.globalAlpha = 1; actx.fillStyle = "#000"; actx.fillRect(0, 0, W, H);
@@ -1275,6 +1348,7 @@ void main() {
       start: TAKE.start, ops: TAKE.ops, notes: TAKE.notes };
   }
   async function stopTake() {
+    keysRelease();
     TAKE.mode = "";
     const data = takeData(), json = JSON.stringify(data);
     const secs = (data.ticks / TICK_HZ).toFixed(1);
@@ -1300,6 +1374,7 @@ void main() {
     TAKE.mode = "replay";
     Object.assign(S, tk.start.S); S.t = tk.start.t; S.playing = true;
     if (!("bass" in tk.start.S)) S.bass = BASS_DEFAULT; // take predates the bass
+    if (!("keys" in tk.start.S)) S.keys = KEYS_DEFAULT; // take predates the chords
     const startS = { ...S };
     buildPoints(); updatePalette(); setStep(S.step);
     cleanSlate(tk.seed);
@@ -1316,6 +1391,7 @@ void main() {
       if (onTick) await onTick(k);
       else if (k % 120 === 119) await new Promise(r => setTimeout(r));
     }
+    keysRelease();
     const notes = TAKE.notes;
     TAKE.mode = "";
     return { notes, hash: h.toString(16).padStart(8, "0"), startS };
@@ -1323,7 +1399,7 @@ void main() {
   function compareNotes(want, got) {
     // A take older than something the sim now does is compared on what it has: no bass notes if it
     // predates the bass, and only the fields it logged (e.g. no pan).
-    if (!want.some(x => x[1] === BASS_AXIS)) got = got.filter(x => x[1] !== BASS_AXIS);
+    for (const ax of [BASS_AXIS, KEYS_AXIS]) if (!want.some(x => x[1] === ax)) got = got.filter(x => x[1] !== ax);
     const n = Math.max(want.length, got.length);
     for (let i = 0; i < n; i++) if (!want[i] || !got[i] || String(want[i]) !== String(got[i].slice(0, want[i].length))) return { ok: false, at: i, want: want[i], got: got[i] };
     return { ok: true };
@@ -1429,6 +1505,7 @@ void main() {
       480: () => { S.scale = "phrygian"; resetLattice(); },
     };
     for (let k = 0; k < 720; k++) { if (script[k]) script[k](); simTick(); }
+    keysRelease();
     TAKE.mode = "";
     const tk = JSON.parse(JSON.stringify(takeData()));
     const r1 = await replayTake(tk), r2 = await replayTake(tk);
