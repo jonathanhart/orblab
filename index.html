@@ -736,15 +736,18 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   const HEX_FS = `
 precision highp float;
 uniform vec2 uRes; uniform float uT, uHitT, uKey, uBright; uniform vec2 uCam;
-// Exact ray tracing through a hex grid, no marching: walk the ray from cell to cell, and in each
-// cell intersect it with that cell's column, a hexagonal prism, as three pairs of parallel walls
-// plus a top. Columns are glassy: each pixel gathers light front to back through every column it
-// passes (the same picture as painting them back to front). Four rays per pixel keep edges smooth.
+// A field of solid hexagonal prisms, each tilted as one rigid body, ray traced exactly.
+// One equation per prism: carry the ray into the prism's own (rotated) frame, intersect it with an
+// upright hex prism there (three pairs of parallel walls plus top and bottom), and rotate the hit
+// normal back. The top is always a perfect regular hexagon, whatever the tilt.
+// The ray walks the hex grid cell by cell. A tilted prism leans into its neighbours' cells but
+// never two cells over (reach \u2248 0.46 + L\u00B7sin(tilt) < 1.15), so testing each visited cell's prism
+// and its six neighbours' finds every prism that can touch that cell: the first hit is exact.
 const vec2 HS = vec2(1.0, 1.7320508);
-const float COL_R = 0.465;           // column inradius (cell inradius is 0.5; the rest is the gap)
-const float FLOOR = -2.0;
-const vec3 HAZE = vec3(0.10, 0.17, 0.34), GAP = vec3(0.03, 0.06, 0.15);
-const vec3 TOP = vec3(0.60, 0.82, 1.0), WALL = vec3(0.30, 0.50, 0.86);
+const float R = 0.40;                // prism inradius; cells are 0.5, the rest is the gap
+const float L = 0.9;                 // prism half-length
+const vec3 HAZE = vec3(0.10, 0.17, 0.34), GAP = vec3(0.025, 0.05, 0.13);
+const vec3 TOP = vec3(0.62, 0.83, 1.0), WALL = vec3(0.30, 0.50, 0.86);
 vec2 N0 = vec2(1.0, 0.0), N1 = vec2(0.5, 0.8660254), N2 = vec2(-0.5, 0.8660254);
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec2 cellCentre(vec2 p) {
@@ -752,84 +755,99 @@ vec2 cellCentre(vec2 p) {
   vec4 h = vec4(p - c.xy * HS, p - (c.zw + 0.5) * HS);
   return dot(h.xy, h.xy) < dot(h.zw, h.zw) ? c.xy * HS : (c.zw + 0.5) * HS;
 }
-// A gently rolling surface, not spikes: a slow swell whose heading is the bass's scale degree,
-// a small float per column, and a ring rising out from under the orb on each bass hit.
-// Each column's top is cut at its own angle (up to ~26°), leaning its own way and slowly wobbling,
-// so the field floats instead of standing to attention. Still one flat face, so still exact.
-vec3 topNormal(vec2 c) {
-  float r = hash(floor(c * 2.0 + 0.5) + 17.0), r2 = hash(floor(c * 2.0 + 0.5) + 41.0);
-  float tilt = 0.26 + 0.2 * sin(uT * 0.3 + r * 6.2831);
-  float dir = r2 * 6.2831 + 0.5 * sin(uT * 0.21 + r2 * 9.0);
-  return vec3(sin(tilt) * cos(dir), cos(tilt), sin(tilt) * sin(dir));
-}
-float height(vec2 c) {
-  float r = hash(floor(c * 2.0 + 0.5));
-  float bob = 0.28 * sin(uT * 0.35 + r * 6.2831) + 0.35 * (r - 0.5);
+// Rotate v about unit axis a by angle t (Rodrigues).
+vec3 rot(vec3 v, vec3 a, float t) { float c = cos(t), s = sin(t); return v * c + cross(a, v) * s + a * dot(a, v) * (1.0 - c); }
+// Where the top of the prism in cell c sits: a gentle swell whose heading is the bass's scale
+// degree, a small float of its own, and a ring rising out from under the orb on each bass hit.
+float height(vec2 c, float r) {
   float ang = uKey * 0.8975979;
   float swell = 0.5 * sin(dot(c, vec2(cos(ang), sin(ang))) * 0.42 + uT * 0.22);
+  float bob = 0.2 * sin(uT * 0.35 + r * 6.2831);
   float age = uT - uHitT, d = length(c - uCam);
   float ring = age >= 0.0 ? 0.55 * exp(-pow((d - age * 2.4) / 1.1, 2.0)) * exp(-age * 0.7) : 0.0;
-  return bob + swell + ring;
+  return swell + bob + ring;
 }
-vec3 shade(vec3 p, vec3 n, vec2 c, float top, float t) {
-  vec2 q = p.xz - c;
-  vec3 L = normalize(vec3(-0.45, 0.85, -0.3));
-  float e = max(max(abs(dot(q, N0)), abs(dot(q, N1))), abs(dot(q, N2)));
+// Ray vs the prism of cell c. Returns hit distance (or -1), the world normal and the hit point in
+// the prism's own frame (for the rim).
+float prism(vec2 c, vec3 ro, vec3 rd, out vec3 nW, out vec3 pL) {
+  vec2 id = floor(c * 2.0 + 0.5);
+  float r = hash(id), r2 = hash(id + 41.0);
+  float tilt = 0.10 + 0.16 * (0.5 + 0.5 * sin(uT * 0.3 + r * 6.2831));      // about 6\u00B0 to 15\u00B0
+  float dir = r2 * 6.2831 + 0.5 * sin(uT * 0.21 + r2 * 9.0);
+  vec3 ax = vec3(cos(dir), 0.0, sin(dir));
+  vec3 up = rot(vec3(0.0, 1.0, 0.0), ax, tilt);
+  vec3 P = vec3(c.x, height(c, r), c.y) - up * L;                             // prism centre
+  vec3 o = rot(ro - P, ax, -tilt), d = rot(rd, ax, -tilt);
+  float tn = -1e9, tf = 1e9; vec3 nL = vec3(0.0);
+  // top and bottom: |y| \u2264 L
+  if (abs(d.y) > 1e-6) {
+    float t1 = (-L - o.y) / d.y, t2 = (L - o.y) / d.y;
+    if (min(t1, t2) > tn) { tn = min(t1, t2); nL = vec3(0.0, -sign(d.y), 0.0); }
+    tf = min(tf, max(t1, t2));
+  } else if (abs(o.y) > L) return -1.0;
+  // three pairs of walls: |xz\u00B7N\u1D62| \u2264 R
+  for (int i = 0; i < 3; i++) {
+    vec2 N = i == 0 ? N0 : (i == 1 ? N1 : N2);
+    float a = dot(o.xz, N), sp = dot(d.xz, N);
+    if (abs(sp) < 1e-6) { if (abs(a) > R) return -1.0; continue; }
+    float t1 = (-R - a) / sp, t2 = (R - a) / sp;
+    if (min(t1, t2) > tn) { tn = min(t1, t2); nL = vec3(N.x, 0.0, N.y) * -sign(sp); }
+    tf = min(tf, max(t1, t2));
+  }
+  if (tn > tf || tn <= 0.0) return -1.0;
+  pL = o + d * tn;
+  nW = rot(nL, ax, tilt);
+  pL.y = nL.y > 0.5 ? 2.0 : L - pL.y;   // on the top face: 2 (marker); on a wall: depth below the top
+  return tn;
+}
+vec3 shade(vec3 nW, vec3 pL, float t) {
+  vec3 Lg = normalize(vec3(-0.45, 0.85, -0.3));
   vec3 col;
-  if (n.y > 0.5) {
-    // Top: soft pastel, a little brighter toward the middle and on the taller columns.
-    float lit = clamp(dot(n, L), 0.0, 1.0), spec = pow(clamp(dot(reflect(-L, n), vec3(0.0, 0.6, -0.8)), 0.0, 1.0), 12.0);
-    col = TOP * (0.45 + 0.6 * lit) * (0.88 + 0.12 * (1.0 - e / COL_R)) + 0.18 * spec;
-    col += smoothstep(COL_R - 0.05, COL_R, e) * 0.10;                         // soft rim, not a line
+  if (pL.y > 1.5) {
+    // Top: a perfect hexagon, lit by its own tilt, with a soft rim inside its edge.
+    float e = max(max(abs(dot(pL.xz, N0)), abs(dot(pL.xz, N1))), abs(dot(pL.xz, N2)));
+    float lit = clamp(dot(nW, Lg), 0.0, 1.0);
+    float spec = pow(clamp(dot(reflect(-Lg, nW), vec3(0.0, 0.6, -0.8)), 0.0, 1.0), 14.0);
+    col = TOP * (0.5 + 0.55 * lit) + 0.16 * spec;
+    col *= 0.92 + 0.08 * smoothstep(R, R - 0.06, e);
   } else {
-    // Wall: wrapped light so no wall goes black, fading into the gap colour toward the floor.
-    float wrap = clamp((dot(n, L) + 0.6) / 1.6, 0.0, 1.0);
-    col = WALL * (0.45 + 0.65 * wrap);
-    col = mix(GAP, col, clamp(1.0 - (top - p.y) * 0.45, 0.0, 1.0));
+    float wrap = clamp((dot(nW, Lg) + 0.6) / 1.6, 0.0, 1.0);
+    col = mix(WALL * (0.45 + 0.6 * wrap), GAP, clamp(pL.y * 0.55, 0.0, 1.0));
   }
   return mix(col, HAZE, 1.0 - exp(-t * 0.05));
 }
 vec3 trace(vec2 uv) {
   vec3 ro = vec3(uCam.x, 4.0, uCam.y - 3.4);
-  vec3 fw = normalize(vec3(0.12, -0.82, 1.0)), rt = normalize(cross(vec3(0, 1, 0), fw)), up = cross(fw, rt);
-  vec3 rd = normalize(fw * 1.25 + uv.x * rt + uv.y * up);
+  vec3 fw = normalize(vec3(0.12, -0.82, 1.0)), rt = normalize(cross(vec3(0, 1, 0), fw)), upv = cross(fw, rt);
+  vec3 rd = normalize(fw * 1.25 + uv.x * rt + upv * uv.y);
   vec2 c = cellCentre(ro.xz);
-  vec3 acc = vec3(0.0); float A = 0.0;    // light gathered so far, and how opaque the pixel already is
-  for (int k = 0; k < 90; k++) {
+  float best = 1e9; vec3 bn = vec3(0.0), bp = vec3(0.0);
+  for (int k = 0; k < 70; k++) {
+    // Leaving this cell: which wall, and how far.
     vec2 rel = ro.xz - c;
-    float h = height(c);
-    float tn = -1e9, tf = 1e9; vec3 n = vec3(0.0, 1.0, 0.0);
-    // Floor: y ≥ FLOOR.
-    float tyf = (FLOOR - ro.y) / rd.y;
-    if (rd.y < 0.0) tf = min(tf, tyf); else tn = max(tn, tyf);
-    // Top: the half-space under this column's tilted top face, through (centre, h).
-    vec3 nT = topNormal(c);
-    float dn = dot(rd, nT), dd = dot(vec3(c.x, h, c.y) - ro, nT);
-    if (abs(dn) < 1e-6) { if (dd < 0.0) tf = -1.0; }
-    else if (dn < 0.0) { float tp = dd / dn; if (tp > tn) { tn = tp; n = nT; } }
-    else tf = min(tf, dd / dn);
     float tExit = 1e9; vec2 nextC = c;
     for (int i = 0; i < 3; i++) {
       vec2 N = i == 0 ? N0 : (i == 1 ? N1 : N2);
-      float a = dot(rel, N), sp = dot(rd.xz, N);
-      if (abs(sp) < 1e-6) { if (abs(a) > COL_R) tf = -1.0; continue; }
-      float t1 = (-COL_R - a) / sp, t2 = (COL_R - a) / sp;
-      float tin = min(t1, t2);
-      if (tin > tn) { tn = tin; n = vec3(N.x, 0.0, N.y) * -sign(sp); }
-      tf = min(tf, max(t1, t2));
-      float te = ((sp > 0.0 ? 0.5 : -0.5) - a) / sp;                     // leaving this cell
+      float sp = dot(rd.xz, N);
+      if (abs(sp) < 1e-6) continue;
+      float te = ((sp > 0.0 ? 0.5 : -0.5) - dot(rel, N)) / sp;
       if (te < tExit) { tExit = te; nextC = c + N * sign(sp); }
     }
-    if (tn <= tf && tn > 0.0) {
-      float alpha = 1.0;   // solid: the nearest column owns the pixel, same as painting back to front
-      acc += (1.0 - A) * alpha * shade(ro + rd * tn, n, c, h, tn);
-      A += (1.0 - A) * alpha;
-      if (A > 0.96) break;
+    // This cell's prism and its six neighbours' (any of them may lean into this cell).
+    for (int j = 0; j < 7; j++) {
+      vec2 cc = c;
+      if (j == 1) cc += N0; if (j == 2) cc -= N0; if (j == 3) cc += N1;
+      if (j == 4) cc -= N1; if (j == 5) cc += N2; if (j == 6) cc -= N2;
+      vec3 n, p;
+      float t = prism(cc, ro, rd, n, p);
+      if (t > 0.0 && t < best) { best = t; bn = n; bp = p; }
     }
-    if (ro.y + rd.y * tExit < FLOOR || tExit > 45.0) break;
+    if (best <= tExit) break;                         // nothing later can be nearer
+    if (ro.y + rd.y * tExit < -3.5 || tExit > 40.0) break;
     c = nextC;
   }
-  return acc + (1.0 - A) * mix(GAP, HAZE, clamp(1.0 + rd.y * 1.5, 0.0, 1.0));
+  if (best < 1e8) return shade(bn, bp, best);
+  return mix(GAP, HAZE, clamp(1.0 + rd.y * 1.5, 0.0, 1.0));
 }
 void main() {
   vec3 col = vec3(0.0);
