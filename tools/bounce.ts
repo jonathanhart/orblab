@@ -12,6 +12,7 @@
 //    AAC 48 kHz, -14 LUFS, BT.709, faststart
 import { takeToMidi, type Take } from "./take2mid";
 import { renderTakeAudio, wav } from "./synth";
+import { rename } from "node:fs/promises";
 
 const root = `${import.meta.dir}/..`;
 const arg = Bun.argv[2];
@@ -118,7 +119,9 @@ console.log(`4 sync     click offsets ${offs.map(o => (o * 1000).toFixed(3) + " 
 // take's length plus one frame.
 const startSample = Math.round(tl.takeStartSec * tl.sampleRate);
 const durSec = r.sent / FPS, endSample = startSample + Math.round(durSec * tl.sampleRate);
-const outPath = `${base}.mp4`;
+// Write beside the target and rename over it: a player that has the old video open keeps its own
+// copy instead of reading a file that is being rewritten under it (one frozen frame, no sound).
+const outPath = `${base}.mp4`, tmpPath = `${base}.tmp.mp4`;
 const scale = Math.min(OUT.w, OUT.h); // the orb is square: fill the width, centre it on black
 await run(["ffmpeg", "-v", "error", "-y", "-i", rawVideo, "-i", wavPath,
   "-filter_complex",
@@ -128,7 +131,8 @@ await run(["ffmpeg", "-v", "error", "-y", "-i", rawVideo, "-i", wavPath,
   "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-crf", "17", "-r", String(FPS),
   "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
   "-c:a", "aac", "-b:a", "256k", "-ar", String(tl.sampleRate),
-  "-movflags", "+faststart", outPath]);
+  "-movflags", "+faststart", tmpPath]);
+await rename(tmpPath, outPath);
 
 const probe = JSON.parse(new TextDecoder().decode((await run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", outPath])).out));
 const v = probe.streams.find((s: any) => s.codec_type === "video"), a = probe.streams.find((s: any) => s.codec_type === "audio");
