@@ -1,5 +1,8 @@
 // One command from a recorded take to a shareable, synced MP4.
-//   bun tools/bounce.ts <take name | takes/<take>.json> [--fps 30]
+//   bun tools/bounce.ts <take name | takes/<take>.json> [--fps 30] [--length <seconds>]
+// --length longer than the take extends it: takes/<take>-<n>s.json replays the take and keeps the
+// sim running past where the recording stopped, with the last knob settings; the recorded part
+// is checked to still play exactly as recorded.
 //
 // 1. video: Chrome replays the take from its seed and knob log and streams each frame here,
 //    straight into ffmpeg; nothing is screen-recorded. The replay also hands back its notes.
@@ -16,9 +19,20 @@ import { rename } from "node:fs/promises";
 
 const root = `${import.meta.dir}/..`;
 const arg = Bun.argv[2];
-if (!arg) { console.error("usage: bun tools/bounce.ts <take> [--fps 30]"); process.exit(1); }
-const name = arg.replace(/^.*\//, "").replace(/\.json$/, "");
+if (!arg) { console.error("usage: bun tools/bounce.ts <take> [--fps 30] [--length <seconds>]"); process.exit(1); }
+let name = arg.replace(/^.*\//, "").replace(/\.json$/, "");
+const lenAt = Bun.argv.indexOf("--length"), LENGTH = lenAt > 0 ? Number(Bun.argv[lenAt + 1]) : 0;
 const fpsAt = Bun.argv.indexOf("--fps"), FPS = fpsAt > 0 ? Number(Bun.argv[fpsAt + 1]) : 30;
+if (LENGTH) {
+  const src: Take = await Bun.file(`${root}/takes/${name}.json`).json();
+  if (LENGTH * src.tickHz > src.ticks) {
+    const ext = `${name}-${LENGTH}s`, cutSample = Math.round(src.ticks / src.tickHz * src.sampleRate);
+    await Bun.write(`${root}/takes/${ext}.json`, JSON.stringify({ ...src, name: ext, ticks: Math.round(LENGTH * src.tickHz),
+      extendedFrom: { name, ticks: src.ticks, cutSample } }));
+    console.log(`0 extend   ${name} (${(src.ticks / src.tickHz).toFixed(1)}s) → ${ext} (${LENGTH}s)`);
+    name = ext;
+  }
+}
 const base = `${root}/takes/${name}`;
 const OUT = { w: 1080, h: 1920 };
 

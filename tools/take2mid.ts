@@ -9,7 +9,8 @@
 //                so drift shows up as a different offset at the end than at the start
 // Tracks x, y, z carry MIDI channels 1, 2, 3, one per orb axis, so each region drops onto its
 // Serum track in Orb_Synja.logicx; track bass is channel 4 (the orb's centre, once a bar), track
-// keys is channel 5 (Rhodes chords from the fabric's waves). The sync track is channel 10.
+// keys is channel 5 (Rhodes chords from the fabric's waves), track kick is channel 6. The sync
+// track is channel 10.
 
 export const PPQ = 960;
 export const SYNC_NOTE = 76, SYNC_CH = 9;
@@ -53,7 +54,7 @@ export function takeToMidi(tk: Take): { midi: Uint8Array; timeline: Timeline } {
   const takeStartTick = 2 * bar;
   const toTick = (sample: number) => takeStartTick + Math.round(sample / tk.sampleRate / secPerTick);
 
-  const axes: Ev[][] = [[], [], [], [], []];
+  const axes: Ev[][] = [[], [], [], [], [], []];
   let lastOff = takeStartTick;
   for (const [s, axis, note, vel, dur, pan = 0] of tk.notes) {
     const on = toTick(s), off = Math.max(on + 1, toTick(s + dur));
@@ -69,12 +70,12 @@ export function takeToMidi(tk: Take): { midi: Uint8Array; timeline: Timeline } {
     { tick: t + PPQ / 4, order: 0, bytes: [0x80 | SYNC_CH, SYNC_NOTE, 0] },
   ];
 
-  const header = [...text("MThd"), ...u32(6), 0, 1, 0, 7, (PPQ >> 8) & 255, PPQ & 255];
+  const header = [...text("MThd"), ...u32(6), 0, 1, 0, 8, (PPQ >> 8) & 255, PPQ & 255];
   const conductor = track(tk.name, [], [
     [0xff, 0x51, 3, (usPerQuarter >> 16) & 255, (usPerQuarter >> 8) & 255, usPerQuarter & 255],
     [0xff, 0x58, 4, 4, 2, 24, 8],
   ]);
-  const bytes = [...header, ...conductor, ...track("x", axes[0]), ...track("y", axes[1]), ...track("z", axes[2]), ...track("bass", axes[3]), ...track("keys", axes[4]),
+  const bytes = [...header, ...conductor, ...track("x", axes[0]), ...track("y", axes[1]), ...track("z", axes[2]), ...track("bass", axes[3]), ...track("keys", axes[4]), ...track("kick", axes[5]),
     ...track("sync", [...click(bar), ...click(endClick)])];
 
   return {

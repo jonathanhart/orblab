@@ -12,11 +12,18 @@ export function renderTakeAudio(tk: Take, tl: Timeline): Float32Array {
   for (const [s, axis, note, vel, durS, pan = 0] of tk.notes) {
     const gl = Math.cos((pan + 1) * Math.PI / 4), gr = Math.sin((pan + 1) * Math.PI / 4);
     const f = 440 * 2 ** ((note - 69) / 12), v = vel / 127, dur = Math.max(0.06, durS / sr);
-    const len = Math.ceil((dur + (axis === 4 ? 1.2 : 0.02)) * sr), i0 = start + Math.round(s * sr / tk.sampleRate);
-    let ph = 0, lp = 0, bp = 0;
+    const len = Math.ceil((axis === 5 ? 0.45 : dur + (axis === 4 ? 1.2 : 0.02)) * sr), i0 = start + Math.round(s * sr / tk.sampleRate);
+    let ph = 0, lp = 0, bp = 0, kp = 0;
     for (let i = 0; i < len && i0 + i < frames; i++) {
       const t = i / sr;
       ph = (ph + f / sr) % 1;
+      if (axis === 5) {
+        // Kick: a sine diving from 150 Hz to 48 Hz with a short click, gone in about a third of a second.
+        kp = (kp + (48 + 102 * Math.exp(-t / 0.03)) / sr) % 1;
+        const y = (Math.tanh(1.6 * Math.sin(2 * Math.PI * kp)) * Math.exp(-t / 0.18) + (t < 0.002 ? 0.4 : 0)) * 0.55 * v;
+        out[2 * (i0 + i)] += y; out[2 * (i0 + i) + 1] += y;
+        continue;
+      }
       if (axis === 4) {
         // Rhodes: a two-operator FM tine (bright attack mellowing out), a slow decay while held,
         // a short release, and the suitcase tremolo panning it gently left and right.

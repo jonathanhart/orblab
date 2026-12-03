@@ -136,7 +136,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   const S = {
     step: 1, playing: true, trace: true, t: 0,
     count: 1400, layout: "grid", lines: 0.35, slide: 0, flow: 0.6, curl: 0.25, lineGlow: 0.8, trails: 0.3, bandGain: 1.0, kickGain: 1.0, sparkle: 0.8, patternMix: 0.35,
-    voices: 1, poly: 3, tempo: 130, gridSize: 0.5, swim: 1, noteLen: 1, scale: "minor", root: "0", axes: "xyz", quant: "16", bass: 0.8, keys: 0.7,
+    voices: 1, poly: 3, tempo: 130, gridSize: 0.5, swim: 1, noteLen: 1, scale: "minor", root: "0", axes: "xyz", quant: "16", bass: 0.8, keys: 0.7, kick: 0.9,
     spin: 0.35, tilt: 0.45,
     dist: 2.6,
     freq: 4.2, speed: 1.0, threshold: -0.3, bumps: 0.06,
@@ -291,6 +291,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
         "Now the picture makes the music. The orb swims slowly through an invisible lattice of planes filling space along x, y and z. Every time a lit bead passes through a plane, that's a note.",
         "The lattice is the key. The planes aren't evenly spaced: each plane is one note of the scale, placed by its pitch. Whole steps get a full gap, half steps get half a gap, and one octave spans twelve half-steps of space. A bead can only ever cross notes that are in the key. Change the scale and the lattice reshapes itself.",
         "Underneath, the whole orb is a note too. Its centre drifts slowly through the same lattice, and on every bar a deep bass (MIDI channel 4) plays the x-plane the centre is sitting in. When the orb pushes through a plane, the bass kicks to that degree of the scale. Behind the orb, a field of hexagonal columns shows it: each bass hit sends a ring of columns rising out from under the orb, and each key change turns the field's waves to a new heading.",
+        "After four bars a kick comes in, four on the floor (MIDI channel 6), and the orb hears it: its kick ripples and ray pulses follow the real beat.",
         "Above it, Rhodes chords float in and out of the same fabric. Its four wave trains are the four voices of a chord (the 3rd, 5th, 7th and 9th over the bass, MIDI channel 5): a voice sounds while its wave has a crest under the orb, and the crests of sounding voices glow warm on the hex tops.",
         "Which axis a bead crosses picks the instrument (x is MIDI channel 1, y is channel 2, z is channel 3). Which plane it crosses picks the pitch. How fast it's moving and how bright it is set the velocity. Crossings are gathered and released on a 16th-note grid at your tempo, keeping the strongest few per step. It starts as a roar: dial back the dots that can play until a riff appears.",
       ],
@@ -306,6 +307,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
         { key: "scale", label: "Scale", type: "select", options: [["minor", "Minor (acid)"], ["phrygian", "Phrygian"], ["penta", "Minor pentatonic"], ["dorian", "Dorian"], ["chromatic", "Chromatic"]] },
         { key: "root", label: "Key", type: "select", options: ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"].map((n, i) => [String(i), n]) },
         { key: "axes", label: "Axes", type: "select", options: [["xyz", "x, y and z"], ["x", "x only (bass)"], ["xy", "x and y"], ["y", "y only (lead)"]] },
+        { key: "kick", label: "Kick (from bar 5)", min: 0, max: 1, step: 0.01, fmt: v => Math.round(v * 100) + "%" },
         { key: "keys", label: "Rhodes chords", min: 0, max: 1, step: 0.01, fmt: v => Math.round(v * 100) + "%" },
         { key: "bass", label: "Background bass", min: 0, max: 1, step: 0.01, fmt: v => Math.round(v * 100) + "%" },
         { key: "quant", label: "Timing", type: "select", options: [["16", "Quantized to 16ths"], ["free", "Free (every crossing, as it happens)"]] },
@@ -432,13 +434,14 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
         raw[b] = Math.max(0, (m + 90) / 70); // -90 dB → 0, -20 dB → 1
       }
     } else {
-      // Demo signal: a 303-style resonance sweeping, a kick every beat at 130 BPM, hats on the off-beat.
-      const tt = S.t, beat = 60 / 130, ph = (tt % beat) / beat;
+      // Built-in signal: a 303-style resonance sweeping, plus the kick that is actually playing (and
+      // hats on its off-beats), so the orb pulses with the beat from the moment it drops.
+      const tt = S.t, beat = 60 / S.tempo, ph = (tt - SEQ.kickT0) / beat, kickOn = ph < 1.5;
       const cutoff = 0.4 + 0.25 * Math.sin(tt * 0.9) + 0.1 * Math.sin(tt * 2.7);
       for (let b = 0; b < NB; b++) {
         const x = b / NB;
         raw[b] = 0.25 * Math.exp(-x * 3) + 0.9 * Math.exp(-(((x - cutoff) / 0.035) ** 2))
-          + (x < 0.12 ? Math.exp(-ph * 9) : 0) + (x > 0.8 ? 0.6 * Math.exp(-Math.abs(ph - 0.5) * 30) : 0);
+          + (kickOn && x < 0.12 ? Math.exp(-ph * 9) : 0) + (kickOn && x > 0.8 ? 0.6 * Math.exp(-Math.abs(ph - 0.5) * 30) : 0);
       }
     }
     // Contrast across the spectrum: each ring compared with the loudest band right now, squared,
@@ -551,8 +554,9 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   const AXIS_BASE = [36, 60, 48];   // x: bass (C2), y: lead (C4), z: middle voice (C3)
   const BASS_AXIS = 3, BASS_DEFAULT = 0.8; // MIDI channel 4
   const KEYS_AXIS = 4, KEYS_DEFAULT = 0.7; // MIDI channel 5
+  const KICK_AXIS = 5, KICK_DEFAULT = 0.9, KICK_NOTE = 36, KICK_FROM_STEP = 64; // MIDI channel 6, in from bar 5
   const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-  const SEQ = { on: false, acc: 0, stepN: 0, bassHits: 0, keys: [null, null, null, null], keysOffT: [-9, -9, -9, -9], keysOffVel: [0, 0, 0, 0], bassK: null, bassT0: -9, bassDeg: 0, bassPrevDeg: 0, bassKeyT0: -9, prevK: new Int32Array(0), prevC: new Float32Array(0), pend: [new Map(), new Map(), new Map()],
+  const SEQ = { on: false, acc: 0, stepN: 0, bassHits: 0, kickT0: -99, keys: [null, null, null, null], keysOffT: [-9, -9, -9, -9], keysOffVel: [0, 0, 0, 0], bassK: null, bassT0: -9, bassDeg: 0, bassPrevDeg: 0, bassKeyT0: -9, prevK: new Int32Array(0), prevC: new Float32Array(0), pend: [new Map(), new Map(), new Map()],
     flashes: [], fired: 0, rate: 0, lastNote: "", midi: null, out: null, outs: [], midiMsg: "" };
 
   /** Plane index along one axis: planes sit at the scale's notes, half a grid unit per half-step. */
@@ -692,6 +696,15 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
     return SEQ.keys.map((v, i) => v ? Math.min(1, Math.max(0, t - v.t) / 0.25) * v.vel / 110 : (SEQ.keysOffVel[i] / 110) * Math.exp(-1.5 * Math.max(0, t - SEQ.keysOffT[i])));
   }
 
+  /** Four on the floor, once the sequencer has run four bars; each bar's downbeat a little harder. */
+  function fireKick(stepDur, late) {
+    if (!(S.kick > 0) || SEQ.stepN < KICK_FROM_STEP) return;
+    const vel = Math.round((SEQ.stepN % 16 === 0 ? 127 : 108) * S.kick), at = Math.round((S.t - late - TAKE.t0) * SR), dur = stepDur * 0.9;
+    if (TAKE.mode) TAKE.notes.push([at, KICK_AXIS, KICK_NOTE, vel, Math.round(dur * SR), 0]);
+    if (TAKE.mode !== "replay") playNote(KICK_AXIS, KICK_NOTE, vel, dur, performance.now(), 0);
+    SEQ.kickT0 = S.t - late;
+  }
+
   function tickSequencer(dt) {
     if (!SEQ.on) return;
     if (S.quant === "free") return;
@@ -701,6 +714,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
       SEQ.acc -= stepDur;
       if (SEQ.stepN % 16 === 0) fireBass(stepDur, SEQ.acc);
       if (SEQ.stepN % 4 === 0) fireKeys(SEQ.acc);
+      if (SEQ.stepN % 4 === 0) fireKick(stepDur, SEQ.acc);
       SEQ.stepN++;
       fireStep(stepDur, SEQ.acc);
     }
@@ -723,9 +737,10 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   function previewVoice(axis, note, vel, dur, pan = 0) {
     const ctx = AUD.ctx, t0 = ctx.currentTime, f = 440 * 2 ** ((note - 69) / 12), v = vel / 127;
     const osc = ctx.createOscillator(), flt = ctx.createBiquadFilter(), amp = ctx.createGain();
-    osc.type = ["sawtooth", "square", "triangle", "sine"][axis];
+    osc.type = ["sawtooth", "square", "triangle", "sine", "sine", "sine"][axis];
     osc.frequency.value = f;
     flt.type = "lowpass"; flt.Q.value = axis === 0 ? 12 : 3;
+    if (axis === KICK_AXIS) { osc.frequency.setValueAtTime(150, t0); osc.frequency.exponentialRampToValueAtTime(48, t0 + 0.12); }
     if (axis === BASS_AXIS) { osc.frequency.setValueAtTime(f * 1.5, t0); osc.frequency.exponentialRampToValueAtTime(f, t0 + 0.04); } // 808-style drop
     flt.frequency.setValueAtTime(axis === 0 ? 300 + 2500 * v : 2400, t0);
     flt.frequency.exponentialRampToValueAtTime(axis === 0 ? 180 : 900, t0 + Math.max(0.05, dur));
@@ -1341,7 +1356,7 @@ void main() {
   // listening state and the trail buffer.
   function cleanSlate(seed) {
     seedRng(seed);
-    SEQ.prevK = new Int32Array(0); SEQ.pend.forEach(m => m.clear()); SEQ.acc = 0; SEQ.stepN = 0; SEQ.bassK = null; SEQ.bassT0 = -9; SEQ.bassHits = 0; SEQ.bassDeg = 0; SEQ.bassPrevDeg = 0; SEQ.bassKeyT0 = -9; SEQ.flashes = [];
+    SEQ.prevK = new Int32Array(0); SEQ.pend.forEach(m => m.clear()); SEQ.acc = 0; SEQ.stepN = 0; SEQ.bassK = null; SEQ.bassT0 = -9; SEQ.bassHits = 0; SEQ.bassDeg = 0; SEQ.bassPrevDeg = 0; SEQ.bassKeyT0 = -9; SEQ.kickT0 = -99; SEQ.flashes = [];
     SEQ.keys = [null, null, null, null]; SEQ.keysOffT = [-9, -9, -9, -9]; SEQ.keysOffVel = [0, 0, 0, 0];
     AUD.raw.fill(0); AUD.bands.fill(0); AUD.peak.fill(0.05); AUD.ripples = [];
     AUD.lastKick = -9; AUD.lowAvg = 0; AUD.lowPrev = 0; AUD.loud = 0; AUD.high = 0;
@@ -1394,6 +1409,7 @@ void main() {
     Object.assign(S, tk.start.S); S.t = tk.start.t; S.playing = true;
     if (!("bass" in tk.start.S)) S.bass = BASS_DEFAULT; // take predates the bass
     if (!("keys" in tk.start.S)) S.keys = KEYS_DEFAULT; // take predates the chords
+    if (!("kick" in tk.start.S)) S.kick = KICK_DEFAULT; // take predates the kick
     const startS = { ...S };
     buildPoints(); updatePalette(); setStep(S.step);
     cleanSlate(tk.seed);
@@ -1415,10 +1431,18 @@ void main() {
     TAKE.mode = "";
     return { notes, hash: h.toString(16).padStart(8, "0"), startS };
   }
-  function compareNotes(want, got) {
+  function compareNotes(want, got, ext) {
     // A take older than something the sim now does is compared on what it has: no bass notes if it
     // predates the bass, and only the fields it logged (e.g. no pan).
-    for (const ax of [BASS_AXIS, KEYS_AXIS]) if (!want.some(x => x[1] === ax)) got = got.filter(x => x[1] !== ax);
+    for (const ax of [BASS_AXIS, KEYS_AXIS, KICK_AXIS]) if (!want.some(x => x[1] === ax)) got = got.filter(x => x[1] !== ax);
+    // A take extended past its recording (tools/bounce.ts --length) must still play the recorded
+    // part exactly. Compare up to where the recording stopped, leaving out chord notes that were
+    // still ringing then (the recording released them at the stop; the extension lets them ring).
+    if (ext && !want.some(x => x[0] >= ext.cutSample)) {
+      const keep = x => x[0] < ext.cutSample && !(x[1] === KEYS_AXIS && x[0] + x[4] >= ext.cutSample - 1);
+      const order = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+      want = want.filter(keep).sort(order); got = got.filter(keep).sort(order);
+    }
     const n = Math.max(want.length, got.length);
     for (let i = 0; i < n; i++) if (!want[i] || !got[i] || String(want[i]) !== String(got[i].slice(0, want[i].length))) return { ok: false, at: i, want: want[i], got: got[i] };
     return { ok: true };
@@ -1555,7 +1579,7 @@ void main() {
     };
     let sent = 0;
     const r = await replayTake(tk, async k => { if ((k + 1) % every === 0) { await grab(); sent++; } }, async () => { await grab(); sent++; });
-    const notesOk = compareNotes(tk.notes, r.notes).ok;
+    const notesOk = compareNotes(tk.notes, r.notes, tk.extendedFrom).ok;
     await fetch("/render/end", { method: "POST", body: JSON.stringify({ sent, hash: r.hash, notesOk, notes: r.notes, startS: r.startS }) });
     report("render", `RENDER ${tk.name} frames=${sent}/${frames} fps=${fps} notes=${r.notes.length}/${tk.notes.length} hash=${r.hash}`);
     // Done: go fully idle, so a render tab left open doesn't keep animating the orb and shader.

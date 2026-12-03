@@ -34,6 +34,7 @@ function readMidi(b: Uint8Array) {
 // A synthetic take at 130 BPM: off-grid sample times on purpose, all three axes, plus a held note.
 const SR = 48000;
 const notes: Take["notes"] = [];
+for (let i = 0; i < 20; i++) notes.push([Math.round((7.38 + i * 0.4615384) * SR), 5, 36, i % 4 ? 108 : 127, Math.round(0.1 * SR), 0]); // kick
 for (let i = 0; i < 12; i++) notes.push([Math.round(i * 2.3 * SR) + 7, 4, 55 + (i % 9), 60, Math.round(3.1 * SR), 0]); // keys, held across beats
 for (let i = 0; i < 16; i++) notes.push([Math.round(i * 4 * 0.4615384 * SR), 3, 36 + (i % 7), 110, Math.round(1.7 * SR), 0]); // bass, once a bar
 for (let i = 0; i < 200; i++) notes.push([Math.round(i * 0.1153846 * SR) + (i % 7) * 13, i % 3, 40 + (i % 24), 30 + (i % 90), Math.round(0.11 * SR), Math.round((i / 100 - 1) * 1000) / 1000]);
@@ -49,15 +50,15 @@ test("type-1 file, 960 PPQ, one tempo from the take", () => {
 
 test("tracks x, y, z on channels 1-3 plus sync on channel 10", () => {
   const m = readMidi(takeToMidi(tk).midi);
-  expect(m.tracks.map(t => t.name)).toEqual(["t", "x", "y", "z", "bass", "keys", "sync"]);
-  [0, 1, 2, 3, 4].forEach(a => expect(m.tracks[a + 1].on.every(n => n.ch === a)).toBe(true));
-  expect(m.tracks[6].on.map(n => n.ch)).toEqual([SYNC_CH, SYNC_CH]);
+  expect(m.tracks.map(t => t.name)).toEqual(["t", "x", "y", "z", "bass", "keys", "kick", "sync"]);
+  [0, 1, 2, 3, 4, 5].forEach(a => expect(m.tracks[a + 1].on.every(n => n.ch === a)).toBe(true));
+  expect(m.tracks[7].on.map(n => n.ch)).toEqual([SYNC_CH, SYNC_CH]);
 });
 
 test("every note lands within 1 ms of its logged sample, and none are lost", () => {
   const { midi, timeline } = takeToMidi(tk);
   const m = readMidi(midi), secPerTick = m.usPerQuarter / 1e6 / m.ppq;
-  const got = m.tracks.slice(1, 6).flatMap(t => t.on).sort((a, b) => a.tick - b.tick || a.ch - b.ch);
+  const got = m.tracks.slice(1, 7).flatMap(t => t.on).sort((a, b) => a.tick - b.tick || a.ch - b.ch);
   expect(got.length).toBe(notes.length);
   let worst = 0;
   const want = [...notes].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -85,7 +86,7 @@ test("sync clicks bracket the take, on bar lines", () => {
 
 test("each note is panned by CC10 on its own tick, just before it sounds", () => {
   const m = readMidi(takeToMidi(tk).midi);
-  for (const t of m.tracks.slice(1, 6)) {
+  for (const t of m.tracks.slice(1, 7)) {
     expect(t.cc.length).toBe(t.on.length);
     t.on.forEach((n, i) => expect([t.cc[i].tick, t.cc[i].ch, t.cc[i].num]).toEqual([n.tick, n.ch, 10]));
   }
