@@ -1449,6 +1449,8 @@ void main() {
     const notesOk = compareNotes(tk.notes, r.notes).ok;
     await fetch("/render/end", { method: "POST", body: JSON.stringify({ sent, hash: r.hash, notesOk, notes: r.notes, startS: r.startS }) });
     report("render", `RENDER ${tk.name} frames=${sent}/${frames} fps=${fps} notes=${r.notes.length}/${tk.notes.length} hash=${r.hash}`);
+    // Done: go fully idle, so a render tab left open doesn't keep animating the orb and shader.
+    loopGen++; pulse.terminate(); S.playing = false;
   })();
   startLoop();
 })();
