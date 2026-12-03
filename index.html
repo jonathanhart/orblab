@@ -812,7 +812,10 @@ vec3 shade(vec3 nW, vec3 pL, float t) {
     col *= 0.92 + 0.08 * smoothstep(R, R - 0.06, e);
   } else {
     float wrap = clamp((dot(nW, Lg) + 0.6) / 1.6, 0.0, 1.0);
-    col = mix(WALL * (0.45 + 0.6 * wrap), GAP, clamp(pL.y * 0.55, 0.0, 1.0));
+    // Stem: each wall keeps its own shade, and fades steadily darker the further it is below the
+    // top (pL.y is that depth), down into the gaps. This is what gives the field its depth.
+    col = WALL * (0.42 + 0.45 * wrap) * exp(-pL.y * 1.7);
+    col = mix(GAP * 0.5, col, exp(-pL.y * 0.6));
   }
   return mix(col, HAZE, 1.0 - exp(-t * 0.05));
 }
