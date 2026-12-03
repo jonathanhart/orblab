@@ -737,6 +737,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
 precision highp float;
 uniform vec2 uRes; uniform float uT, uHitT, uKey, uBright; uniform vec2 uCam;
 // A field of solid hexagonal prisms, each tilted as one rigid body, ray traced exactly.
+// Every prism tilts to follow one smooth surface, so the field moves like a fabric.
 // One equation per prism: carry the ray into the prism's own (rotated) frame, intersect it with an
 // upright hex prism there (three pairs of parallel walls plus top and bottom), and rotate the hit
 // normal back. The top is always a perfect regular hexagon, whatever the tilt.
@@ -757,26 +758,27 @@ vec2 cellCentre(vec2 p) {
 }
 // Rotate v about unit axis a by angle t (Rodrigues).
 vec3 rot(vec3 v, vec3 a, float t) { float c = cos(t), s = sin(t); return v * c + cross(a, v) * s + a * dot(a, v) * (1.0 - c); }
-// Where the top of the prism in cell c sits: a gentle swell whose heading is the bass's scale
-// degree, a small float of its own, and a ring rising out from under the orb on each bass hit.
-float height(vec2 c, float r) {
+// The fabric: one smooth rolling surface that every prism sits on. Two slow swells (their heading
+// is the bass's scale degree, so a key change turns the whole fabric) and a ring rolling outward
+// from under the orb on each bass hit. No per-prism randomness: neighbours move together.
+float surface(vec2 c) {
   float ang = uKey * 0.8975979;
-  float swell = 0.5 * sin(dot(c, vec2(cos(ang), sin(ang))) * 0.42 + uT * 0.22);
-  float bob = 0.2 * sin(uT * 0.35 + r * 6.2831);
+  vec2 dA = vec2(cos(ang), sin(ang)), dB = vec2(cos(ang + 2.1), sin(ang + 2.1));
+  float swell = 0.45 * sin(dot(c, dA) * 0.42 + uT * 0.22) + 0.22 * sin(dot(c, dB) * 0.7 - uT * 0.17);
   float age = uT - uHitT, d = length(c - uCam);
   float ring = age >= 0.0 ? 0.55 * exp(-pow((d - age * 2.4) / 1.1, 2.0)) * exp(-age * 0.7) : 0.0;
-  return swell + bob + ring;
+  return swell + ring;
 }
 // Ray vs the prism of cell c. Returns hit distance (or -1), the world normal and the hit point in
 // the prism's own frame (for the rim).
 float prism(vec2 c, vec3 ro, vec3 rd, out vec3 nW, out vec3 pL) {
-  vec2 id = floor(c * 2.0 + 0.5);
-  float r = hash(id), r2 = hash(id + 41.0);
-  float tilt = 0.10 + 0.16 * (0.5 + 0.5 * sin(uT * 0.3 + r * 6.2831));      // about 6\u00B0 to 15\u00B0
-  float dir = r2 * 6.2831 + 0.5 * sin(uT * 0.21 + r2 * 9.0);
-  vec3 ax = vec3(cos(dir), 0.0, sin(dir));
-  vec3 up = rot(vec3(0.0, 1.0, 0.0), ax, tilt);
-  vec3 P = vec3(c.x, height(c, r), c.y) - up * L;                             // prism centre
+  // Tilt = the fabric's normal at this prism, from the surface's slope (central differences).
+  float h = surface(c);
+  vec2 g = vec2(surface(c + vec2(0.25, 0.0)) - surface(c - vec2(0.25, 0.0)), surface(c + vec2(0.0, 0.25)) - surface(c - vec2(0.0, 0.25))) / 0.5;
+  vec3 up = normalize(vec3(-g.x, 1.0, -g.y));
+  float tilt = acos(clamp(up.y, -1.0, 1.0));
+  vec3 ax = tilt > 1e-4 ? normalize(vec3(up.z, 0.0, -up.x)) : vec3(1.0, 0.0, 0.0);
+  vec3 P = vec3(c.x, h, c.y) - up * L;                             // prism centre
   vec3 o = rot(ro - P, ax, -tilt), d = rot(rd, ax, -tilt);
   float tn = -1e9, tf = 1e9; vec3 nL = vec3(0.0);
   // top and bottom: |y| \u2264 L
