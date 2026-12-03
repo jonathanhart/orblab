@@ -18,8 +18,16 @@ export const SYNC_NOTE = 76, SYNC_CH = 9;
 export type Take = {
   version: number; name: string; sampleRate: number; tickHz: number; seed: number; ticks: number;
   start: { S: { tempo: number } & Record<string, unknown>; t: number; seqOn: boolean };
-  ops: unknown[]; notes: [number, number, number, number, number, number?][]; // [sample, axis, note, vel, durSamples, pan -1..1]
+  ops: unknown[]; notes: [number, number, number, number, number, number?, number?][]; // [sample, axis, note, vel, durSamples, pan -1..1, depth -1 near..1 far]
 };
+
+// Hearing the sphere: a bead on the near face plays at its full velocity, one at the back of the
+// orb plays softer (and, on any synth that maps velocity to brightness, darker). Same formula as
+// depthVel in index.html; amount 0 leaves every note as struck.
+export const DEPTH_DEFAULT = 0.75;
+export const depthVel = (vel: number, z = -1, amount = DEPTH_DEFAULT) =>
+  Math.max(1, Math.round(vel * (1 - 0.7 * amount * (Math.max(-1, Math.min(1, z)) + 1) / 2)));
+export const depthOfTake = (tk: Take) => typeof tk.start.S.depth === "number" ? tk.start.S.depth : DEPTH_DEFAULT;
 
 export type Timeline = {
   take: string; sampleRate: number; tempo: number; usPerQuarter: number; ppq: number;
@@ -56,7 +64,9 @@ export function takeToMidi(tk: Take): { midi: Uint8Array; timeline: Timeline } {
 
   const axes: Ev[][] = [[], [], [], [], [], []];
   let lastOff = takeStartTick;
-  for (const [s, axis, note, vel, dur, pan = 0] of tk.notes) {
+  const depth = depthOfTake(tk);
+  for (const [s, axis, note, rawVel, dur, pan = 0, z] of tk.notes) {
+    const vel = depthVel(rawVel, z, depth);
     const on = toTick(s), off = Math.max(on + 1, toTick(s + dur));
     axes[axis].push({ tick: on, order: 1, bytes: [0xb0 | axis, 10, Math.round(64 + 63 * pan)] });
     axes[axis].push({ tick: on, order: 2, bytes: [0x90 | axis, note, vel] });

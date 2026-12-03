@@ -138,7 +138,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   const S = {
     step: 1, playing: true, trace: true, t: 0,
     count: 1400, layout: "grid", lines: 0.35, slide: 0, flow: 0.6, curl: 0.25, lineGlow: 0.8, trails: 0.3, bandGain: 1.0, kickGain: 1.0, sparkle: 0.8, patternMix: 0.35,
-    voices: 1, poly: 3, tempo: 130, gridSize: 0.5, swim: 1, noteLen: 1, scale: "minor", root: "0", axes: "xyz", quant: "16", bass: 0.8, keys: 0.7, kick: 0.9,
+    voices: 1, poly: 3, tempo: 130, gridSize: 0.5, swim: 1, noteLen: 1, scale: "minor", root: "0", axes: "xyz", quant: "16", bass: 0.8, keys: 0.7, kick: 0.9, depth: 0.75, keyTurn: 4,
     spin: 0.35, tilt: 0.45,
     dist: 2.6,
     freq: 4.2, speed: 1.0, threshold: -0.3, bumps: 0.06,
@@ -309,6 +309,8 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
         { key: "scale", label: "Scale", type: "select", options: [["minor", "Minor (acid)"], ["phrygian", "Phrygian"], ["penta", "Minor pentatonic"], ["dorian", "Dorian"], ["chromatic", "Chromatic"]] },
         { key: "root", label: "Key", type: "select", options: ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"].map((n, i) => [String(i), n]) },
         { key: "axes", label: "Axes", type: "select", options: [["xyz", "x, y and z"], ["x", "x only (bass)"], ["xy", "x and y"], ["y", "y only (lead)"]] },
+        { key: "depth", label: "Depth (near loud, far soft)", min: 0, max: 1, step: 0.01, fmt: v => Math.round(v * 100) + "%" },
+        { key: "keyTurn", label: "Field turn on a key change (s per half turn)", min: 1.2, max: 10, step: 0.1, fmt: v => v.toFixed(1) + " s" },
         { key: "kick", label: "Kick (from bar 5)", min: 0, max: 1, step: 0.01, fmt: v => Math.round(v * 100) + "%" },
         { key: "keys", label: "Rhodes chords", min: 0, max: 1, step: 0.01, fmt: v => Math.round(v * 100) + "%" },
         { key: "bass", label: "Background bass", min: 0, max: 1, step: 0.01, fmt: v => Math.round(v * 100) + "%" },
@@ -558,7 +560,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   const KEYS_AXIS = 4, KEYS_DEFAULT = 0.7; // MIDI channel 5
   const KICK_AXIS = 5, KICK_DEFAULT = 0.9, KICK_NOTE = 36, KICK_FROM_STEP = 64; // MIDI channel 6, in from bar 5
   const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-  const SEQ = { on: false, acc: 0, stepN: 0, bassHits: 0, kickT0: -99, keys: [null, null, null, null], keysOffT: [-9, -9, -9, -9], keysOffVel: [0, 0, 0, 0], bassK: null, bassT0: -9, bassDeg: 0, bassPrevDeg: 0, bassKeyT0: -9, prevK: new Int32Array(0), prevC: new Float32Array(0), pend: [new Map(), new Map(), new Map()],
+  const SEQ = { on: false, acc: 0, stepN: 0, bassHits: 0, kickT0: -99, keys: [null, null, null, null], keysOffT: [-9, -9, -9, -9], keysOffVel: [0, 0, 0, 0], bassK: null, bassT0: -9, bassDeg: 0, keyFrom: 0, keyTo: 0, keyDur: 1, bassKeyT0: -9, prevK: new Int32Array(0), prevC: new Float32Array(0), pend: [new Map(), new Map(), new Map()],
     flashes: [], fired: 0, rate: 0, lastNote: "", midi: null, out: null, outs: [], midiMsg: "" };
 
   /** Plane index along one axis: planes sit at the scale's notes, half a grid unit per half-step. */
@@ -582,6 +584,11 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
 
   // Stereo: where the bead is, left to right across the screen, as it crosses. -1 hard left, +1 hard right.
   const panOf = x => Math.round(Math.max(-1, Math.min(1, x)) * 1000) / 1000;
+  // Depth: how far into the screen the bead is as it crosses, -1 the near face, +1 the back of the orb.
+  // Logged with the note and applied only on the way out (velocity), so it never changes which
+  // notes the sim plays: old takes still replay note for note and pick it up when re-bounced.
+  // Same formula as depthVel in tools/take2mid.ts.
+  const depthVel = (vel, z, amount) => Math.max(1, Math.round(vel * (1 - 0.7 * amount * (Math.max(-1, Math.min(1, z)) + 1) / 2)));
   /** Called once per frame from render with every bead's rotated (orb-centred) position. */
   function detectCrossings(items, t, dt) {
     const n = items.length;
@@ -598,7 +605,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
           const speed = Math.abs(w[a] - SEQ.prevC[j]) / Math.max(dt, 1 / 240);
           const vel = Math.round(Math.max(20, Math.min(127, 30 + 60 * Math.min(1, it.bright) + 40 * Math.min(1, speed / 2))));
           const note = planeNote(a, plane), m = SEQ.pend[a], prev = m.get(note);
-          if (!prev || prev.vel < vel) m.set(note, { vel, at: [w[0], w[1], w[2]], plane, axis: a, pan: panOf(it.x1) });
+          if (!prev || prev.vel < vel) m.set(note, { vel, at: [w[0], w[1], w[2]], plane, axis: a, pan: panOf(it.x1), z: panOf(it.z2) });
         }
         SEQ.prevK[j] = k; SEQ.prevC[j] = w[a];
       }
@@ -613,8 +620,8 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
     for (let a = 0; a < 3; a++) {
       const chosen = [...SEQ.pend[a].entries()].sort((p, q) => q[1].vel - p[1].vel).slice(0, S.poly);
       for (const [note, ev] of chosen) {
-        if (TAKE.mode) TAKE.notes.push([at, a, note, ev.vel, durS, ev.pan]);
-        if (TAKE.mode !== "replay") playNote(a, note, ev.vel, stepDur * S.noteLen, now, ev.pan);
+        if (TAKE.mode) TAKE.notes.push([at, a, note, ev.vel, durS, ev.pan, ev.z]);
+        if (TAKE.mode !== "replay") playNote(a, note, depthVel(ev.vel, ev.z, S.depth), stepDur * S.noteLen, now, ev.pan);
         SEQ.flashes.push({ axis: a, plane: ev.plane, at: ev.at, t0: S.t });
         SEQ.fired++;
         SEQ.lastNote = NOTE_NAMES[note % 12] + (Math.floor(note / 12) - 1) + " ch" + (a + 1) + " vel " + ev.vel;
@@ -634,7 +641,15 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
     const vel = Math.round(40 + 87 * S.bass), at = Math.round((S.t - late - TAKE.t0) * SR), dur = 16 * stepDur * 0.92;
     if (TAKE.mode) TAKE.notes.push([at, BASS_AXIS, note, vel, Math.round(dur * SR), 0]);
     if (TAKE.mode !== "replay") playNote(BASS_AXIS, note, vel, dur, performance.now(), 0);
-    if (d !== SEQ.bassDeg) { SEQ.bassPrevDeg = SEQ.bassDeg; SEQ.bassDeg = d; SEQ.bassKeyT0 = S.t - late; }
+    if (d !== SEQ.bassDeg) {
+      // Turn the field to the new degree's heading the short way round (never more than half a
+      // turn), starting from wherever it is now (a turn still under way just bends toward the new
+      // heading), and take longer for bigger turns: S.keyTurn seconds for a half turn.
+      const tk = S.t - late, from = fieldKey(tk), to = d * KEY_STEP;
+      const delta = ((to - from) % TAU + TAU + Math.PI) % TAU - Math.PI;
+      SEQ.keyFrom = from; SEQ.keyTo = from + delta; SEQ.keyDur = Math.max(1.2, S.keyTurn * Math.abs(delta) / Math.PI);
+      SEQ.bassDeg = d; SEQ.bassKeyT0 = tk;
+    }
     SEQ.bassK = k; SEQ.bassT0 = S.t - late; SEQ.bassHits++;
   }
 
@@ -644,9 +659,11 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   // bass's degree. On every beat, a voice whose wave has a crest under the orb floats in (struck
   // as hard as the crest is high), and fades out when the trough comes. Same pitch: it just sustains.
   const KEY_STACK = [2, 4, 6, 8];
+  const KEY_STEP = 0.8975979, TAU = 2 * Math.PI; // radians of heading per scale degree
+  /** The field's wave heading in radians, eased (no jolt at either end) from one key to the next. */
   function fieldKey(t) {
-    const kAge = Math.max(0, t - SEQ.bassKeyT0), kMix = Math.min(1, kAge / 0.7), sm = kMix * kMix * (3 - 2 * kMix);
-    return SEQ.bassPrevDeg + (SEQ.bassDeg - SEQ.bassPrevDeg) * sm;
+    const k = Math.min(1, Math.max(0, t - SEQ.bassKeyT0) / SEQ.keyDur), sm = k * k * k * (k * (6 * k - 15) + 10);
+    return SEQ.keyFrom + (SEQ.keyTo - SEQ.keyFrom) * sm;
   }
   function fieldPitch(t) { return 0.14 * Math.sin(0.23 * t) + 0.06 * Math.sin(0.61 * t + 2.0); }
   function fieldCam(t) { const C = swimCentre(t); return [C[0] * 1.6, C[2] * 1.6 + 0.6 * t]; }
@@ -658,7 +675,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   }
   /** The four wave trains' phase (−1…1) at field point c: the shader's trainWave(). */
   function fieldWaves(c, t) {
-    const key = fieldKey(t) * 0.8975979, out = [];
+    const key = fieldKey(t), out = [];
     for (let i = 0; i < 4; i++) {
       const a = key + i * 1.73 + 0.6 * Math.sin(t * (0.05 + 0.03 * i) + i * 2.1);
       const k = 0.34 + 0.17 * i, w = (0.26 - 0.04 * i) * (i % 2 === 0 ? 1 : -1);
@@ -1013,14 +1030,12 @@ void main() {
     if (!hexGL) return;
     gl.viewport(0, 0, W, H);
     if (S.step < 9 || !(S.bass > 0 || S.keys > 0)) { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); return; }
-    // The key turns gradually (about a beat and a half) from the old degree's heading to the new one.
-    const kAge = Math.max(0, t - SEQ.bassKeyT0), kMix = Math.min(1, kAge / 0.7), sm = kMix * kMix * (3 - 2 * kMix);
     const C = swimCentre(t);
     gl.uniform2f(hexGL.uRes, W, H);
     gl.uniform1f(hexGL.uT, t);
     gl.uniform1f(hexGL.uHitT, SEQ.bassT0);
     gl.uniform1i(hexGL.uAA, hexAA);
-    gl.uniform1f(hexGL.uKey, fieldKey(t));
+    gl.uniform1f(hexGL.uKey, fieldKey(t) / KEY_STEP); // the shader takes it in scale degrees
     gl.uniform4fv(hexGL.uVoices, keysGlow(t));
     gl.uniform1f(hexGL.uBright, 0.75 * S.bass);
     // The spin swings like a pendulum that never repeats: it turns one way, slows to a crawl, stops
@@ -1362,7 +1377,7 @@ void main() {
   // listening state and the trail buffer.
   function cleanSlate(seed) {
     seedRng(seed);
-    SEQ.prevK = new Int32Array(0); SEQ.pend.forEach(m => m.clear()); SEQ.acc = 0; SEQ.stepN = 0; SEQ.bassK = null; SEQ.bassT0 = -9; SEQ.bassHits = 0; SEQ.bassDeg = 0; SEQ.bassPrevDeg = 0; SEQ.bassKeyT0 = -9; SEQ.kickT0 = -99; SEQ.flashes = [];
+    SEQ.prevK = new Int32Array(0); SEQ.pend.forEach(m => m.clear()); SEQ.acc = 0; SEQ.stepN = 0; SEQ.bassK = null; SEQ.bassT0 = -9; SEQ.bassHits = 0; SEQ.bassDeg = 0; SEQ.keyFrom = 0; SEQ.keyTo = 0; SEQ.keyDur = 1; SEQ.bassKeyT0 = -9; SEQ.kickT0 = -99; SEQ.flashes = [];
     SEQ.keys = [null, null, null, null]; SEQ.keysOffT = [-9, -9, -9, -9]; SEQ.keysOffVel = [0, 0, 0, 0];
     AUD.raw.fill(0); AUD.bands.fill(0); AUD.peak.fill(0.05); AUD.ripples = [];
     AUD.lastKick = -9; AUD.lowAvg = 0; AUD.lowPrev = 0; AUD.loud = 0; AUD.high = 0;

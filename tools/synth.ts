@@ -2,14 +2,16 @@
 // like the .mid (bar 1 empty, click on bar 2, take from bar 3, click after the end). It sounds like
 // the page's preview synth, not Serum; it exists so the pipeline runs end to end before a Logic
 // bounce is dropped in at takes/<take>.wav.
-import type { Take, Timeline } from "./take2mid";
+import { depthOfTake, depthVel, type Take, type Timeline } from "./take2mid";
 
 /** Interleaved stereo; each note sits where it was struck, left to right (equal-power pan). */
 export function renderTakeAudio(tk: Take, tl: Timeline): Float32Array {
   const sr = tl.sampleRate, frames = Math.ceil((tl.syncClicksSec[1] + 1) * sr), out = new Float32Array(frames * 2);
   const start = Math.round(tl.takeStartSec * sr);
 
-  for (const [s, axis, note, vel, durS, pan = 0] of tk.notes) {
+  const depth = depthOfTake(tk);
+  for (const [s, axis, note, rawVel, durS, pan = 0, z] of tk.notes) {
+    const vel = depthVel(rawVel, z, depth);
     const gl = Math.cos((pan + 1) * Math.PI / 4), gr = Math.sin((pan + 1) * Math.PI / 4);
     const f = 440 * 2 ** ((note - 69) / 12), v = vel / 127, dur = Math.max(0.06, durS / sr);
     const len = Math.ceil((axis === 5 ? 0.45 : dur + (axis === 4 ? 1.2 : 0.02)) * sr), i0 = start + Math.round(s * sr / tk.sampleRate);
@@ -44,7 +46,8 @@ export function renderTakeAudio(tk: Take, tl: Timeline): Float32Array {
       }
       const osc = axis === 0 ? 2 * ph - 1 : axis === 1 ? (ph < 0.5 ? 1 : -1) : 1 - 4 * Math.abs(ph - 0.5);
       // One-pole lowpass sweeping down over the note, like the preview's filter envelope.
-      const cut = (axis === 0 ? 300 + 2500 * v : 2400) * (axis === 0 ? 180 / (300 + 2500 * v) : 900 / 2400) ** Math.min(1, t / dur);
+      const far = z === undefined ? 0 : (Math.max(-1, Math.min(1, z)) + 1) / 2 * depth; // 0 near face … 1 deep at the back
+      const cut = (axis === 0 ? 300 + 2500 * v : 2400 * (1 - 0.6 * far)) * (axis === 0 ? 180 / (300 + 2500 * v) : 900 / 2400) ** Math.min(1, t / dur);
       lp += (osc - lp) * (1 - Math.exp(-2 * Math.PI * cut / sr));
       const env = Math.min(1, t / 0.005) * Math.exp(-6.9 * t / dur);
       const y = lp * env * 0.12 * v;

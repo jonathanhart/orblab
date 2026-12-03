@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { PPQ, SYNC_CH, takeToMidi, type Take } from "./take2mid";
+import { PPQ, SYNC_CH, depthVel, takeToMidi, type Take } from "./take2mid";
 
 // Minimal reader: just enough of SMF to get tempo, track names and note-ons with absolute ticks.
 function readMidi(b: Uint8Array) {
@@ -99,4 +99,13 @@ test("a take recorded before pan existed exports centred", () => {
   const old: Take = { ...tk, notes: notes.map(n => n.slice(0, 5) as Take["notes"][number]) };
   const m = readMidi(takeToMidi(old).midi);
   expect(m.tracks.slice(1, 4).flatMap(t => t.cc).every(c => c.val === 64)).toBe(true);
+});
+
+test("depth: near face plays as struck, the back of the orb softer, amount 0 changes nothing", () => {
+  expect(depthVel(100, -1, 1)).toBe(100);
+  expect(depthVel(100, 1, 1)).toBe(30);
+  expect(depthVel(100, 0, 1)).toBe(65);
+  expect(depthVel(100, 1, 0)).toBe(100);
+  expect(depthVel(100, undefined, 1)).toBe(100); // notes without a depth (bass, keys, kick, old takes) are untouched
+  expect(depthVel(5, 1, 1)).toBeGreaterThanOrEqual(1);
 });
