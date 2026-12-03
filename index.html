@@ -815,7 +815,8 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   const gl = bgEl.getContext("webgl", { preserveDrawingBuffer: true, antialias: false, alpha: false });
   const HEX_FS = `
 precision highp float;
-uniform vec2 uRes; uniform float uT, uHitT, uKey, uBright, uSpin, uPitch, uRoll; uniform vec4 uVoices; uniform int uAA;   // rays per pixel: 4 for finished videos, 1 for quick previews uniform vec2 uCam;
+uniform vec2 uRes; uniform float uT, uHitT, uKey, uBright, uSpin, uPitch, uRoll; uniform vec4 uVoices; uniform vec2 uCam;
+uniform int uAA;   // rays per pixel: 4 for finished videos, 1 for quick previews
 vec2 gPivot;   // the field point under the centre of the screen: the field turns about it
 // A field of solid hexagonal prisms, each tilted as one rigid body, ray traced exactly.
 // Every prism tilts to follow one smooth surface, so the field moves like a fabric.
