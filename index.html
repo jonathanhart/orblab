@@ -815,7 +815,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   const gl = bgEl.getContext("webgl", { preserveDrawingBuffer: true, antialias: false, alpha: false });
   const HEX_FS = `
 precision highp float;
-uniform vec2 uRes; uniform float uT, uHitT, uKey, uBright, uSpin, uPitch, uRoll; uniform vec4 uVoices; uniform vec2 uCam;
+uniform vec2 uRes; uniform float uT, uHitT, uKey, uBright, uSpin, uPitch, uRoll; uniform vec4 uVoices; uniform int uAA;   // rays per pixel: 4 for finished videos, 1 for quick previews uniform vec2 uCam;
 vec2 gPivot;   // the field point under the centre of the screen: the field turns about it
 // A field of solid hexagonal prisms, each tilted as one rigid body, ray traced exactly.
 // Every prism tilts to follow one smooth surface, so the field moves like a fabric.
@@ -966,11 +966,12 @@ void main() {
   gPivot = (ro0 + fw0 * (-ro0.y / fw0.y)).xz;
   vec3 col = vec3(0.0);
   for (int i = 0; i < 4; i++) {
-    vec2 o = vec2(i == 1 || i == 3 ? 0.25 : -0.25, i >= 2 ? 0.25 : -0.25);   // 2\u00D72 samples per pixel
+    if (i >= uAA) break;
+    vec2 o = uAA == 1 ? vec2(0.0) : vec2(i == 1 || i == 3 ? 0.25 : -0.25, i >= 2 ? 0.25 : -0.25);   // 2\u00D72 samples per pixel
     vec2 uv = (gl_FragCoord.xy + o - 0.5 * uRes) / uRes.y;
     col += trace(mat2(cos(uRoll), sin(uRoll), -sin(uRoll), cos(uRoll)) * uv);   // the view rolls
   }
-  col *= 0.25 * uBright;
+  col *= uBright / float(uAA);
   // The chords, flat on the screen: one sine ribbon per voice, drawn orthographically like a line
   // of sheet music. Each is its voice's wave train (heading turned with the field's spin, same
   // speed and phase), drawn in as the voice floats in and thicker the harder it is played.
@@ -1001,9 +1002,10 @@ void main() {
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(prog, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const u = {}; for (const n of ["uRes", "uT", "uHitT", "uKey", "uBright", "uCam", "uSpin", "uPitch", "uRoll", "uVoices"]) u[n] = gl.getUniformLocation(prog, n);
+    const u = {}; for (const n of ["uRes", "uT", "uHitT", "uKey", "uBright", "uCam", "uSpin", "uPitch", "uRoll", "uVoices", "uAA"]) u[n] = gl.getUniformLocation(prog, n);
     return u;
   })();
+  let hexAA = 4; // a quick-preview render (&aa=1) lowers this
   function drawBackdrop(t) {
     if (!hexGL) return;
     gl.viewport(0, 0, W, H);
@@ -1014,6 +1016,7 @@ void main() {
     gl.uniform2f(hexGL.uRes, W, H);
     gl.uniform1f(hexGL.uT, t);
     gl.uniform1f(hexGL.uHitT, SEQ.bassT0);
+    gl.uniform1i(hexGL.uAA, hexAA);
     gl.uniform1f(hexGL.uKey, fieldKey(t));
     gl.uniform4fv(hexGL.uVoices, keysGlow(t));
     gl.uniform1f(hexGL.uBright, 0.75 * S.bass);
@@ -1558,7 +1561,8 @@ void main() {
   // #render=<name>&fps=30: replay a take and send every video frame, as raw RGBA, to the bounce
   // server (tools/bounce.ts), which pipes them into ffmpeg. Video frame n shows the sim at take
   // time n/fps, the same instant the audio is cut from, so frame and sample share one clock.
-  const rd = /^#render=([\w.-]+)(?:&fps=(\d+))?$/.exec(location.hash || "");
+  const rd = /^#render=([\w.-]+)(?:&fps=(\d+))?(?:&aa=(\d))?$/.exec(location.hash || "");
+  if (rd && rd[3]) hexAA = Number(rd[3]);
   if (rd) (async () => {
     const fps = Number(rd[2] || 30), every = TICK_HZ / fps;
     const tk = await (await fetch(`/takes/${rd[1]}.json`)).json();

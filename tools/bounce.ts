@@ -21,6 +21,7 @@ const root = `${import.meta.dir}/..`;
 const arg = Bun.argv[2];
 if (!arg) { console.error("usage: bun tools/bounce.ts <take> [--fps 30] [--length <seconds>]"); process.exit(1); }
 let name = arg.replace(/^.*\//, "").replace(/\.json$/, "");
+const PREVIEW = Bun.argv.includes("--preview"); // 1 ray per pixel on the hex field: ~4× faster, rougher edges
 const lenAt = Bun.argv.indexOf("--length"), LENGTH = lenAt > 0 ? Number(Bun.argv[lenAt + 1]) : 0;
 const fpsAt = Bun.argv.indexOf("--fps"), FPS = fpsAt > 0 ? Number(Bun.argv[fpsAt + 1]) : 30;
 if (LENGTH) {
@@ -47,7 +48,7 @@ const run = async (cmd: string[], input?: Uint8Array) => {
 const tk: Take = await Bun.file(`${base}.json`).json();
 
 // ---------- 1. video: Chrome replays the take, frames stream into ffmpeg ----------
-const rawVideo = `${base}.video.mp4`;
+const rawVideo = `${base}${PREVIEW ? ".preview" : ""}.video.mp4`;
 let ff: ReturnType<typeof Bun.spawn> | null = null, frameBytes = 0, got = 0, expected = 0;
 let done!: (v: { sent: number; hash: string; notesOk: boolean; notes: Take["notes"] }) => void, fail!: (e: Error) => void;
 const rendered = new Promise<{ sent: number; hash: string; notesOk: boolean; notes: Take["notes"] }>((res, rej) => { done = res; fail = rej; });
@@ -83,7 +84,7 @@ const server = Bun.serve({
   },
 });
 // A fresh tab in the background; rendering is driven by fetch, not animation frames, so it runs unfocused.
-const url = `http://127.0.0.1:${server.port}/?r=${Date.now()}#render=${name}&fps=${FPS}`;
+const url = `http://127.0.0.1:${server.port}/?r=${Date.now()}#render=${name}&fps=${FPS}${PREVIEW ? "&aa=1" : ""}`;
 await run(["open", "-g", "-a", "Google Chrome", url]);
 // Give up only if the page stalls (no frame for 2 minutes), not after a fixed time: long takes
 // legitimately take a long time.
@@ -143,7 +144,7 @@ const startSample = Math.round(tl.takeStartSec * tl.sampleRate);
 const durSec = r.sent / FPS, endSample = startSample + Math.round(durSec * tl.sampleRate);
 // Write beside the target and rename over it: a player that has the old video open keeps its own
 // copy instead of reading a file that is being rewritten under it (one frozen frame, no sound).
-const outPath = `${base}.mp4`, tmpPath = `${base}.tmp.mp4`;
+const outPath = `${base}${PREVIEW ? ".preview" : ""}.mp4`, tmpPath = `${base}.tmp.mp4`;
 const scale = Math.min(OUT.w, OUT.h); // the orb is square: fill the width, centre it on black
 await run(["ffmpeg", "-v", "error", "-y", "-i", rawVideo, "-i", wavPath,
   "-filter_complex",
