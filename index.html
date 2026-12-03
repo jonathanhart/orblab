@@ -1,0 +1,968 @@
+<title>Orb Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Michroma&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: sticky live orb on the left, seven cumulative math steps on the right; stacks on phones.
+   Single deliberate look: a warm phosphor/CRT world, so one dark palette for every viewer. */
+:root {
+  color-scheme: dark;
+  --bg: #0c0806;          /* scorched-black, warm bias */
+  --panel: #15100c;
+  --line: #2c2018;
+  --fg: #f0e3d0;          /* cream phosphor */
+  --muted: #a8917a;
+  --accent: #ff9a3c;      /* amber */
+  --accent-2: #ffd59a;
+  --code: #1d1610;
+  --display: "Michroma", "Eurostile", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 16px; line-height: 1.6; }
+a { color: var(--accent-2); }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.wrap { max-width: 1180px; margin: 0 auto; padding-inline: 20px; padding-block: 28px 64px; display: grid; gap: 28px; }
+header.hero { display: grid; gap: 10px; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+h1 { font-family: var(--display); font-weight: 400; font-size: clamp(30px, 5vw, 52px); line-height: 1.05; margin: 0; letter-spacing: .02em; text-wrap: balance; }
+.lede { max-width: 68ch; color: var(--fg); margin: 0; }
+.lede em { color: var(--accent-2); font-style: normal; }
+
+.lab { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 32px; align-items: start; }
+@media (max-width: 900px) { .lab { grid-template-columns: minmax(0, 1fr); } }
+
+.stage { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 16px); display: grid; gap: 12px; }
+@media (max-width: 900px) { .stage { position: static; } }
+.screen { position: relative; width: 100%; max-width: 100%; aspect-ratio: 1; background: #000; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.screen canvas { width: 100%; height: 100%; display: block; image-rendering: auto; }
+.screen canvas.overlay { position: absolute; inset: 0; pointer-events: none; }
+.fps { font-family: var(--mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; margin-left: auto; }
+.screen .tag { position: absolute; left: 12px; top: 10px; font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.transport { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+button { font: 500 14px var(--body); color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 7px 12px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: #1a0d03; border-color: var(--accent); }
+label.check { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; color: var(--muted); }
+
+.readout { font-family: var(--mono); font-size: 12.5px; line-height: 1.55; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-variant-numeric: tabular-nums; }
+.readout .k { color: var(--muted); }
+.readout .v { color: var(--accent-2); }
+.readout .off { opacity: .35; }
+
+.steps { display: grid; gap: 18px; min-width: 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs button { font-family: var(--mono); font-size: 13px; padding: 6px 10px; }
+.tabs button[aria-selected="true"] { background: var(--accent); color: #1a0d03; border-color: var(--accent); }
+.tabs button.done { border-color: #6b4a2c; }
+
+article.step { display: grid; gap: 14px; min-width: 0; }
+article.step h2 { font-family: var(--display); font-weight: 400; font-size: 22px; margin: 0; letter-spacing: .02em; text-wrap: balance; }
+article.step p { margin: 0; max-width: 66ch; }
+.formula { font-family: var(--mono); font-size: 14px; background: var(--code); border-left: 3px solid var(--accent); padding: 12px 14px; border-radius: 0 4px 4px 0; overflow-x: auto; white-space: pre; line-height: 1.7; }
+.why { color: var(--muted); font-size: 15px; }
+.controls { display: grid; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px; }
+.control { display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr) 64px; gap: 12px; align-items: center; font-size: 14px; }
+.control output { font-family: var(--mono); font-size: 13px; color: var(--accent-2); text-align: right; font-variant-numeric: tabular-nums; }
+.control select { font: 14px var(--body); background: var(--code); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; grid-column: 2 / 4; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+@media (max-width: 480px) { .control { grid-template-columns: minmax(0, 1fr) 56px; } .control > span { grid-column: 1 / 3; } .control select { grid-column: 1 / 3; } }
+.nav { display: flex; gap: 8px; flex-wrap: wrap; }
+.audiorow { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.audiorow input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.filepick { font: 500 14px var(--body); color: var(--fg); background: var(--code); border: 1px dashed var(--accent); border-radius: 4px; padding: 7px 12px; cursor: pointer; }
+.audiorow input[type=file]:focus-visible + button, .filepick:hover { border-style: solid; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+
+footer { color: var(--muted); font-size: 14px; display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 18px; }
+footer p { margin: 0; max-width: 80ch; }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <filter id="palette" color-interpolation-filters="sRGB">
+    <feComponentTransfer>
+      <feFuncR id="palR" type="table" tableValues="0 1"/>
+      <feFuncG id="palG" type="table" tableValues="0 1"/>
+      <feFuncB id="palB" type="table" tableValues="0 1"/>
+    </feComponentTransfer>
+  </filter>
+</svg>
+<div class="wrap">
+  <header class="hero">
+    <div class="eyebrow">Moral Hard Candy · Blasphemy · Summer Encounter 1999 · demo at 4:27</div>
+    <h1>Orb Lab</h1>
+    <p class="lede">Build the glowing orb of dots yourself, one piece of math at a time. Each step adds a single idea to the live picture: <em>dots on a ball, spinning, depth, a living pattern, glow, light rays, colour</em>. Move the sliders, watch one dot's numbers change, and by step 7 you have the whole effect. Step 8 makes it listen to music. Step 9 turns it around: the orb plays the music.</p>
+  </header>
+
+  <section class="lab">
+    <div class="stage">
+      <div class="screen"><canvas id="view" width="480" height="480" aria-label="Live rendering of the orb"></canvas><canvas id="overlay" class="overlay" width="480" height="480" aria-hidden="true"></canvas><div class="tag" id="stageTag">step 1 of 9</div></div>
+      <div class="transport">
+        <button id="play" class="primary" type="button">Pause</button>
+        <button id="finale" type="button">Jump to the finished orb</button>
+        <button id="cool" type="button">Make it cool</button>
+        <label class="check"><input type="checkbox" id="trace" checked> Follow one dot</label>
+        <span class="fps" id="fps">– fps</span>
+      </div>
+      <div class="readout" id="readout" aria-live="off"></div>
+    </div>
+
+    <div class="steps">
+      <nav class="tabs" role="tablist" id="tabs"></nav>
+      <div id="stepBody"></div>
+      <div class="nav"><button id="prev" type="button">← Previous step</button><button id="next" class="primary" type="button">Next step →</button></div>
+    </div>
+  </section>
+
+  <footer>
+    <p>Moral Hard Candy won the demo competition at Summer Encounter 1999 in Denmark. Code by Slyde, graphics and 3D by Byter, music by Mellow-D. It ran in software at 512×384, with no 3D card doing the work. Blasphemy never published how the orb was made, so this lab is a reconstruction from the video: the same ideas, built with today's browser canvas.</p>
+    <p>Read more: <a href="https://www.pouet.net/prod.php?which=11" target="_blank" rel="noopener">Pouët</a> · <a href="https://demozoo.org/productions/21/" target="_blank" rel="noopener">Demozoo</a> · <a href="https://hugi.scene.org/online/remix/hugi%2017%20-%20demoscene%20reports%20byter%20slyde%20blasphemy%20demography.htm" target="_blank" rel="noopener">Blasphemy Demography, Hugi 17</a></p>
+  </footer>
+</div>
+
+<script>
+(() => {
+  // ---------- state ----------
+  const S = {
+    step: 1, playing: true, trace: true, t: 0,
+    count: 1400, layout: "grid", lines: 0.35, slide: 0, flow: 0.6, curl: 0.25, lineGlow: 0.8, trails: 0.3, bandGain: 1.0, kickGain: 1.0, sparkle: 0.8, patternMix: 0.35,
+    voices: 1, poly: 3, tempo: 130, gridSize: 0.5, swim: 1, noteLen: 1, scale: "minor", root: "0", axes: "xyz", quant: "16",
+    spin: 0.35, tilt: 0.45,
+    dist: 2.6,
+    freq: 4.2, speed: 1.0, threshold: -0.3, bumps: 0.06,
+    glow: 14, glowGain: 0.42,
+    rays: 1.03, passes: 3, rayGain: 0.9,
+    warmth: 1.0,
+  };
+  try { if (matchMedia("(prefers-reduced-motion: reduce)").matches) S.playing = false; } catch (e) {}
+
+  const STEPS = [
+    {
+      title: "Dots on a ball",
+      text: [
+        "Everything starts as a list of points on the surface of a ball. A point on a ball is easiest to describe the way we describe places on Earth: how far around (longitude, the angle θ) and how far down from the north pole (the angle φ).",
+        "Trigonometry turns those two angles into the x, y, z position. Sine and cosine are the side lengths of a right triangle whose long side is 1, so they say how much of the radius points sideways and how much points up.",
+      ],
+      formula: "x = r · sin φ · cos θ\ny = r · cos φ\nz = r · sin φ · sin θ\n\ngrid: φ = π·(row + ½) ÷ rows,   θ = 2π · col ÷ cols",
+      why: "Why the dots seem to follow paths: they aren't scattered. They sit where rings of latitude cross lines of longitude, a net wrapped around the ball, so neighbours line up into curved threads of beads. Turn up the connecting lines to see the net itself. Nothing in it is straight: every link bends along the ball's surface, and “Fluid paths” sends a travelling sine wave through each ring, so the threads ripple like liquid. Let the beads slide along their rings too (alternate rings go opposite ways). The Fibonacci spiral is the even-spacing alternative; connect it and you get its hidden spiral threads instead.",
+      controls: [
+        { key: "layout", label: "Layout", type: "select", options: [["grid", "Latitude/longitude net"], ["fib", "Fibonacci spiral"]] },
+        { key: "count", label: "Dots", min: 100, max: 2400, step: 50, fmt: v => v },
+        { key: "lines", label: "Connecting lines", min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+        { key: "slide", label: "Slide along paths", min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+        { key: "flow", label: "Fluid paths", min: 0, max: 1.5, step: 0.01, fmt: v => v.toFixed(2) },
+        { key: "curl", label: "Curl", min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      ],
+    },
+    {
+      title: "Spinning it",
+      text: [
+        "To spin the ball, every point is rotated around an axis. Rotating around the vertical (y) axis mixes x and z and leaves y alone. A second rotation around the horizontal (x) axis tilts the ball toward you.",
+        "The angle a grows a little every frame. That's the whole animation: the same list of points, re-rotated 60 times a second.",
+      ],
+      formula: "around y by angle a:\n  x' = x · cos a − z · sin a\n  z' = x · sin a + z · cos a\n\naround x by tilt b:\n  y'' = y · cos b − z' · sin b\n  z'' = y · sin b + z' · cos b",
+      why: "Watch the followed dot's numbers below the picture: x and z trade places as it swings around while y stays put, until the tilt mixes y in too.",
+      controls: [
+        { key: "spin", label: "Spin speed", min: 0, max: 1.5, step: 0.01, fmt: v => v.toFixed(2) },
+        { key: "tilt", label: "Tilt (radians)", min: -1.2, max: 1.2, step: 0.01, fmt: v => v.toFixed(2) },
+      ],
+    },
+    {
+      title: "Depth",
+      text: [
+        "So far the picture is flat: we just dropped z and drew x and y. Real depth comes from perspective. Things twice as far away look half the size, so we divide by distance.",
+        "The camera sits a distance d in front of the ball. A point with depth z is d + z away, so its screen position is scaled by f ÷ (d + z). The dots on the far side shrink and crowd toward the middle, and that's what makes it read as a ball.",
+      ],
+      formula: "screen x = centre x + f · x ÷ (d + z)\nscreen y = centre y − f · y ÷ (d + z)\nsize     ∝ 1 ÷ (d + z)",
+      why: "Pull the camera in close and the ball bulges like a fish-eye lens. Push it far away and perspective nearly disappears.",
+      controls: [
+        { key: "dist", label: "Camera distance d", min: 1.4, max: 8, step: 0.05, fmt: v => v.toFixed(2) },
+      ],
+    },
+    {
+      title: "A living pattern",
+      text: [
+        "This is the heart of the effect. Each dot gets a brightness from a pattern that flows over the ball. The pattern is three waves passing through 3D space at once, each moving in a different direction.",
+        "The dot product p · u measures how far along a wave's direction u the point p sits. Feed that into a sine wave and you get stripes. Add three of them and the stripes interfere into blobs, stars and rivers. Dots where the sum is low go dark, and that's where the dark channels come from. The brightest crests become the hot spots.",
+      ],
+      formula: "v = ( sin(k · p·u₁ + 1.1t)\n    + sin(k · p·u₂ − 0.9t)\n    + sin(k · p·u₃ + 0.6t) ) ÷ 3\n\nbrightness = smoothstep(v around threshold)\nradius     = 1 + bumps · v",
+      why: "Turn the frequency down for big, slow shapes and up for fine ripples. Raise the threshold to carve wider dark rivers. Bumps push bright dots outward a little, so the surface breathes.",
+      controls: [
+        { key: "freq", label: "Wave frequency k", min: 1, max: 12, step: 0.1, fmt: v => v.toFixed(1) },
+        { key: "speed", label: "Flow speed", min: 0, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
+        { key: "threshold", label: "Dark threshold", min: -0.6, max: 0.6, step: 0.01, fmt: v => v.toFixed(2) },
+        { key: "bumps", label: "Bumps", min: 0, max: 0.25, step: 0.005, fmt: v => v.toFixed(3) },
+      ],
+    },
+    {
+      title: "Glow",
+      text: [
+        "Instead of a hard pixel, each dot is drawn as a soft blob of light: bright in the middle, fading to nothing. A blob is drawn once into a tiny image (a sprite) and stamped for every dot.",
+        "The trick is how the stamps combine. Normally a new dot covers what's behind it. With additive blending the light adds up, like spotlights on a stage: where dots overlap it gets brighter, and when the sum passes full brightness it clips to white. That's why the dense middle of the ball burns white-hot.",
+      ],
+      formula: "pixel = min(1,  pixel + glow · brightness)",
+      why: "Sprites plus saturating addition were a classic software-rendering trick of the era: cheap to compute, and they look like light.",
+      controls: [
+        { key: "glow", label: "Glow size", min: 4, max: 40, step: 1, fmt: v => v },
+        { key: "glowGain", label: "Glow strength", min: 0.05, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+        { key: "lineGlow", label: "Line glow", min: 0, max: 2, step: 0.01, fmt: v => v.toFixed(2) },
+        { key: "trails", label: "Light trails", min: 0, max: 0.9, step: 0.01, fmt: v => v.toFixed(2) },
+      ],
+    },
+    {
+      title: "Light rays",
+      text: [
+        "The rays bursting out of the orb are not drawn. They're made from the picture itself with a radial blur: take the image, scale a copy up slightly from the centre, fade it, add it back on top. Repeat.",
+        "Every bright dot gets smeared outward along the line from the centre, and every dark river leaves a dark gap in the rays. Look closely at the video: the dark channels cast dark rays, the giveaway for this technique. Each pass here doubles the zoom of the last, so a few passes make long rays.",
+      ],
+      formula: "image ← image + fade · zoom(image, s)\nimage ← image + fade · zoom(image, s²)\nimage ← image + fade · zoom(image, s⁴) …",
+      why: "Ray length is how much each copy is scaled. Passes is how many times the copy-zoom-add repeats.",
+      controls: [
+        { key: "rays", label: "Ray length", min: 1.0, max: 1.12, step: 0.002, fmt: v => v.toFixed(3) },
+        { key: "passes", label: "Passes", min: 0, max: 6, step: 1, fmt: v => v },
+        { key: "rayGain", label: "Ray brightness", min: 0, max: 2, step: 0.01, fmt: v => v.toFixed(2) },
+      ],
+    },
+    {
+      title: "Colour",
+      text: [
+        "Up to now everything has been one channel of brightness, from 0 to 1. The last step maps that brightness through a palette: black, then deep brown, burnt orange, cream and finally white at the top.",
+        "PC demos of the 1990s often drew into a buffer like this and let a colour palette turn brightness into colour. It's very likely part of why the orb looks like a molten sun rather than a white light. We can't confirm Blasphemy's exact pipeline, but this reproduces the look.",
+      ],
+      formula: "colour = palette[ brightness × 255 ]\n0 → black · 0.25 → brown · 0.5 → orange\n0.75 → cream · 1 → white",
+      why: "Turn the warmth down to see the same light as plain white, or up for the full Moral Hard Candy amber.",
+      controls: [
+        { key: "warmth", label: "Warmth", min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      ],
+    },
+    {
+      title: "It listens",
+      custom: "audio",
+      text: [
+        "Now the orb hears music the way your ear does. Inside the ear, the cochlea is a coiled tube where each spot responds to one pitch. Here each ring of the ball is one frequency band: bass at the south pole, hi-hats at the north, spaced like piano keys so every octave gets the same room.",
+        "A Fourier transform (the FFT) splits each slice of sound into those bands, 60 times a second. Each ring then glows with its band's energy compared with the loudest band at that moment, squared, so the strongest sounds stand out as distinct rings. An acid line's filter sweep becomes a bright ring of light travelling between the poles: you can see the squelch.",
+        "Kicks are found by watching the lowest bands jump above their running average. Each kick drops a stone at a random spot on the ball, and a ring of light spreads across the surface like a ripple on water. Hi-hats make beads near the north pole twinkle.",
+      ],
+      formula: "band frequency  f = 35 Hz · (14000 ÷ 35)^(band ÷ bands)\nring of a dot   band = (1 − φ ÷ π) · bands\nring glow       e = (energy ÷ loudest band)²\n\nkick ripple at origin o, age τ:\n  d = arccos(p · o)          distance along the surface\n  light = exp(−((d − 2.2τ) ÷ 0.18)²) · exp(−1.2τ)",
+      why: "Load a track from your drive and press Play. Until then the orb listens to a built-in demo signal: a 303-style sweep with a kick at 130 BPM.",
+      controls: [
+        { key: "bandGain", label: "Frequency rings", min: 0, max: 2, step: 0.01, fmt: v => v.toFixed(2) },
+        { key: "kickGain", label: "Kick ripples", min: 0, max: 2, step: 0.01, fmt: v => v.toFixed(2) },
+        { key: "sparkle", label: "Hi-hat sparkle", min: 0, max: 2, step: 0.01, fmt: v => v.toFixed(2) },
+        { key: "patternMix", label: "Wave pattern mix", min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      ],
+    },
+    {
+      title: "It plays",
+      custom: "midi",
+      text: [
+        "Now the picture makes the music. The orb swims slowly through an invisible lattice of planes filling space along x, y and z. Every time a lit bead passes through a plane, that's a note.",
+        "The lattice is the key. The planes aren't evenly spaced: each plane is one note of the scale, placed by its pitch. Whole steps get a full gap, half steps get half a gap, and one octave spans twelve half-steps of space. A bead can only ever cross notes that are in the key. Change the scale and the lattice reshapes itself.",
+        "Which axis a bead crosses picks the instrument (x is MIDI channel 1, y is channel 2, z is channel 3). Which plane it crosses picks the pitch. How fast it's moving and how bright it is set the velocity. Crossings are gathered and released on a 16th-note grid at your tempo, keeping the strongest few per step. It starts as a roar: dial back the dots that can play until a riff appears.",
+      ],
+      formula: "plane of a point c (per axis, g = one whole tone):\n  octave = floor(c ÷ 6g)\n  degree = how many scale notes sit at or below\n           (c − octave·6g) ÷ (g/2) half-steps\n  plane k = octave · notes_in_scale + degree\n\ncrossing:  k(this frame) ≠ k(last frame)\nnote:      root + base + 12·octave + scale[degree]",
+      why: "Press Start, then turn Dots that can play down from 100% until it grooves. To play Logic or Ableton, open Orb Lab locally in Chrome and pick IAC Driver Bus 1 as the MIDI output.",
+      controls: [
+        { key: "voices", label: "Dots that can play", min: 0.005, max: 1, step: 0.005, fmt: v => Math.round(v * 1000) / 10 + "%" },
+        { key: "poly", label: "Notes per step", min: 1, max: 6, step: 1, fmt: v => v },
+        { key: "tempo", label: "Tempo (BPM)", min: 70, max: 170, step: 1, fmt: v => v },
+        { key: "gridSize", label: "Grid size", min: 0.15, max: 1.2, step: 0.01, fmt: v => v.toFixed(2) },
+        { key: "swim", label: "Swim", min: 0, max: 2, step: 0.01, fmt: v => v.toFixed(2) },
+        { key: "noteLen", label: "Note length (16ths)", min: 0.25, max: 4, step: 0.25, fmt: v => v },
+        { key: "scale", label: "Scale", type: "select", options: [["minor", "Minor (acid)"], ["phrygian", "Phrygian"], ["penta", "Minor pentatonic"], ["dorian", "Dorian"], ["chromatic", "Chromatic"]] },
+        { key: "root", label: "Key", type: "select", options: ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"].map((n, i) => [String(i), n]) },
+        { key: "axes", label: "Axes", type: "select", options: [["xyz", "x, y and z"], ["x", "x only (bass)"], ["xy", "x and y"], ["y", "y only (lead)"]] },
+        { key: "quant", label: "Timing", type: "select", options: [["16", "Quantized to 16ths"], ["free", "Free (every crossing, as it happens)"]] },
+      ],
+    },
+  ];
+
+  // ---------- canvases ----------
+  const W = 480, H = 480, CX = W / 2, CY = H / 2;
+  const view = document.getElementById("view");
+  const vctx = view.getContext("2d");
+  const octx = document.getElementById("overlay").getContext("2d");
+  const mk = () => { const c = document.createElement("canvas"); c.width = W; c.height = H; return c; };
+  const A = mk(), B = mk(), C = mk();
+  const actx = A.getContext("2d"), bctx = B.getContext("2d"), cctx = C.getContext("2d");
+
+  // Soft white glow sprite and a hard dot sprite.
+  function sprite(soft) {
+    const s = document.createElement("canvas"); s.width = s.height = 64;
+    const g = s.getContext("2d");
+    if (soft) {
+      const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, "rgba(255,255,255,1)");
+      gr.addColorStop(0.18, "rgba(255,255,255,0.75)");
+      gr.addColorStop(0.45, "rgba(255,255,255,0.18)");
+      gr.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    } else {
+      g.fillStyle = "#fff"; g.beginPath(); g.arc(32, 32, 28, 0, Math.PI * 2); g.fill();
+    }
+    return s;
+  }
+  const SOFT = sprite(true), HARD = sprite(false);
+
+  // Palette LUT (amber) blended toward greyscale by warmth.
+  const STOPS = [[0, [8, 4, 2]], [0.25, [74, 34, 12]], [0.5, [190, 96, 32]], [0.75, [255, 196, 120]], [1, [255, 250, 236]]];
+  let LUT = new Uint8ClampedArray(256 * 3), lutWarmth = -1;
+  function buildLUT() {
+    for (let i = 0; i < 256; i++) {
+      const x = i / 255;
+      let j = 0; while (j < STOPS.length - 2 && x > STOPS[j + 1][0]) j++;
+      const [x0, c0] = STOPS[j], [x1, c1] = STOPS[j + 1], f = (x - x0) / (x1 - x0);
+      for (let k = 0; k < 3; k++) {
+        const warm = c0[k] + (c1[k] - c0[k]) * f, grey = i;
+        LUT[i * 3 + k] = grey + (warm - grey) * S.warmth;
+      }
+    }
+    lutWarmth = S.warmth;
+  }
+  // The palette as an SVG colour table: 33 samples per channel of the brightness → colour LUT.
+  // The browser applies it on the graphics card, so no pixels are read back to JavaScript.
+  function updatePalette() {
+    buildLUT();
+    const samples = ch => Array.from({ length: 33 }, (_, i) => (LUT[Math.min(255, i * 8) * 3 + ch] / 255).toFixed(4)).join(" ");
+    document.getElementById("palR").setAttribute("tableValues", samples(0));
+    document.getElementById("palG").setAttribute("tableValues", samples(1));
+    document.getElementById("palB").setAttribute("tableValues", samples(2));
+  }
+
+  // ---------- points ----------
+  // P: points; EDGES: index pairs of neighbours along the paths (the threads of the net).
+  let P = [], EDGES = [], traceIndex = 0;
+  function buildPoints() {
+    P = []; EDGES = [];
+    const n = S.count;
+    if (S.layout === "fib") {
+      const ga = Math.PI * (3 - Math.sqrt(5));
+      for (let i = 0; i < n; i++) {
+        const y = 1 - 2 * (i + 0.5) / n, rad = Math.sqrt(1 - y * y), th = i * ga;
+        P.push({ x: Math.cos(th) * rad, y, z: Math.sin(th) * rad, theta: th % (2 * Math.PI), phi: Math.acos(y), dir: 0 });
+      }
+      // Neighbours in a Fibonacci sphere sit a Fibonacci number of indices apart: those links are its spirals.
+      const fibs = [1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144];
+      const near = fibs.filter(k => k >= Math.sqrt(n) * 0.6).slice(0, 2);
+      for (let i = 0; i < n; i++) for (const k of near) if (i + k < n) EDGES.push([i, i + k]);
+    } else {
+      const rows = Math.max(4, Math.round(Math.sqrt(n / 2))), cols = Math.max(4, Math.round(n / rows));
+      for (let r = 0; r < rows; r++) {
+        const phi = Math.PI * (r + 0.5) / rows;
+        for (let c = 0; c < cols; c++) {
+          const th = 2 * Math.PI * c / cols;
+          P.push({ x: Math.sin(phi) * Math.cos(th), y: Math.cos(phi), z: Math.sin(phi) * Math.sin(th), theta: th, phi, dir: r % 2 ? 1 : -1 });
+          const i = r * cols + c;
+          EDGES.push([i, r * cols + (c + 1) % cols]);          // along the ring (latitude)
+          if (r + 1 < rows) EDGES.push([i, (r + 1) * cols + c]); // down the meridian (longitude)
+        }
+      }
+    }
+    // Follow a dot near the equator, facing the viewer at the start.
+    let best = 0, bd = Infinity;
+    P.forEach((p, i) => { const d = (p.x) ** 2 + (p.y - 0.15) ** 2 + (p.z + 1) ** 2; if (d < bd) { bd = d; best = i; } });
+    traceIndex = best;
+  }
+
+  const U = [[0.8, 0.6, 0], [-0.3, 0.5, 0.81], [0.1, -0.9, 0.42]].map(v => { const l = Math.hypot(...v); return v.map(c => c / l); });
+  const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+  // ---------- render ----------
+  let traceInfo = null;
+  // ---------- listening ----------
+  const NB = 48, FMIN = 35, FMAX = 14000;
+  const AUD = { ctx: null, analyser: null, src: null, buffer: null, name: "", playing: false, offset: 0, startedAt: 0,
+    freq: null, raw: new Float32Array(NB), bands: new Float32Array(NB), peak: new Float32Array(NB).fill(0.05),
+    ripples: [], lastKick: -9, lowAvg: 0, lowPrev: 0, loud: 0, high: 0 };
+
+  function analyse(dt) {
+    const raw = AUD.raw;
+    if (AUD.playing && AUD.analyser) {
+      const a = AUD.analyser, n = a.frequencyBinCount;
+      if (!AUD.freq || AUD.freq.length !== n) AUD.freq = new Float32Array(n);
+      a.getFloatFrequencyData(AUD.freq);
+      const hzPerBin = AUD.ctx.sampleRate / 2 / n;
+      for (let b = 0; b < NB; b++) {
+        const f0 = FMIN * (FMAX / FMIN) ** (b / NB), f1 = FMIN * (FMAX / FMIN) ** ((b + 1) / NB);
+        const i0 = Math.max(1, Math.floor(f0 / hzPerBin)), i1 = Math.max(i0 + 1, Math.ceil(f1 / hzPerBin));
+        let m = -200;
+        for (let i = i0; i < i1 && i < n; i++) m = Math.max(m, AUD.freq[i]);
+        raw[b] = Math.max(0, (m + 90) / 70); // -90 dB → 0, -20 dB → 1
+      }
+    } else {
+      // Demo signal: a 303-style resonance sweeping, a kick every beat at 130 BPM, hats on the off-beat.
+      const tt = S.t, beat = 60 / 130, ph = (tt % beat) / beat;
+      const cutoff = 0.4 + 0.25 * Math.sin(tt * 0.9) + 0.1 * Math.sin(tt * 2.7);
+      for (let b = 0; b < NB; b++) {
+        const x = b / NB;
+        raw[b] = 0.25 * Math.exp(-x * 3) + 0.9 * Math.exp(-(((x - cutoff) / 0.035) ** 2))
+          + (x < 0.12 ? Math.exp(-ph * 9) : 0) + (x > 0.8 ? 0.6 * Math.exp(-Math.abs(ph - 0.5) * 30) : 0);
+      }
+    }
+    // Contrast across the spectrum: each ring compared with the loudest band right now, squared,
+    // so the strongest sounds (the 303's resonance, the kick) stand out as distinct rings of light.
+    let loud = 0, high = 0, top = 0.05;
+    for (let b = 0; b < NB; b++) top = Math.max(top, raw[b]);
+    for (let b = 0; b < NB; b++) {
+      const e = (raw[b] / top) ** 2;
+      AUD.bands[b] += (e - AUD.bands[b]) * Math.min(1, dt * 25);
+      loud += raw[b] / NB;
+      if (b >= NB - 10) high += AUD.bands[b] / 10;
+    }
+    AUD.loud = loud; AUD.high = high;
+    // Kick: the lowest bands jump well above their running average.
+    const low = (raw[0] + raw[1] + raw[2] + raw[3]) / 4, rise = low - AUD.lowPrev;
+    AUD.lowPrev = low;
+    if (low > AUD.lowAvg * 1.3 && rise > 0.03 && low > 0.2 && S.t - AUD.lastKick > 0.22) {
+      AUD.lastKick = S.t;
+      const z = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - z * z);
+      AUD.ripples.push({ o: [r * Math.cos(a), z, r * Math.sin(a)], t0: S.t });
+      if (AUD.ripples.length > 8) AUD.ripples.shift();
+    }
+    AUD.lowAvg += (low - AUD.lowAvg) * Math.min(1, dt * 3);
+    AUD.ripples = AUD.ripples.filter(r => S.t - r.t0 < 3);
+  }
+
+  const fract = x => x - Math.floor(x);
+  /** Brightness and lift a dot gets from the music, given its position on the ball. */
+  function listen(i, bx, by, bz, ph, t) {
+    const band = Math.min(NB - 1, Math.max(0, Math.floor((1 - ph / Math.PI) * NB)));
+    const e = AUD.bands[band];
+    let rip = 0;
+    for (const r of AUD.ripples) {
+      const d = Math.acos(Math.max(-1, Math.min(1, bx * r.o[0] + by * r.o[1] + bz * r.o[2])));
+      const age = t - r.t0;
+      rip += Math.exp(-(((d - 2.2 * age) / 0.18) ** 2)) * Math.exp(-1.2 * age);
+    }
+    const spark = band > NB * 0.72 && fract(Math.sin(i * 12.9898 + Math.floor(t * 14) * 78.233) * 43758.5453) < AUD.high * S.sparkle * 0.12 ? 1 : 0;
+    return { band, e, rip, spark };
+  }
+
+  function ensureAudio() {
+    if (AUD.ctx) return AUD.ctx;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    AUD.ctx = new Ctx();
+    AUD.analyser = AUD.ctx.createAnalyser();
+    AUD.analyser.fftSize = 4096; AUD.analyser.smoothingTimeConstant = 0.55;
+    AUD.analyser.connect(AUD.ctx.destination);
+    return AUD.ctx;
+  }
+  function stopAudio() {
+    if (AUD.src) { AUD.src.onended = null; try { AUD.src.stop(); } catch (e) {} AUD.src.disconnect(); AUD.src = null; }
+    if (AUD.playing) AUD.offset += AUD.ctx.currentTime - AUD.startedAt;
+    AUD.playing = false;
+  }
+  function startAudio() {
+    const ctx = ensureAudio();
+    if (!AUD.buffer) return;
+    if (AUD.offset >= AUD.buffer.duration) AUD.offset = 0;
+    const src = ctx.createBufferSource(); src.buffer = AUD.buffer; src.connect(AUD.analyser);
+    src.onended = () => { AUD.playing = false; AUD.offset = 0; AUD.src = null; syncAudioUI(); };
+    src.start(0, AUD.offset); AUD.startedAt = ctx.currentTime; AUD.src = src; AUD.playing = true;
+  }
+  function syncAudioUI() {
+    const btn = document.getElementById("audioPlay"), st = document.getElementById("audioStatus");
+    if (!btn || !st) return;
+    btn.disabled = !AUD.buffer;
+    btn.textContent = AUD.playing ? "Pause music" : "Play music";
+    st.textContent = AUD.buffer
+      ? (AUD.playing ? "Listening to " : "Loaded ") + AUD.name + (AUD.playing ? "." : ". Press Play music.")
+      : "No track loaded yet: the orb is listening to a built-in demo signal (a 303-style sweep with a kick at 130 BPM).";
+  }
+  function audioPanel() {
+    const box = document.createElement("div"); box.className = "controls";
+    const row = document.createElement("div"); row.className = "audiorow";
+    const lab = document.createElement("label"); lab.className = "filepick"; lab.htmlFor = "audioFile"; lab.textContent = "Choose a track…";
+    const file = document.createElement("input"); file.type = "file"; file.id = "audioFile"; file.accept = "audio/*";
+    const play = document.createElement("button"); play.type = "button"; play.id = "audioPlay"; play.className = "primary";
+    const status = document.createElement("p"); status.className = "why"; status.id = "audioStatus";
+    file.addEventListener("change", async () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      stopAudio(); AUD.buffer = null; AUD.offset = 0;
+      status.textContent = "Decoding " + f.name + "…";
+      try {
+        const ctx = ensureAudio();
+        AUD.buffer = await ctx.decodeAudioData(await f.arrayBuffer());
+        AUD.name = f.name.replace(/\.[^.]+$/, "");
+        AUD.peak.fill(0.05);
+      } catch (e) {
+        status.textContent = "That file couldn't be decoded. Try an MP3, M4A, WAV or FLAC.";
+        return;
+      }
+      syncAudioUI();
+    });
+    play.addEventListener("click", async () => {
+      const ctx = ensureAudio();
+      try { await ctx.resume(); } catch (e) {}
+      if (AUD.playing) stopAudio(); else startAudio();
+      if (!S.playing) { S.playing = true; syncPlay(); }
+      syncAudioUI();
+    });
+    row.append(lab, file, play); box.append(row, status);
+    setTimeout(syncAudioUI, 0);
+    return box;
+  }
+
+  // ---------- playing: the key-shaped lattice ----------
+  const SCALES = { minor: [0, 2, 3, 5, 7, 8, 10], phrygian: [0, 1, 3, 5, 7, 8, 10], penta: [0, 3, 5, 7, 10], dorian: [0, 2, 3, 5, 7, 9, 10], chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] };
+  const AXIS_BASE = [36, 60, 48];   // x: bass (C2), y: lead (C4), z: middle voice (C3)
+  const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+  const SEQ = { on: false, acc: 0, prevK: new Int32Array(0), prevC: new Float32Array(0), pend: [new Map(), new Map(), new Map()],
+    flashes: [], fired: 0, rate: 0, lastNote: "", midi: null, out: null, outs: [], midiMsg: "" };
+
+  /** Plane index along one axis: planes sit at the scale's notes, half a grid unit per half-step. */
+  function planeOf(c) {
+    const sc = SCALES[S.scale], g = S.gridSize, oct = Math.floor(c / (6 * g));
+    const semis = (c - oct * 6 * g) / (g / 2);
+    let d = 0;
+    while (d + 1 < sc.length && sc[d + 1] <= semis) d++;
+    return oct * sc.length + d;
+  }
+  function planeCoord(k) {
+    const sc = SCALES[S.scale], n = sc.length, oct = Math.floor(k / n), d = ((k % n) + n) % n;
+    return oct * 6 * S.gridSize + sc[d] * S.gridSize / 2;
+  }
+  function planeNote(axis, k) {
+    const sc = SCALES[S.scale], n = sc.length, oct = Math.floor(k / n), d = ((k % n) + n) % n;
+    return Math.max(0, Math.min(127, AXIS_BASE[axis] + Number(S.root) + 12 * oct + sc[d]));
+  }
+  function resetLattice() { SEQ.prevK = new Int32Array(0); SEQ.pend.forEach(m => m.clear()); }
+  const swimCentre = t => [S.swim * 1.7 * Math.sin(0.21 * t), S.swim * 1.1 * Math.sin(0.17 * t + 1.3), S.swim * 1.4 * Math.sin(0.13 * t + 2.1)];
+
+  /** Called once per frame from render with every bead's rotated (orb-centred) position. */
+  function detectCrossings(items, t, dt) {
+    const n = items.length;
+    if (SEQ.prevK.length !== n * 3) { SEQ.prevK = new Int32Array(n * 3).fill(-2147483648); SEQ.prevC = new Float32Array(n * 3); }
+    const C = swimCentre(t), enabled = [S.axes.includes("x"), S.axes.includes("y"), S.axes.includes("z")];
+    for (let i = 0; i < n; i++) {
+      const it = items[i];
+      const voice = fract(i * 0.6180339887) < S.voices && it.bright > 0.3;
+      const w = [it.x1 + C[0], it.y2 + C[1], it.z2 + C[2]];
+      for (let a = 0; a < 3; a++) {
+        const k = planeOf(w[a]), j = i * 3 + a, pk = SEQ.prevK[j];
+        if (voice && enabled[a] && pk !== -2147483648 && k !== pk) {
+          const plane = k > pk ? k : pk;      // the plane between the two cells
+          const speed = Math.abs(w[a] - SEQ.prevC[j]) / Math.max(dt, 1 / 240);
+          const vel = Math.round(Math.max(20, Math.min(127, 30 + 60 * Math.min(1, it.bright) + 40 * Math.min(1, speed / 2))));
+          const note = planeNote(a, plane), m = SEQ.pend[a], prev = m.get(note);
+          if (!prev || prev.vel < vel) m.set(note, { vel, at: [w[0], w[1], w[2]], plane, axis: a });
+        }
+        SEQ.prevK[j] = k; SEQ.prevC[j] = w[a];
+      }
+    }
+    if (S.quant === "free" && SEQ.on) fireStep(60 / S.tempo / 4);
+  }
+
+  function fireStep(stepDur) {
+    const now = performance.now();
+    for (let a = 0; a < 3; a++) {
+      const chosen = [...SEQ.pend[a].entries()].sort((p, q) => q[1].vel - p[1].vel).slice(0, S.poly);
+      for (const [note, ev] of chosen) {
+        playNote(a, note, ev.vel, stepDur * S.noteLen, now);
+        SEQ.flashes.push({ axis: a, plane: ev.plane, at: ev.at, t0: S.t });
+        SEQ.fired++;
+        SEQ.lastNote = NOTE_NAMES[note % 12] + (Math.floor(note / 12) - 1) + " ch" + (a + 1) + " vel " + ev.vel;
+      }
+      SEQ.pend[a].clear();
+    }
+    if (SEQ.flashes.length > 160) SEQ.flashes.splice(0, SEQ.flashes.length - 160);
+  }
+
+  function tickSequencer(dt) {
+    if (!SEQ.on) return;
+    if (S.quant === "free") return;
+    const stepDur = 60 / S.tempo / 4;
+    SEQ.acc += dt;
+    while (SEQ.acc >= stepDur) { SEQ.acc -= stepDur; fireStep(stepDur); }
+  }
+
+  function playNote(axis, note, vel, dur, now) {
+    if (SEQ.out) {
+      try {
+        SEQ.out.send([0x90 | axis, note, vel], now);
+        SEQ.out.send([0x80 | axis, note, 0], now + dur * 1000);
+      } catch (e) { SEQ.midiMsg = "MIDI send failed: " + e.message; }
+    }
+    if (document.getElementById("preview")?.checked && AUD.ctx) previewVoice(axis, note, vel, dur);
+  }
+
+  // A tiny preview synth so it can be heard without a DAW: 303-ish bass, square lead, triangle middle.
+  function previewVoice(axis, note, vel, dur) {
+    const ctx = AUD.ctx, t0 = ctx.currentTime, f = 440 * 2 ** ((note - 69) / 12), v = vel / 127;
+    const osc = ctx.createOscillator(), flt = ctx.createBiquadFilter(), amp = ctx.createGain();
+    osc.type = ["sawtooth", "square", "triangle"][axis];
+    osc.frequency.value = f;
+    flt.type = "lowpass"; flt.Q.value = axis === 0 ? 12 : 3;
+    flt.frequency.setValueAtTime(axis === 0 ? 300 + 2500 * v : 2400, t0);
+    flt.frequency.exponentialRampToValueAtTime(axis === 0 ? 180 : 900, t0 + Math.max(0.05, dur));
+    amp.gain.setValueAtTime(0.0001, t0);
+    amp.gain.exponentialRampToValueAtTime(0.12 * v, t0 + 0.005);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t0 + Math.max(0.06, dur));
+    osc.connect(flt).connect(amp).connect(ctx.destination);
+    osc.start(t0); osc.stop(t0 + Math.max(0.07, dur) + 0.02);
+  }
+
+  async function initMidi() {
+    if (SEQ.midi || !navigator.requestMIDIAccess) {
+      if (!navigator.requestMIDIAccess) SEQ.midiMsg = "This browser has no Web MIDI. Use Chrome to reach Logic or Ableton.";
+      return;
+    }
+    try {
+      SEQ.midi = await navigator.requestMIDIAccess();
+      SEQ.outs = [...SEQ.midi.outputs.values()];
+      SEQ.midiMsg = SEQ.outs.length ? "" : "No MIDI outputs found. Turn on the IAC Driver in Audio MIDI Setup.";
+      SEQ.midi.onstatechange = () => { SEQ.outs = [...SEQ.midi.outputs.values()]; syncMidiUI(); };
+    } catch (e) {
+      SEQ.midiMsg = "MIDI isn't available on this page (the hosted artifact can't reach MIDI devices). Run Orb Lab locally in Chrome to play Logic or Ableton. The preview sound still works.";
+    }
+    syncMidiUI();
+  }
+  function syncMidiUI() {
+    const sel = document.getElementById("midiOut"), st = document.getElementById("midiStatus"), btn = document.getElementById("seqStart");
+    if (btn) btn.textContent = SEQ.on ? "Stop" : "Start";
+    if (sel) {
+      const cur = SEQ.out ? SEQ.out.id : "";
+      sel.innerHTML = "";
+      const none = document.createElement("option"); none.value = ""; none.textContent = SEQ.outs.length ? "No MIDI output" : "No MIDI outputs available"; sel.appendChild(none);
+      SEQ.outs.forEach(o => { const op = document.createElement("option"); op.value = o.id; op.textContent = o.name; sel.appendChild(op); });
+      sel.value = cur;
+    }
+    if (st) st.textContent = SEQ.midiMsg || (SEQ.out ? "Sending to " + SEQ.out.name + " on channels 1–3." : "Pick a MIDI output to play your DAW, or just listen to the preview.");
+  }
+  function midiPanel() {
+    const box = document.createElement("div"); box.className = "controls";
+    const row = document.createElement("div"); row.className = "audiorow";
+    const start = document.createElement("button"); start.type = "button"; start.id = "seqStart"; start.className = "primary";
+    const sel = document.createElement("select"); sel.id = "midiOut"; sel.setAttribute("aria-label", "MIDI output");
+    const lab = document.createElement("label"); lab.className = "check";
+    const pv = document.createElement("input"); pv.type = "checkbox"; pv.id = "preview"; pv.checked = true;
+    lab.append(pv, " Preview sound");
+    const st = document.createElement("p"); st.className = "why"; st.id = "midiStatus";
+    start.addEventListener("click", async () => {
+      const ctx = ensureAudio();
+      try { await ctx.resume(); } catch (e) {}
+      SEQ.on = !SEQ.on; SEQ.acc = 0; resetLattice();
+      if (SEQ.on && !S.playing) { S.playing = true; syncPlay(); }
+      if (SEQ.on) initMidi();
+      syncMidiUI();
+    });
+    sel.addEventListener("change", () => { SEQ.out = SEQ.outs.find(o => o.id === sel.value) || null; syncMidiUI(); });
+    row.append(start, sel, lab); box.append(row, st);
+    setTimeout(syncMidiUI, 0);
+    return box;
+  }
+
+  const PROF = { points: 0, lines: 0, dots: 0, rays: 0, palette: 0, frames: 0 };
+  const now = () => performance.now();
+  function render() {
+    let _t0 = now();
+    const st = S.step, t = S.t;
+    const a = st >= 2 ? t * S.spin : 0, b = st >= 2 ? S.tilt : 0;
+    const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+    const R = 150, f = R * Math.sqrt(S.dist * S.dist - 1); // outline stays R pixels wide at any camera distance
+
+    actx.globalCompositeOperation = "source-over";
+    actx.globalAlpha = 1;
+    // Light trails: from step 5, fade the last frame instead of erasing it, so motion leaves streaks.
+    actx.globalAlpha = st >= 5 ? 1 - S.trails : 1;
+    actx.fillStyle = "#000"; actx.fillRect(0, 0, W, H);
+    actx.globalAlpha = 1;
+    actx.globalCompositeOperation = st >= 5 ? "lighter" : "source-over";
+    // With trails each frame adds proportionally less, so total brightness stays the same.
+    const fresh = st >= 5 ? 1 - S.trails : 1;
+
+    // Project an already-rotated (orb-centred) point, and rotate-then-project a point on the ball.
+    const projectRot = (x1, y2, z2) => {
+      if (st >= 3) { const den = S.dist + z2; return { x1, y2, z2, scale: S.dist / den, sx: CX + f * x1 / den, sy: CY - f * y2 / den }; }
+      return { x1, y2, z2, scale: 1, sx: CX + R * x1, sy: CY - R * y2 };
+    };
+    const project = (x, y, z) => {
+      const x1 = x * ca - z * sa, z1 = x * sa + z * ca;
+      const y2 = y * cb - z1 * sb, z2 = y * sb + z1 * cb;
+      return projectRot(x1, y2, z2);
+    };
+
+    const items = new Array(P.length);
+    for (let i = 0; i < P.length; i++) {
+      const p = P[i];
+      // The net flows: beads slide along their rings, and every ring ripples with a travelling wave,
+      // so the threads are always curving, never rigid.
+      let th = p.theta + S.slide * 0.6 * t * p.dir;
+      const ph = p.phi + S.flow * 0.2 * Math.sin(3 * th + 1.6 * t);
+      th += S.flow * 0.25 * Math.sin(2.5 * ph - 1.1 * t);
+      const sp = Math.sin(ph);
+      const bx = sp * Math.cos(th), by = Math.cos(ph), bz = sp * Math.sin(th);
+
+      let v = 0, bright = 1, rad = 1;
+      if (st >= 4) {
+        const s = S.freq, tt = t * S.speed;
+        const d0 = bx * U[0][0] + by * U[0][1] + bz * U[0][2];
+        const d1 = bx * U[1][0] + by * U[1][1] + bz * U[1][2];
+        const d2 = bx * U[2][0] + by * U[2][1] + bz * U[2][2];
+        v = (Math.sin(s * d0 + 1.1 * tt) + Math.sin(s * d1 - 0.9 * tt) + Math.sin(s * d2 + 0.6 * tt)) / 3;
+        bright = smooth(S.threshold - 0.12, S.threshold + 0.12, v);
+        rad = 1 + S.bumps * v;
+      }
+      let hot = st >= 4 && v > 0.8, heard = null;
+      if (st >= 8) {
+        heard = listen(i, bx, by, bz, ph, t);
+        bright = Math.min(1.2, bright * S.patternMix + S.bandGain * 0.9 * heard.e + S.kickGain * heard.rip + heard.spark);
+        rad += 0.05 * S.bandGain * heard.e + 0.08 * S.kickGain * heard.rip;
+        hot = hot || heard.e > 0.92 || heard.rip > 0.6 || heard.spark > 0;
+      }
+      const x = bx * rad, y = by * rad, z = bz * rad;
+      const q = project(x, y, z);
+      const back = q.z2 > 0 ? 1 - 0.55 * Math.min(1, q.z2) : 1;
+      items[i] = { ...q, x, y, z, rad, bright: bright * (st >= 3 ? back : 1), hot };
+      if (i === traceIndex) traceInfo = { heard, p: { theta: ((th % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI), phi: ph, x: bx, y: by, z: bz }, v, bright, rad, x1: q.x1, y2: q.y2, z2: q.z2, sx: q.sx, sy: q.sy, a, b };
+    }
+
+    PROF.points += now() - _t0; _t0 = now();
+    // Threads between neighbours, drawn as curves that hug the ball: each link bends through the
+    // point halfway between its two dots, pushed back out onto the sphere's surface.
+    if (S.lines > 0) {
+      actx.strokeStyle = st >= 5 ? "#fff" : "#9a9a9a";
+      const LEVELS = 10, buckets = Array.from({ length: LEVELS }, () => new Path2D());
+      const used = new Array(LEVELS).fill(false);
+      for (let e = 0; e < EDGES.length; e++) {
+        const [i, j] = EDGES[e];
+        const A1 = items[i], B1 = items[j];
+        const w = Math.min(A1.bright, B1.bright);
+        if (w <= 0.02) continue;
+        let mx = (A1.x + B1.x) / 2, my = (A1.y + B1.y) / 2, mz = (A1.z + B1.z) / 2;
+        const ml = Math.hypot(mx, my, mz) || 1, mr = (A1.rad + B1.rad) / 2;
+        mx *= mr / ml; my *= mr / ml; mz *= mr / ml;
+        const M = project(mx, my, mz);
+        let cx = 2 * M.sx - (A1.sx + B1.sx) / 2, cy = 2 * M.sy - (A1.sy + B1.sy) / 2;
+        // Curl: bend the link sideways too, swaying over time, so threads snake instead of just arcing.
+        const dx = B1.sx - A1.sx, dy = B1.sy - A1.sy;
+        const sway = S.curl * 0.6 * Math.sin(e * 0.73 + t * 1.3);
+        cx += -dy * sway; cy += dx * sway;
+        const alpha = Math.min(1, S.lines * w * (st >= 5 ? 0.55 * fresh : 0.8));
+        const k = Math.min(LEVELS - 1, Math.floor(alpha * LEVELS));
+        buckets[k].moveTo(A1.sx, A1.sy); buckets[k].quadraticCurveTo(cx, cy, B1.sx, B1.sy); used[k] = true;
+      }
+      for (let k = 0; k < LEVELS; k++) {
+        if (!used[k]) continue;
+        const alpha = (k + 0.5) / LEVELS;
+        if (st >= 5 && S.lineGlow > 0) {
+          // Neon: a wide faint halo first, then the thin bright core.
+          actx.globalAlpha = alpha * 0.14; actx.lineWidth = 1.5 + 5 * S.lineGlow; actx.stroke(buckets[k]);
+        }
+        actx.globalAlpha = alpha; actx.lineWidth = 1.1; actx.stroke(buckets[k]);
+      }
+    }
+
+    PROF.lines += now() - _t0; _t0 = now();
+    if (st >= 9) detectCrossings(items, t, 1 / 60);
+    const order = st < 5 ? [...items].sort((m, n) => n.z2 - m.z2) : items; // painter's order when not additive
+    for (const it of order) {
+      if (it.bright <= 0.01) continue;
+      if (st >= 5) {
+        const size = S.glow * it.scale * (it.hot ? 2.2 : 1);
+        actx.globalAlpha = Math.min(1, S.glowGain * it.bright * (it.hot ? 1.8 : 1)) * fresh;
+        actx.drawImage(SOFT, it.sx - size / 2, it.sy - size / 2, size, size);
+      } else {
+        const size = 3.2 * it.scale;
+        const g = Math.round(90 + 165 * it.bright * (st >= 3 ? Math.min(1, it.scale) : 1));
+        actx.globalAlpha = 1;
+        actx.fillStyle = `rgb(${g},${g},${g})`;
+        actx.fillRect(it.sx - size / 2, it.sy - size / 2, size, size);
+      }
+    }
+    actx.globalAlpha = 1; actx.globalCompositeOperation = "source-over";
+
+    // The invisible lattice shows itself only where a note was struck: a small patch of that plane.
+    if (st >= 9 && SEQ.flashes.length) {
+      const C = swimCentre(t), h = 0.16;
+      actx.globalCompositeOperation = "lighter"; actx.strokeStyle = "#fff"; actx.lineWidth = 1.2;
+      for (const fl of SEQ.flashes) {
+        const age = t - fl.t0;
+        if (age > 0.7 || age < 0) continue;
+        const pc = planeCoord(fl.plane), corners = [];
+        for (const [du, dv] of [[-h, -h], [h, -h], [h, h], [-h, h]]) {
+          const w = [fl.at[0], fl.at[1], fl.at[2]];
+          w[fl.axis] = pc; w[(fl.axis + 1) % 3] += du; w[(fl.axis + 2) % 3] += dv;
+          const p = projectRot(w[0] - C[0], w[1] - C[1], w[2] - C[2]);
+          corners.push(p);
+        }
+        actx.globalAlpha = 0.85 * (1 - age / 0.7);
+        actx.beginPath(); corners.forEach((p, i2) => i2 ? actx.lineTo(p.sx, p.sy) : actx.moveTo(p.sx, p.sy)); actx.closePath(); actx.stroke();
+      }
+      actx.globalAlpha = 1; actx.globalCompositeOperation = "source-over";
+    }
+    PROF.dots += now() - _t0; _t0 = now();
+    // Radial blur. Blur = A; then each pass averages the blur with a copy of itself zoomed from the
+    // centre by s^(2^i) (ping-pong through B and C). Averaging keeps the energy constant; the rays
+    // are then added onto the sharp image once, at their own strength.
+    let out = A;
+    if (st >= 6 && S.passes > 0 && S.rays > 1.0005) {
+      bctx.globalCompositeOperation = "source-over"; bctx.globalAlpha = 1; bctx.drawImage(A, 0, 0);
+      let src = B, sctx = bctx, dst = C, dctx = cctx;
+      let s = S.rays + (st >= 8 ? 0.03 * S.kickGain * AUD.loud : 0);
+      for (let i = 0; i < S.passes; i++) {
+        dctx.globalCompositeOperation = "source-over"; dctx.globalAlpha = 1; dctx.drawImage(src, 0, 0);
+        dctx.globalAlpha = 0.5;
+        const w = W * s, h = H * s;
+        dctx.drawImage(src, CX - w / 2, CY - h / 2, w, h);
+        [src, sctx, dst, dctx] = [dst, dctx, src, sctx];
+        s = s * s;
+      }
+      dctx.globalCompositeOperation = "source-over"; dctx.globalAlpha = 1; dctx.drawImage(A, 0, 0);
+      dctx.globalCompositeOperation = "lighter"; dctx.globalAlpha = S.rayGain; dctx.drawImage(src, 0, 0);
+      dctx.globalCompositeOperation = "source-over"; dctx.globalAlpha = 1;
+      out = dst;
+    }
+
+    PROF.rays += now() - _t0; _t0 = now();
+    // Present: palette mapping at step 7, otherwise straight copy.
+    vctx.globalCompositeOperation = "source-over"; vctx.globalAlpha = 1;
+    if (st >= 7 && lutWarmth !== S.warmth) updatePalette();
+    view.style.filter = st >= 7 ? "url(#palette)" : "none";
+    vctx.drawImage(out, 0, 0);
+
+    PROF.palette += now() - _t0; PROF.frames++;
+    octx.clearRect(0, 0, W, H);
+    if (S.trace && traceInfo) {
+      octx.strokeStyle = "#ff9a3c"; octx.lineWidth = 1.5;
+      octx.beginPath(); octx.arc(traceInfo.sx, traceInfo.sy, 9, 0, Math.PI * 2); octx.stroke();
+    }
+  }
+
+  // ---------- readout ----------
+  const ro = document.getElementById("readout");
+  const n3 = x => (x >= 0 ? " " : "") + x.toFixed(3);
+  function readout() {
+    if (!S.trace || !traceInfo) { ro.innerHTML = '<span class="k">Tick “Follow one dot” to see its numbers.</span>'; return; }
+    const T = traceInfo, st = S.step;
+    const line = (on, k, v) => `<div class="${on ? "" : "off"}"><span class="k">${k}</span> <span class="v">${v}</span></div>`;
+    ro.innerHTML =
+      line(true, "1  angles   θ, φ      =", `${n3(T.p.theta)}, ${n3(T.p.phi)}  rad`) +
+      line(true, "1  position x, y, z   =", `${n3(T.p.x)}, ${n3(T.p.y)}, ${n3(T.p.z)}`) +
+      line(st >= 2, "2  rotated  x', y', z' =", `${n3(T.x1)}, ${n3(T.y2)}, ${n3(T.z2)}   (a = ${(T.a % (2 * Math.PI)).toFixed(2)})`) +
+      line(st >= 3, "3  on screen sx, sy    =", `${T.sx.toFixed(1)}, ${T.sy.toFixed(1)}  px   ÷ (d + z) = ÷ ${(S.dist + T.z2).toFixed(3)}`) +
+      line(st >= 4, "4  wave v → brightness  =", `${n3(T.v)} → ${T.bright.toFixed(3)}`) +
+      line(st >= 5, "5  glow added           =", `${(S.glowGain * T.bright).toFixed(3)} per pixel at its centre`) +
+      line(st >= 6, "6  ray zooms            =", S.passes ? Array.from({ length: S.passes }, (_, i) => (S.rays ** (2 ** i)).toFixed(3)).join(" · ") : "off") +
+      line(st >= 7, "7  palette              =", `warmth ${S.warmth.toFixed(2)}`) +
+      line(st >= 9, "9  notes per second     =", `${SEQ.rate.toFixed(1)}   last: ${SEQ.lastNote || "–"}`) +
+      line(st >= 8, "8  ring band → energy   =", T.heard ? `${T.heard.band} (${Math.round(FMIN * (FMAX / FMIN) ** (T.heard.band / NB))} Hz) → ${T.heard.e.toFixed(2)}, ripple ${T.heard.rip.toFixed(2)}` : "–");
+  }
+
+  // ---------- step UI ----------
+  const tabs = document.getElementById("tabs"), body = document.getElementById("stepBody");
+  const tag = document.getElementById("stageTag");
+  STEPS.forEach((s, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.id = "tab" + (i + 1); b.setAttribute("role", "tab");
+    b.textContent = `${i + 1} · ${s.title}`;
+    b.addEventListener("click", () => setStep(i + 1));
+    tabs.appendChild(b);
+  });
+
+  function setStep(n) {
+    S.step = Math.min(STEPS.length, Math.max(1, n));
+    try { localStorage.setItem("orblab-step", String(S.step)); } catch (e) {}
+    [...tabs.children].forEach((b, i) => { b.setAttribute("aria-selected", String(i + 1 === S.step)); b.classList.toggle("done", i + 1 < S.step); });
+    tag.textContent = `step ${S.step} of ${STEPS.length} · ${STEPS[S.step - 1].title.toLowerCase()}`;
+    const s = STEPS[S.step - 1];
+    body.innerHTML = "";
+    const art = document.createElement("article"); art.className = "step";
+    const h = document.createElement("h2"); h.textContent = `${S.step}. ${s.title}`; art.appendChild(h);
+    s.text.forEach(t => { const p = document.createElement("p"); p.textContent = t; art.appendChild(p); });
+    const fm = document.createElement("div"); fm.className = "formula"; fm.textContent = s.formula; art.appendChild(fm);
+    const why = document.createElement("p"); why.className = "why"; why.textContent = s.why; art.appendChild(why);
+    const box = document.createElement("div"); box.className = "controls";
+    s.controls.forEach(c => {
+      const row = document.createElement("div"); row.className = "control";
+      const lab = document.createElement("span"); lab.textContent = c.label; row.appendChild(lab);
+      if (c.type === "select") {
+        const sel = document.createElement("select"); sel.id = "ctl-" + c.key;
+        c.options.forEach(([v, l]) => { const o = document.createElement("option"); o.value = v; o.textContent = l; sel.appendChild(o); });
+        sel.value = S[c.key];
+        sel.addEventListener("change", () => { S[c.key] = sel.value; if (c.key === "layout") buildPoints(); resetLattice(); if (!S.playing) frame(0); });
+        row.appendChild(sel);
+      } else {
+        const inp = document.createElement("input"); inp.type = "range"; inp.id = "ctl-" + c.key;
+        inp.min = c.min; inp.max = c.max; inp.step = c.step; inp.value = S[c.key];
+        const out = document.createElement("output"); out.textContent = c.fmt(Number(S[c.key]));
+        inp.addEventListener("input", () => {
+          S[c.key] = Number(inp.value); out.textContent = c.fmt(S[c.key]);
+          if (c.key === "count") buildPoints();
+          if (c.key === "gridSize") resetLattice();
+          if (!S.playing) frame(0);
+        });
+        row.appendChild(inp); row.appendChild(out);
+      }
+      box.appendChild(row);
+    });
+    art.appendChild(box);
+    if (s.custom === "audio") art.appendChild(audioPanel());
+    if (s.custom === "midi") art.appendChild(midiPanel());
+    body.appendChild(art);
+    document.getElementById("prev").disabled = S.step === 1;
+    const next = document.getElementById("next");
+    next.textContent = S.step === STEPS.length ? "Back to step 1" : "Next step →";
+    if (!S.playing) frame(0);
+  }
+  document.getElementById("prev").addEventListener("click", () => setStep(S.step - 1));
+  document.getElementById("next").addEventListener("click", () => setStep(S.step === STEPS.length ? 1 : S.step + 1));
+  document.getElementById("finale").addEventListener("click", () => setStep(7));
+  // A tuned look: glowing curly threads, trails, rays.
+  document.getElementById("cool").addEventListener("click", () => {
+    Object.assign(S, { layout: "grid", count: 1100, lines: 0.7, flow: 0.85, curl: 0.4, slide: 0.15, lineGlow: 1.0, trails: 0.55,
+      glow: 12, glowGain: 0.4, threshold: -0.2, freq: 3.6, bumps: 0.05, rays: 1.04, passes: 4, rayGain: 1.1, warmth: 1 });
+    buildPoints(); S.playing = true; syncPlay(); setStep(7);
+  });
+  const playBtn = document.getElementById("play");
+  const syncPlay = () => { playBtn.textContent = S.playing ? "Pause" : "Play"; };
+  playBtn.addEventListener("click", () => { S.playing = !S.playing; syncPlay(); last = performance.now(); });
+  document.getElementById("trace").addEventListener("change", e => { S.trace = e.target.checked; if (!S.playing) frame(0); });
+
+  // ---------- loop ----------
+  let last = performance.now(), roTimer = 0;
+  function frame(dt) {
+    if (S.playing) S.t += dt;
+    if (S.step >= 8) analyse(Math.max(dt, 1 / 120));
+    if (S.step >= 9 && S.playing) tickSequencer(dt);
+    if (S.step >= 9) { SEQ.rateAcc = (SEQ.rateAcc || 0) + dt; if (SEQ.rateAcc >= 1) { SEQ.rate = SEQ.fired / SEQ.rateAcc; SEQ.fired = 0; SEQ.rateAcc = 0; } }
+    render();
+    roTimer += dt;
+    if (roTimer > 0.12 || !S.playing) { readout(); roTimer = 0; }
+  }
+  const fpsEl = document.getElementById("fps");
+  let fpsAcc = 0, fpsN = 0;
+  function loop(now) {
+    const raw = (now - last) / 1000;
+    const dt = Math.min(0.05, raw); last = now;
+    fpsAcc += raw; fpsN++;
+    if (fpsAcc > 0.5) { fpsEl.textContent = S.playing ? Math.round(fpsN / fpsAcc) + " fps" : "paused"; fpsAcc = 0; fpsN = 0; }
+    if (S.playing) frame(dt);
+    requestAnimationFrame(loop);
+  }
+
+  buildPoints(); updatePalette();
+  let start = 1;
+  try { const v = Number(localStorage.getItem("orblab-step")); if (v >= 1 && v <= 9) start = v; } catch (e) {}
+  const m = /^#step([1-9])$/.exec(location.hash || ""); if (m) start = Number(m[1]);
+  syncPlay();
+  setStep(start);
+  S.t = 2.5; frame(0);
+  if (location.hash === "#cool") document.getElementById("cool").click();
+  // Benchmark: #bench renders 60 frames of the cool look and reports ms per stage.
+  if (location.hash === "#bench") {
+    document.getElementById("cool").click(); S.playing = false;
+    for (const k in PROF) PROF[k] = 0;
+    const t0 = now();
+    for (let i = 0; i < 60; i++) { S.t += 1 / 60; render(); }
+    const per = k => (PROF[k] / PROF.frames).toFixed(2);
+    const pre = document.createElement("pre"); pre.id = "bench";
+    pre.textContent = "BENCH total=" + ((now() - t0) / 60).toFixed(2) + "ms points=" + per("points") + " lines=" + per("lines") + " dots=" + per("dots") + " rays=" + per("rays") + " palette=" + per("palette");
+    document.body.appendChild(pre);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
