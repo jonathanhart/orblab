@@ -682,14 +682,14 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
       if (v && (!on || v.note !== note)) keyOff(i, at);
       if (on && !SEQ.keys[i]) {
         const vel = Math.round(Math.max(20, Math.min(110, (30 + 70 * s) * S.keys)));
-        SEQ.keys[i] = { note, vel, at };
+        SEQ.keys[i] = { note, vel, at, t: S.t - late };
         if (TAKE.mode !== "replay" && SEQ.out) try { SEQ.out.send([0x90 | KEYS_AXIS, note, vel]); } catch (e) {}
       }
     }
   }
   /** How much each chord voice should glow on the fabric right now (0…1). */
   function keysGlow(t) {
-    return SEQ.keys.map((v, i) => v ? v.vel / 110 : (SEQ.keysOffVel[i] / 110) * Math.exp(-1.5 * Math.max(0, t - SEQ.keysOffT[i])));
+    return SEQ.keys.map((v, i) => v ? Math.min(1, Math.max(0, t - v.t) / 0.25) * v.vel / 110 : (SEQ.keysOffVel[i] / 110) * Math.exp(-1.5 * Math.max(0, t - SEQ.keysOffT[i])));
   }
 
   function tickSequencer(dt) {
@@ -955,7 +955,26 @@ void main() {
     vec2 uv = (gl_FragCoord.xy + o - 0.5 * uRes) / uRes.y;
     col += trace(mat2(cos(uRoll), sin(uRoll), -sin(uRoll), cos(uRoll)) * uv);   // the view rolls
   }
-  gl_FragColor = vec4(col * 0.25 * uBright, 1.0);
+  col *= 0.25 * uBright;
+  // The chords, flat on the screen: one sine ribbon per voice, drawn orthographically like a line
+  // of sheet music. Each is its voice's wave train (heading turned with the field's spin, same
+  // speed and phase), drawn in as the voice floats in and thicker the harder it is played.
+  vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
+  for (int i = 0; i < 4; i++) {
+    float fi = float(i), v = uVoices[i];
+    if (v < 0.003) continue;
+    float a = uKey * 0.8975979 + fi * 1.73 + 0.6 * sin(uT * (0.05 + 0.03 * fi) + fi * 2.1) - uSpin;
+    vec2 dir = vec2(cos(a), sin(a)), nrm = vec2(-dir.y, dir.x);
+    float k = (0.34 + 0.17 * fi) * 9.0, w = (0.26 - 0.04 * fi) * (mod(fi, 2.0) < 0.5 ? 1.0 : -1.0) * 4.0;
+    float x = dot(uv, dir), y = dot(uv, nrm) - (fi - 1.5) * 0.17;
+    float amp = 0.05 + 0.05 * v, ph = x * k + uT * w + fi * 1.7;
+    float d = abs(y - amp * sin(ph)) / sqrt(1.0 + pow(amp * k * cos(ph), 2.0));   // distance to the curve
+    vec3 hue = mod(fi, 2.0) < 0.5 ? vec3(0.62, 1.0, 0.22) : vec3(0.66, 0.34, 1.0);   // lime, purple
+    float wdt = 0.012 + 0.02 * v;   // bold: a ribbon, not a hairline
+    float core = smoothstep(wdt, wdt * 0.55, d), halo = exp(-max(d - wdt, 0.0) * 32.0) * 0.5;
+    col = mix(col, hue, clamp(core * v, 0.0, 1.0)) + hue * halo * v;
+  }
+  gl_FragColor = vec4(col, 1.0);
 }`;
   const hexGL = (() => {
     if (!gl) return null;
@@ -973,7 +992,7 @@ void main() {
   function drawBackdrop(t) {
     if (!hexGL) return;
     gl.viewport(0, 0, W, H);
-    if (S.step < 9 || !(S.bass > 0)) { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); return; }
+    if (S.step < 9 || !(S.bass > 0 || S.keys > 0)) { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); return; }
     // The key turns gradually (about a beat and a half) from the old degree's heading to the new one.
     const kAge = Math.max(0, t - SEQ.bassKeyT0), kMix = Math.min(1, kAge / 0.7), sm = kMix * kMix * (3 - 2 * kMix);
     const C = swimCentre(t);
