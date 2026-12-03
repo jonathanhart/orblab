@@ -1037,7 +1037,7 @@ footer p { margin: 0; max-width: 80ch; }
   });
 
   /** Drive the sim from a take, tick by tick, with no live clock. Returns the notes it played and a hash of the frames. */
-  async function replayTake(tk, onTick) {
+  async function replayTake(tk, onTick, onStart) {
     TAKE.mode = "replay";
     Object.assign(S, tk.start.S); S.t = tk.start.t; S.playing = true;
     buildPoints(); updatePalette(); setStep(S.step);
@@ -1047,6 +1047,7 @@ footer p { margin: 0; max-width: 80ch; }
     const byTick = new Map();
     for (const op of tk.ops) { if (!byTick.has(op[0])) byTick.set(op[0], []); byTick.get(op[0]).push(op); }
     let h = 0x811c9dc5;
+    if (onStart) { frame(0); await onStart(); } // take time 0, before the first tick
     for (let k = 0; k < tk.ticks; k++) {
       for (const op of byTick.get(k) || []) applyOp(op);
       frame(TICK); TAKE.tick++;
@@ -1130,6 +1131,28 @@ footer p { margin: 0; max-width: 80ch; }
     const r1 = await replayTake(tk), r2 = await replayTake(tk);
     const c1 = compareNotes(tk.notes, r1.notes), c2 = compareNotes(tk.notes, r2.notes);
     report("selftest", `SELFTEST ticks=${tk.ticks} ops=${tk.ops.length} notes=${tk.notes.length} replay1=${c1.ok ? "MATCH" : "MISMATCH@" + c1.at} replay2=${c2.ok ? "MATCH" : "MISMATCH@" + c2.at} hash1=${r1.hash} hash2=${r2.hash} frames=${r1.hash === r2.hash ? "IDENTICAL" : "DIFFER"}`);
+  })();
+  // #render=<name>&fps=30: replay a take and send every video frame, as raw RGBA, to the bounce
+  // server (tools/bounce.ts), which pipes them into ffmpeg. Video frame n shows the sim at take
+  // time n/fps, the same instant the audio is cut from, so frame and sample share one clock.
+  const rd = /^#render=([\w.-]+)(?:&fps=(\d+))?$/.exec(location.hash || "");
+  if (rd) (async () => {
+    const fps = Number(rd[2] || 30), every = TICK_HZ / fps;
+    const tk = await (await fetch(`/takes/${rd[1]}.json`)).json();
+    const frames = Math.floor(tk.ticks / every) + 1;
+    await fetch("/render/start", { method: "POST", body: JSON.stringify({ take: tk.name, w: W, h: H, fps, frames }) });
+    // The on-screen palette is a CSS filter, which getImageData can't see, so bake it in here.
+    const grab = async () => {
+      const img = vctx.getImageData(0, 0, W, H), d = img.data;
+      if (S.step >= 7) for (let i = 0; i < d.length; i += 4) { d[i] = LUT[d[i] * 3]; d[i + 1] = LUT[d[i + 1] * 3 + 1]; d[i + 2] = LUT[d[i + 2] * 3 + 2]; }
+      const r = await fetch("/render/frame", { method: "POST", body: d });
+      if (!r.ok) throw new Error("frame rejected: " + r.status);
+    };
+    let sent = 0;
+    const r = await replayTake(tk, async k => { if ((k + 1) % every === 0) { await grab(); sent++; } }, async () => { await grab(); sent++; });
+    const notesOk = compareNotes(tk.notes, r.notes).ok;
+    await fetch("/render/end", { method: "POST", body: JSON.stringify({ sent, hash: r.hash, notesOk, notes: r.notes.length }) });
+    report("render", `RENDER ${tk.name} frames=${sent}/${frames} fps=${fps} notes=${r.notes.length}/${tk.notes.length} hash=${r.hash}`);
   })();
   requestAnimationFrame(loop);
 })();
