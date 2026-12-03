@@ -72,6 +72,10 @@ const server = Bun.serve({
       if (++got % 60 === 0) process.stdout.write(`\r1 video    ${got}/${expected} frames`);
       return new Response("ok");
     }
+    if (req.method === "POST" && path === "/render/fail") {
+      fail(new Error("the render page hit an error:\n" + (await req.text()).slice(0, 1500)));
+      return new Response("ok");
+    }
     if (req.method === "POST" && path === "/render/end") {
       const m = await req.json() as { sent: number; hash: string; notesOk: boolean; notes: Take["notes"] };
       (ff!.stdin as import("bun").FileSink).end();

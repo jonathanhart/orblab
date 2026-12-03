@@ -130,7 +130,9 @@ footer p { margin: 0; max-width: 80ch; }
 
 <script>
 // Uncaught errors are printed on the page too, so automated runs (which can't see the console) can read them.
-for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { const pre = document.createElement("pre"); pre.className = "pageerror"; pre.textContent = "PAGEERROR " + (e.error?.stack || e.reason?.stack || e.message || e.reason); document.body.appendChild(pre); });
+for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { const pre = document.createElement("pre"); pre.className = "pageerror"; pre.textContent = "PAGEERROR " + (e.error?.stack || e.reason?.stack || e.message || e.reason); document.body.appendChild(pre);
+  // During a render, tell the bounce at once, so a broken page fails it in a second, not minutes.
+  if (location.hash.startsWith("#render=")) fetch("/render/fail", { method: "POST", body: pre.textContent }).catch(() => {}); });
 (() => {
   // ---------- state ----------
   const S = {
