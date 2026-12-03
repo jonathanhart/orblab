@@ -759,16 +759,29 @@ vec2 cellCentre(vec2 p) {
 }
 // Rotate v about unit axis a by angle t (Rodrigues).
 vec3 rot(vec3 v, vec3 a, float t) { float c = cos(t), s = sin(t); return v * c + cross(a, v) * s + a * dot(a, v) * (1.0 - c); }
-// The fabric: one smooth rolling surface that every prism sits on. Two slow swells (their heading
-// is the bass's scale degree, so a key change turns the whole fabric) and a ring rolling outward
-// from under the orb on each bass hit. No per-prism randomness: neighbours move together.
+// The fabric: one smooth rolling surface that every prism sits on. Waves cross it from many
+// directions: four wave trains, each with its own heading (the bass's scale degree sets where
+// they start, so a key change turns them all) that keeps slowly turning, its own wavelength and
+// speed, alternating which way they travel; two circular swells radiating from points that
+// wander across the field; and a ring rolling outward from under the orb on each bass hit.
+// No per-prism randomness: neighbours always move together.
 float surface(vec2 c) {
-  float ang = uKey * 0.8975979;
-  vec2 dA = vec2(cos(ang), sin(ang)), dB = vec2(cos(ang + 2.1), sin(ang + 2.1));
-  float swell = 0.45 * sin(dot(c, dA) * 0.42 + uT * 0.22) + 0.22 * sin(dot(c, dB) * 0.7 - uT * 0.17);
+  float key = uKey * 0.8975979, h = 0.0;
+  for (int i = 0; i < 4; i++) {
+    float fi = float(i);
+    float a = key + fi * 1.73 + 0.6 * sin(uT * (0.05 + 0.03 * fi) + fi * 2.1);
+    float k = 0.34 + 0.17 * fi, w = (0.26 - 0.04 * fi) * (mod(fi, 2.0) < 0.5 ? 1.0 : -1.0);
+    h += (0.34 / (1.0 + 0.45 * fi)) * sin(dot(c, vec2(cos(a), sin(a))) * k + uT * w + fi * 1.7);
+  }
+  for (int j = 0; j < 2; j++) {
+    float fj = float(j);
+    vec2 src = gPivot + 7.0 * vec2(sin(uT * 0.05 + fj * 2.0), cos(uT * 0.04 + fj * 3.0));
+    float d = length(c - src);
+    h += 0.2 * sin(d * 0.85 - uT * (0.8 + 0.3 * fj)) * exp(-d * 0.07);
+  }
   float age = uT - uHitT, d = length(c - gPivot);   // the ring starts right under the orb
-  float ring = age >= 0.0 ? 0.55 * exp(-pow((d - age * 2.4) / 1.1, 2.0)) * exp(-age * 0.7) : 0.0;
-  return swell + ring;
+  h += age >= 0.0 ? 0.55 * exp(-pow((d - age * 2.4) / 1.1, 2.0)) * exp(-age * 0.7) : 0.0;
+  return h;
 }
 // Ray vs the prism of cell c. Returns hit distance (or -1), the world normal and the hit point in
 // the prism's own frame (for the rim).
@@ -897,7 +910,7 @@ void main() {
     gl.uniform1f(hexGL.uHitT, SEQ.bassT0);
     gl.uniform1f(hexGL.uKey, SEQ.bassPrevDeg + (SEQ.bassDeg - SEQ.bassPrevDeg) * sm);
     gl.uniform1f(hexGL.uBright, 0.75 * S.bass);
-    gl.uniform1f(hexGL.uSpin, 0.07 * t);   // one slow turn every ~90 s
+    gl.uniform1f(hexGL.uSpin, 0.2 * t + 0.6 * Math.sin(0.13 * t));   // a turn every ~30 s, swaying as it goes
     gl.uniform2f(hexGL.uCam, C[0] * 1.6, C[2] * 1.6 + 0.6 * t);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
