@@ -108,6 +108,7 @@ footer p { margin: 0; max-width: 80ch; }
         <button id="cool" type="button">Make it cool</button>
         <label class="check"><input type="checkbox" id="trace" checked> Follow one dot</label>
         <button id="rec" type="button">● Record take</button>
+        <button id="pop" type="button" title="Float the orb in its own window on top of Logic">⧉ Pop out</button>
         <span class="fps" id="fps">– fps</span>
         <span class="fps" id="takeStatus" aria-live="polite"></span>
       </div>
@@ -160,6 +161,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
     return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
   };
   const SIM = { ticking: false, draw: true };
+  let pip = null; // the pop-out window, while it is open
   // mode: "" (live), "rec" (live, logging a take) or "replay" (driven from a take, no live clock).
   const TAKE = { mode: "", tick: 0, t0: 0, seed: 0, start: null, prev: null, ops: [], pend: [], notes: [], name: "" };
   // Not logged: t is the clock itself (replay rebuilds it); playing and trace are view-only.
@@ -288,7 +290,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
       text: [
         "Now the picture makes the music. The orb swims slowly through an invisible lattice of planes filling space along x, y and z. Every time a lit bead passes through a plane, that's a note.",
         "The lattice is the key. The planes aren't evenly spaced: each plane is one note of the scale, placed by its pitch. Whole steps get a full gap, half steps get half a gap, and one octave spans twelve half-steps of space. A bead can only ever cross notes that are in the key. Change the scale and the lattice reshapes itself.",
-        "Underneath, the whole orb is a note too. Its centre drifts slowly through the same lattice, and on every bar a deep bass (MIDI channel 4) plays the x-plane the centre is sitting in. When the orb pushes through a plane, the bass kicks to that degree of the scale. The dark blue curtains behind the orb are those two planes.",
+        "Underneath, the whole orb is a note too. Its centre drifts slowly through the same lattice, and on every bar a deep bass (MIDI channel 4) plays the x-plane the centre is sitting in. When the orb pushes through a plane, the bass kicks to that degree of the scale. Behind the orb, a field of hexagonal columns shows it: each bass hit sends a ring of columns rising out from under the orb, and each key change turns the field's waves to a new heading.",
         "Which axis a bead crosses picks the instrument (x is MIDI channel 1, y is channel 2, z is channel 3). Which plane it crosses picks the pitch. How fast it's moving and how bright it is set the velocity. Crossings are gathered and released on a 16th-note grid at your tempo, keeping the strongest few per step. It starts as a roar: dial back the dots that can play until a riff appears.",
       ],
       formula: "plane of a point c (per axis, g = one whole tone):\n  octave = floor(c ÷ 6g)\n  degree = how many scale notes sit at or below\n           (c − octave·6g) ÷ (g/2) half-steps\n  plane k = octave · notes_in_scale + degree\n\ncrossing:  k(this frame) ≠ k(last frame)\nnote:      root + base + 12·octave + scale[degree]",
@@ -359,9 +361,11 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   function updatePalette() {
     buildLUT();
     const samples = ch => Array.from({ length: 33 }, (_, i) => (LUT[Math.min(255, i * 8) * 3 + ch] / 255).toFixed(4)).join(" ");
-    document.getElementById("palR").setAttribute("tableValues", samples(0));
-    document.getElementById("palG").setAttribute("tableValues", samples(1));
-    document.getElementById("palB").setAttribute("tableValues", samples(2));
+    for (const doc of pip ? [document, pip.document] : [document]) {
+      doc.getElementById("palR").setAttribute("tableValues", samples(0));
+      doc.getElementById("palG").setAttribute("tableValues", samples(1));
+      doc.getElementById("palB").setAttribute("tableValues", samples(2));
+    }
   }
 
   // ---------- points ----------
@@ -545,7 +549,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   const AXIS_BASE = [36, 60, 48];   // x: bass (C2), y: lead (C4), z: middle voice (C3)
   const BASS_AXIS = 3, BASS_DEFAULT = 0.8; // MIDI channel 4
   const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-  const SEQ = { on: false, acc: 0, stepN: 0, bassK: null, bassT0: -9, prevK: new Int32Array(0), prevC: new Float32Array(0), pend: [new Map(), new Map(), new Map()],
+  const SEQ = { on: false, acc: 0, stepN: 0, bassK: null, bassT0: -9, bassDeg: 0, bassPrevDeg: 0, bassKeyT0: -9, prevK: new Int32Array(0), prevC: new Float32Array(0), pend: [new Map(), new Map(), new Map()],
     flashes: [], fired: 0, rate: 0, lastNote: "", midi: null, out: null, outs: [], midiMsg: "" };
 
   /** Plane index along one axis: planes sit at the scale's notes, half a grid unit per half-step. */
@@ -621,6 +625,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
     const vel = Math.round(40 + 87 * S.bass), at = Math.round((S.t - late - TAKE.t0) * SR), dur = 16 * stepDur * 0.92;
     if (TAKE.mode) TAKE.notes.push([at, BASS_AXIS, note, vel, Math.round(dur * SR), 0]);
     if (TAKE.mode !== "replay") playNote(BASS_AXIS, note, vel, dur, performance.now(), 0);
+    if (d !== SEQ.bassDeg) { SEQ.bassPrevDeg = SEQ.bassDeg; SEQ.bassDeg = d; SEQ.bassKeyT0 = S.t - late; }
     SEQ.bassK = k; SEQ.bassT0 = S.t - late;
   }
 
@@ -720,27 +725,125 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
 
   const PROF = { points: 0, lines: 0, dots: 0, rays: 0, palette: 0, frames: 0 };
   const now = () => performance.now();
-  // Backdrop, behind the orb and outside its amber palette: a slow slate glow, and the two
-  // x-planes either side of the orb's centre as dark blue curtains, pulsing on each bass hit.
-  const gctx = document.getElementById("bg").getContext("2d");
-  function drawBackdrop(t, f) {
-    gctx.globalCompositeOperation = "source-over"; gctx.globalAlpha = 1;
-    gctx.fillStyle = "#000"; gctx.fillRect(0, 0, W, H);
-    if (S.step < 9) return;
-    const breathe = 0.5 + 0.5 * Math.sin(0.09 * t);
-    const glow = gctx.createRadialGradient(CX, CY, 10, CX, CY, W * 0.75);
-    glow.addColorStop(0, `rgba(28, 37, 54, ${0.6 + 0.3 * breathe})`); glow.addColorStop(1, "rgb(5, 7, 11)");
-    gctx.fillStyle = glow; gctx.fillRect(0, 0, W, H);
-    if (!(S.bass > 0) || SEQ.bassK === null) return;
-    const C = swimCentre(t), barDur = 4 * 60 / S.tempo;
-    const pulse = Math.exp(-2.5 * Math.max(0, t - SEQ.bassT0) / barDur);
-    for (const k of [SEQ.bassK, SEQ.bassK + 1]) {
-      const sx = CX + f * (planeCoord(k) - C[0]) / S.dist, a = S.bass * (0.16 + 0.34 * pulse);
-      const band = gctx.createLinearGradient(sx - 70, 0, sx + 70, 0);
-      band.addColorStop(0, "rgba(80, 104, 140, 0)"); band.addColorStop(0.5, `rgba(80, 104, 140, ${a})`); band.addColorStop(1, "rgba(80, 104, 140, 0)");
-      gctx.fillStyle = band; gctx.fillRect(sx - 70, 0, 140, H);
-      gctx.fillStyle = `rgba(150, 172, 205, ${S.bass * (0.12 + 0.4 * pulse)})`; gctx.fillRect(sx - 0.75, 0, 1.5, H);
+  // ---------- backdrop: the bass as a field of hexagonal columns ----------
+  // After the hex field in Moral Hard Candy (about 1:00 in). A fragment shader ray-marches a
+  // floor of hex prisms behind the orb. It is the bass made visible: every bass hit sends a ring
+  // of columns rising out from under the orb, and every key change slowly turns the field's
+  // wave pattern to a new heading (one heading per scale degree). The camera drifts with the
+  // orb's swim. Drawn outside the amber palette, so it keeps its blues.
+  const bgEl = document.getElementById("bg");
+  const gl = bgEl.getContext("webgl", { preserveDrawingBuffer: true, antialias: false, alpha: false });
+  const HEX_FS = `
+precision highp float;
+uniform vec2 uRes; uniform float uT, uHitT, uKey, uBright; uniform vec2 uCam;
+const vec2 HS = vec2(1.0, 1.7320508);
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// Nearest hex cell: xy = position inside the cell, zw = cell id.
+vec4 hexCell(vec2 p) {
+  vec4 c = floor(vec4(p, p - vec2(0.5, 1.0)) / HS.xyxy) + 0.5;
+  vec4 h = vec4(p - c.xy * HS, p - (c.zw + 0.5) * HS);
+  return dot(h.xy, h.xy) < dot(h.zw, h.zw) ? vec4(h.xy, c.xy) : vec4(h.zw, c.zw + 0.5);
+}
+float hexDist(vec2 p) { p = abs(p); return max(dot(p, HS * 0.5), p.x); } // 0.5 on the cell edge
+float height(vec2 id) {
+  vec2 w = id * HS;
+  float r = hash(id);
+  float bob = 0.35 * sin(uT * 0.45 + r * 6.2831);                    // every column floats on its own
+  float ang = uKey * 0.8975979;                                     // one heading per scale degree
+  float wave = 0.65 * sin(dot(w, vec2(cos(ang), sin(ang))) * 0.55 + uT * 0.25);
+  float age = uT - uHitT, d = length(w - uCam);
+  float ring = age >= 0.0 ? 1.1 * exp(-pow((d - age * 2.6) / 0.9, 2.0)) * exp(-age * 0.8) : 0.0;
+  return 0.4 * r + bob + wave + ring;
+}
+// Distance to the column in this cell, capped by the distance to the cell's edge so the march
+// never jumps over a taller neighbour.
+float map(vec3 p, out float top) {
+  vec4 h = hexCell(p.xz);
+  top = height(h.zw);
+  float e = hexDist(h.xy);
+  float col = max(e - 0.43, p.y - top);
+  return min(col, 0.5 - e + 0.02);
+}
+void main() {
+  vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
+  vec3 ro = vec3(uCam.x, 3.6, uCam.y - 4.5);
+  vec3 fw = normalize(vec3(0.18, -0.55, 1.0)), rt = normalize(cross(vec3(0, 1, 0), fw)), up = cross(fw, rt);
+  vec3 rd = normalize(fw * 1.3 + uv.x * rt + uv.y * up);
+  float t = 0.0, top = 0.0; bool hit = false;
+  for (int i = 0; i < 180; i++) {
+    float d = map(ro + rd * t, top);
+    if (d < 0.002) { hit = true; break; }
+    t += d;
+    if (t > 30.0) break;
+  }
+  vec3 fog = vec3(0.035, 0.05, 0.085), col = fog;
+  if (hit) {
+    vec3 p = ro + rd * t;
+    vec4 h = hexCell(p.xz);
+    float e = hexDist(h.xy);
+    vec3 L = normalize(vec3(-0.5, 0.8, -0.35));
+    if (p.y > top - 0.004) {
+      // Top face: flat, light pastel blue, with a bright rim along its six edges.
+      float rim = 1.0 - smoothstep(0.0, 0.018, 0.43 - e);
+      col = vec3(0.58, 0.77, 1.0) * (0.72 + 0.28 * max(L.y, 0.0)) + rim * vec3(0.25, 0.3, 0.35);
+    } else {
+      // Side face: which of the six walls (flat normal, so each wall is one even shade, like a
+      // polygon), darker toward the floor, with a thin line where two walls meet.
+      vec2 q = h.xy;
+      float best = -1.0, second = -1.0; vec2 nrm = vec2(1, 0);
+      for (int i = 0; i < 6; i++) {
+        float ang = float(i) * 1.0471976;
+        vec2 dir = vec2(cos(ang), sin(ang));
+        float d = dot(q, dir);
+        if (d > best) { second = best; best = d; nrm = dir; } else if (d > second) second = d;
+      }
+      vec3 n = vec3(nrm.x, 0.0, nrm.y);
+      float diff = max(dot(n, L), 0.0);
+      col = vec3(0.17, 0.30, 0.58) * (0.38 + 0.9 * diff);
+      col *= mix(0.3, 1.0, clamp(1.0 - (top - p.y) * 0.55, 0.0, 1.0));
+      col += (1.0 - smoothstep(0.0, 0.012, best - second)) * vec3(0.12, 0.16, 0.22);   // vertical edge
+      col += (1.0 - smoothstep(0.0, 0.02, top - p.y)) * vec3(0.18, 0.22, 0.28);        // top edge
     }
+    col = mix(col, fog, 1.0 - exp(-t * 0.06));
+  }
+  gl_FragColor = vec4(col * uBright, 1.0);
+}`;
+  const hexGL = (() => {
+    if (!gl) return null;
+    const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, "attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }"));
+    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, HEX_FS));
+    gl.linkProgram(prog); gl.useProgram(prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const u = {}; for (const n of ["uRes", "uT", "uHitT", "uKey", "uBright", "uCam"]) u[n] = gl.getUniformLocation(prog, n);
+    return u;
+  })();
+  function drawBackdrop(t) {
+    if (!hexGL) return;
+    gl.viewport(0, 0, W, H);
+    if (S.step < 9 || !(S.bass > 0)) { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); return; }
+    // The key turns gradually (about a beat and a half) from the old degree's heading to the new one.
+    const kAge = Math.max(0, t - SEQ.bassKeyT0), kMix = Math.min(1, kAge / 0.7), sm = kMix * kMix * (3 - 2 * kMix);
+    const C = swimCentre(t);
+    gl.uniform2f(hexGL.uRes, W, H);
+    gl.uniform1f(hexGL.uT, t);
+    gl.uniform1f(hexGL.uHitT, SEQ.bassT0);
+    gl.uniform1f(hexGL.uKey, SEQ.bassPrevDeg + (SEQ.bassDeg - SEQ.bassPrevDeg) * sm);
+    gl.uniform1f(hexGL.uBright, 0.75 * S.bass);
+    gl.uniform2f(hexGL.uCam, C[0] * 1.6, C[2] * 1.6 + 0.6 * t);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  const bgPixels = new Uint8Array(W * H * 4);
+  /** The backdrop as top-down RGBA rows, for the video. */
+  function readBackdrop() {
+    if (!hexGL) return bgPixels.fill(0);
+    const raw = new Uint8Array(W * H * 4);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+    for (let y = 0; y < H; y++) bgPixels.set(raw.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);
+    return bgPixels;
   }
 
   function render() {
@@ -915,7 +1018,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
     if (st >= 7 && lutWarmth !== S.warmth) updatePalette();
     view.style.filter = st >= 7 ? "url(#palette)" : "none";
     vctx.drawImage(out, 0, 0);
-    drawBackdrop(t, f);
+    drawBackdrop(t);
 
     PROF.palette += now() - _t0; PROF.frames++;
     octx.clearRect(0, 0, W, H);
@@ -1013,7 +1116,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   });
   const playBtn = document.getElementById("play");
   const syncPlay = () => { playBtn.textContent = S.playing ? "Pause" : "Play"; };
-  playBtn.addEventListener("click", () => { S.playing = !S.playing; syncPlay(); last = performance.now(); });
+  playBtn.addEventListener("click", () => { S.playing = !S.playing; syncPlay(); last = performance.now(); simAcc = 0; });
   document.getElementById("trace").addEventListener("change", e => { S.trace = e.target.checked; if (!S.playing) frame(0); });
 
   // ---------- loop ----------
@@ -1056,7 +1159,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   // listening state and the trail buffer.
   function cleanSlate(seed) {
     seedRng(seed);
-    SEQ.prevK = new Int32Array(0); SEQ.pend.forEach(m => m.clear()); SEQ.acc = 0; SEQ.stepN = 0; SEQ.bassK = null; SEQ.bassT0 = -9; SEQ.flashes = [];
+    SEQ.prevK = new Int32Array(0); SEQ.pend.forEach(m => m.clear()); SEQ.acc = 0; SEQ.stepN = 0; SEQ.bassK = null; SEQ.bassT0 = -9; SEQ.bassDeg = 0; SEQ.bassPrevDeg = 0; SEQ.bassKeyT0 = -9; SEQ.flashes = [];
     AUD.raw.fill(0); AUD.bands.fill(0); AUD.peak.fill(0.05); AUD.ripples = [];
     AUD.lastKick = -9; AUD.lowAvg = 0; AUD.lowPrev = 0; AUD.loud = 0; AUD.high = 0;
     actx.globalCompositeOperation = "source-over"; actx.globalAlpha = 1; actx.fillStyle = "#000"; actx.fillRect(0, 0, W, H);
@@ -1137,22 +1240,61 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
 
   const fpsEl = document.getElementById("fps");
   let fpsAcc = 0, fpsN = 0, simAcc = 0;
-  function loop(now) {
-    const raw = (now - last) / 1000; last = now;
+  // ---------- clock ----------
+  // Wall time only decides how many fixed ticks are due; the sim itself never sees it. Animation
+  // frames run the clock and draw. When Chrome is hidden behind Logic, animation frames stop, so
+  // a worker's steady 8 ms pulse keeps the sim (and its notes to Logic) going without drawing.
+  function pump(draw) {
+    const now = performance.now(), raw = (now - last) / 1000; last = now;
+    if (!S.playing || TAKE.mode === "replay") return;
+    simAcc += Math.min(raw, 0.25);
+    // Catch-up ticks only move the sim (cheap); just the last one draws, so slow drawing can't
+    // drag the music behind wall time. Past 8 ticks behind, give up the lost time instead.
+    // The small slack keeps a 60 Hz display from alternating 0 and 2 ticks per frame.
+    const n = Math.min(8, Math.floor((simAcc + 0.002) / TICK));
+    for (let i = 0; i < n; i++) simTick(draw && i === n - 1);
+    simAcc = n === 8 ? 0 : simAcc - n * TICK;
+  }
+  let lastFrameAt = 0, loopGen = 0;
+  function loopBody() {
+    const now = performance.now(), raw = (now - (lastFrameAt || now)) / 1000;
+    lastFrameAt = now;
     fpsAcc += raw; fpsN++;
     if (fpsAcc > 0.5) { fpsEl.textContent = S.playing ? Math.round(fpsN / fpsAcc) + " fps" : "paused"; fpsAcc = 0; fpsN = 0; }
-    if (S.playing && TAKE.mode !== "replay") {
-      // Wall time only decides how many fixed ticks to run; the sim itself never sees it.
-      // The small slack keeps a 60 Hz display from alternating 0 and 2 ticks per frame.
-      simAcc += Math.min(raw, 0.25);
-      // Catch-up ticks only move the sim (cheap); just the last one draws, so slow drawing can't
-      // drag the music behind wall time. Past 8 ticks behind, give up the lost time instead.
-      const n = Math.min(8, Math.floor((simAcc + 0.002) / TICK));
-      for (let i = 0; i < n; i++) simTick(i === n - 1);
-      simAcc = n === 8 ? 0 : simAcc - n * TICK;
-    }
-    requestAnimationFrame(loop);
+    pump(true);
   }
+  /** (Re)start the frame loop on whichever window is showing the orb: this page or the pop-out. */
+  function startLoop() {
+    const gen = ++loopGen, win = pip || window;
+    const step = () => { if (gen !== loopGen) return; loopBody(); win.requestAnimationFrame(step); };
+    win.requestAnimationFrame(step);
+  }
+  const pulse = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 8)"], { type: "text/javascript" })));
+  pulse.onmessage = () => { if (performance.now() - lastFrameAt > 100) pump(false); };
+
+  // ---------- pop out ----------
+  // A floating window (Document Picture-in-Picture) that stays on top of Logic, so you can tweak
+  // Serum and watch the orb at the same time. The orb's canvases move into it and back.
+  const popBtn = document.getElementById("pop");
+  const syncPop = () => { popBtn.textContent = pip ? "⧉ Pop back in" : "⧉ Pop out"; };
+  if (!("documentPictureInPicture" in window)) popBtn.hidden = true;
+  popBtn.addEventListener("click", async () => {
+    if (pip) { pip.close(); return; }
+    const screen = document.querySelector(".screen"), home = screen.parentNode, next = screen.nextSibling;
+    pip = await documentPictureInPicture.requestWindow({ width: 520, height: 520 });
+    // Styles and the palette filter live in this document; the pop-out needs its own copies.
+    for (const st of document.querySelectorAll("style")) pip.document.head.appendChild(st.cloneNode(true));
+    pip.document.body.style.cssText = "margin: 0; background: #000; display: grid; place-items: center; height: 100vh;";
+    screen.style.width = "min(100vw, 100vh)";
+    pip.document.body.append(document.getElementById("palette").ownerSVGElement.cloneNode(true), screen);
+    updatePalette();
+    pip.addEventListener("pagehide", () => {
+      screen.style.width = "";
+      home.insertBefore(screen, next);
+      pip = null; startLoop(); syncPop();
+    });
+    startLoop(); syncPop();
+  });
 
   buildPoints(); updatePalette();
   let start = 1;
@@ -1217,7 +1359,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
       if (S.step >= 7) for (let i = 0; i < d.length; i += 4) { d[i] = LUT[d[i] * 3]; d[i + 1] = LUT[d[i + 1] * 3 + 1]; d[i + 2] = LUT[d[i + 2] * 3 + 2]; }
       // The backdrop shows through the orb the way the page shows it ("screen"), then the coloured
       // note boxes go over the top ("over").
-      const g = gctx.getImageData(0, 0, W, H).data;
+      const g = readBackdrop();
       for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) d[i + c] = 255 - (255 - d[i + c]) * (255 - g[i + c]) / 255;
       const f = fctx.getImageData(0, 0, W, H).data;
       for (let i = 0; i < d.length; i += 4) { const a = f[i + 3] / 255; if (a) for (let c = 0; c < 3; c++) d[i + c] = f[i + c] * a + d[i + c] * (1 - a); }
@@ -1230,6 +1372,6 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
     await fetch("/render/end", { method: "POST", body: JSON.stringify({ sent, hash: r.hash, notesOk, notes: r.notes, startS: r.startS }) });
     report("render", `RENDER ${tk.name} frames=${sent}/${frames} fps=${fps} notes=${r.notes.length}/${tk.notes.length} hash=${r.hash}`);
   })();
-  requestAnimationFrame(loop);
+  startLoop();
 })();
 </script>
