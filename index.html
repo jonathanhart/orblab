@@ -549,7 +549,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   const AXIS_BASE = [36, 60, 48];   // x: bass (C2), y: lead (C4), z: middle voice (C3)
   const BASS_AXIS = 3, BASS_DEFAULT = 0.8; // MIDI channel 4
   const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-  const SEQ = { on: false, acc: 0, stepN: 0, bassK: null, bassT0: -9, bassDeg: 0, bassPrevDeg: 0, bassKeyT0: -9, prevK: new Int32Array(0), prevC: new Float32Array(0), pend: [new Map(), new Map(), new Map()],
+  const SEQ = { on: false, acc: 0, stepN: 0, bassHits: 0, bassK: null, bassT0: -9, bassDeg: 0, bassPrevDeg: 0, bassKeyT0: -9, prevK: new Int32Array(0), prevC: new Float32Array(0), pend: [new Map(), new Map(), new Map()],
     flashes: [], fired: 0, rate: 0, lastNote: "", midi: null, out: null, outs: [], midiMsg: "" };
 
   /** Plane index along one axis: planes sit at the scale's notes, half a grid unit per half-step. */
@@ -626,7 +626,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
     if (TAKE.mode) TAKE.notes.push([at, BASS_AXIS, note, vel, Math.round(dur * SR), 0]);
     if (TAKE.mode !== "replay") playNote(BASS_AXIS, note, vel, dur, performance.now(), 0);
     if (d !== SEQ.bassDeg) { SEQ.bassPrevDeg = SEQ.bassDeg; SEQ.bassDeg = d; SEQ.bassKeyT0 = S.t - late; }
-    SEQ.bassK = k; SEQ.bassT0 = S.t - late;
+    SEQ.bassK = k; SEQ.bassT0 = S.t - late; SEQ.bassHits++;
   }
 
   function tickSequencer(dt) {
@@ -735,7 +735,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   const gl = bgEl.getContext("webgl", { preserveDrawingBuffer: true, antialias: false, alpha: false });
   const HEX_FS = `
 precision highp float;
-uniform vec2 uRes; uniform float uT, uHitT, uKey, uBright, uSpin; uniform vec2 uCam;
+uniform vec2 uRes; uniform float uT, uHitT, uKey, uBright, uSpin, uPitch, uRoll; uniform vec2 uCam;
 vec2 gPivot;   // the field point under the centre of the screen: the field turns about it
 // A field of solid hexagonal prisms, each tilted as one rigid body, ray traced exactly.
 // Every prism tilts to follow one smooth surface, so the field moves like a fabric.
@@ -837,7 +837,7 @@ vec3 shade(vec3 nW, vec3 pL, float t) {
 }
 vec3 trace(vec2 uv) {
   vec3 ro = vec3(uCam.x, 4.0, uCam.y - 3.4);
-  vec3 fw = normalize(vec3(0.12, -0.82, 1.0)), rt = normalize(cross(vec3(0, 1, 0), fw)), upv = cross(fw, rt);
+  vec3 fw = normalize(vec3(0.12, -0.82 + uPitch, 1.0)), rt = normalize(cross(vec3(0, 1, 0), fw)), upv = cross(fw, rt);
   vec3 rd = normalize(fw * 1.25 + uv.x * rt + upv * uv.y);
   // Turn the field about the vertical axis through gPivot: the same as orbiting the camera
   // around that point, so rotate the ray instead. The point at screen centre never moves.
@@ -876,12 +876,13 @@ vec3 trace(vec2 uv) {
 }
 void main() {
   // Pivot: where the ray through the centre of the screen meets the field's mean surface (y = 0).
-  vec3 ro0 = vec3(uCam.x, 4.0, uCam.y - 3.4), fw0 = normalize(vec3(0.12, -0.82, 1.0));
+  vec3 ro0 = vec3(uCam.x, 4.0, uCam.y - 3.4), fw0 = normalize(vec3(0.12, -0.82 + uPitch, 1.0));
   gPivot = (ro0 + fw0 * (-ro0.y / fw0.y)).xz;
   vec3 col = vec3(0.0);
   for (int i = 0; i < 4; i++) {
     vec2 o = vec2(i == 1 || i == 3 ? 0.25 : -0.25, i >= 2 ? 0.25 : -0.25);   // 2\u00D72 samples per pixel
-    col += trace((gl_FragCoord.xy + o - 0.5 * uRes) / uRes.y);
+    vec2 uv = (gl_FragCoord.xy + o - 0.5 * uRes) / uRes.y;
+    col += trace(mat2(cos(uRoll), sin(uRoll), -sin(uRoll), cos(uRoll)) * uv);   // the view rolls
   }
   gl_FragColor = vec4(col * 0.25 * uBright, 1.0);
 }`;
@@ -895,7 +896,7 @@ void main() {
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(prog, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const u = {}; for (const n of ["uRes", "uT", "uHitT", "uKey", "uBright", "uCam", "uSpin"]) u[n] = gl.getUniformLocation(prog, n);
+    const u = {}; for (const n of ["uRes", "uT", "uHitT", "uKey", "uBright", "uCam", "uSpin", "uPitch", "uRoll"]) u[n] = gl.getUniformLocation(prog, n);
     return u;
   })();
   function drawBackdrop(t) {
@@ -910,7 +911,13 @@ void main() {
     gl.uniform1f(hexGL.uHitT, SEQ.bassT0);
     gl.uniform1f(hexGL.uKey, SEQ.bassPrevDeg + (SEQ.bassDeg - SEQ.bassPrevDeg) * sm);
     gl.uniform1f(hexGL.uBright, 0.75 * S.bass);
-    gl.uniform1f(hexGL.uSpin, 0.2 * t + 0.6 * Math.sin(0.13 * t));   // a turn every ~30 s, swaying as it goes
+    // Dizzy, untethered spin. Its speed surges and eases on two slow cycles that drift in and
+    // out of phase (from about -0.4 to 1.1 rad/s, so now and then it stalls or slips backwards),
+    // and every bass hit gives it a shove that eases off. The view also sways and rolls.
+    const kick = SEQ.bassHits > 0 ? 0.5 * (SEQ.bassHits - 1) + 0.5 * (1 - Math.exp(-2.2 * Math.max(0, t - SEQ.bassT0))) : 0;
+    gl.uniform1f(hexGL.uSpin, 0.35 * t + 2.2 * Math.sin(0.17 * t) + 0.9 * Math.sin(0.41 * t + 1.3) + kick);
+    gl.uniform1f(hexGL.uPitch, 0.14 * Math.sin(0.23 * t) + 0.06 * Math.sin(0.61 * t + 2.0));
+    gl.uniform1f(hexGL.uRoll, 0.12 * Math.sin(0.19 * t + 0.7) + 0.05 * Math.sin(0.53 * t));
     gl.uniform2f(hexGL.uCam, C[0] * 1.6, C[2] * 1.6 + 0.6 * t);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -1237,7 +1244,7 @@ void main() {
   // listening state and the trail buffer.
   function cleanSlate(seed) {
     seedRng(seed);
-    SEQ.prevK = new Int32Array(0); SEQ.pend.forEach(m => m.clear()); SEQ.acc = 0; SEQ.stepN = 0; SEQ.bassK = null; SEQ.bassT0 = -9; SEQ.bassDeg = 0; SEQ.bassPrevDeg = 0; SEQ.bassKeyT0 = -9; SEQ.flashes = [];
+    SEQ.prevK = new Int32Array(0); SEQ.pend.forEach(m => m.clear()); SEQ.acc = 0; SEQ.stepN = 0; SEQ.bassK = null; SEQ.bassT0 = -9; SEQ.bassHits = 0; SEQ.bassDeg = 0; SEQ.bassPrevDeg = 0; SEQ.bassKeyT0 = -9; SEQ.flashes = [];
     AUD.raw.fill(0); AUD.bands.fill(0); AUD.peak.fill(0.05); AUD.ripples = [];
     AUD.lastKick = -9; AUD.lowAvg = 0; AUD.lowPrev = 0; AUD.loud = 0; AUD.high = 0;
     actx.globalCompositeOperation = "source-over"; actx.globalAlpha = 1; actx.fillStyle = "#000"; actx.fillRect(0, 0, W, H);
