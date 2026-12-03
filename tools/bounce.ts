@@ -67,6 +67,7 @@ const server = Bun.serve({
       if (!ff || buf.length !== frameBytes) return new Response("bad frame", { status: 400 });
       const sink = ff.stdin as import("bun").FileSink;
       sink.write(buf); await sink.flush(); // flush per frame: ffmpeg's pace is the page's pace
+      lastFrame = Date.now();
       if (++got % 60 === 0) process.stdout.write(`\r1 video    ${got}/${expected} frames`);
       return new Response("ok");
     }
@@ -84,9 +85,12 @@ const server = Bun.serve({
 // A fresh tab in the background; rendering is driven by fetch, not animation frames, so it runs unfocused.
 const url = `http://127.0.0.1:${server.port}/?r=${Date.now()}#render=${name}&fps=${FPS}`;
 await run(["open", "-g", "-a", "Google Chrome", url]);
-const timeout = setTimeout(() => fail(new Error("render timed out (is Chrome open?)")), 15 * 60_000);
+// Give up only if the page stalls (no frame for 2 minutes), not after a fixed time: long takes
+// legitimately take a long time.
+let lastFrame = Date.now();
+const timeout = setInterval(() => { if (Date.now() - lastFrame > 120_000) fail(new Error(`render stalled: no frame for 2 minutes at ${got}/${expected} (is Chrome open?)`)); }, 5000);
 const r = await rendered;
-clearTimeout(timeout);
+clearInterval(timeout);
 const port = server.port; // read before stop(): a stopped server no longer reports its port
 server.stop();
 // Close the render tab: left open, it keeps running the orb and the shader in the background.
