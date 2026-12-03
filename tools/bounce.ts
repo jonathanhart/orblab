@@ -193,4 +193,10 @@ const probe = JSON.parse(new TextDecoder().decode((await run(["ffprobe", "-v", "
 const v = probe.streams.find((s: any) => s.codec_type === "video"), a = probe.streams.find((s: any) => s.codec_type === "audio");
 console.log(`5 mux      ${outPath.replace(root + "/", "")}  ${v.width}x${v.height} ${v.codec_name} ${v.r_frame_rate}fps ${v.nb_frames} frames ${Number(v.duration).toFixed(3)}s | ${a.codec_name} ${a.sample_rate}Hz ${Number(a.duration).toFixed(3)}s`);
 console.log(`  audio     no silence over ${MAX_GAP_SEC}s in ${durSec.toFixed(1)}s`);
+// QuickTime keeps the replaced file's old copy in any window it already has open, and `open` on
+// the same path just brings that stale window forward. Close it, then open the new file.
+const qtName = outPath.replace(/^.*\//, "");
+await run(["osascript", "-e", `if application "QuickTime Player" is running then tell application "QuickTime Player" to close (every document whose name is "${qtName}") saving no`])
+  .catch(e => console.error("couldn't close the old QuickTime window:", e.message));
+await run(["open", "-a", "QuickTime Player", outPath]);
 console.log("done");
