@@ -309,6 +309,9 @@ footer p { margin: 0; max-width: 80ch; }
   const octx = document.getElementById("overlay").getContext("2d");
   const mk = () => { const c = document.createElement("canvas"); c.width = W; c.height = H; return c; };
   const A = mk(), B = mk(), C = mk();
+  // Note boxes that keep their own colour: drawn after the amber palette, on top of the orb.
+  const FL = mk(), fctx = FL.getContext("2d");
+  const AXIS_RGB = [null, [168, 230, 176], [158, 43, 37]]; // x pastel green, y dark warm red; z stays gold (through the palette)
   const actx = A.getContext("2d"), bctx = B.getContext("2d"), cctx = C.getContext("2d");
 
   // Soft white glow sprite and a hard dot sprite.
@@ -805,9 +808,11 @@ footer p { margin: 0; max-width: 80ch; }
     actx.globalAlpha = 1; actx.globalCompositeOperation = "source-over";
 
     // The invisible lattice shows itself only where a note was struck: a small patch of that plane.
+    fctx.clearRect(0, 0, W, H);
     if (st >= 9 && SEQ.flashes.length) {
       const C = swimCentre(t), h = 0.16;
       actx.globalCompositeOperation = "lighter"; actx.strokeStyle = "#fff"; actx.lineWidth = 1.2;
+      fctx.lineWidth = 1.6; fctx.shadowBlur = 6;
       for (const fl of SEQ.flashes) {
         const age = t - fl.t0;
         if (age > 0.7 || age < 0) continue;
@@ -818,10 +823,12 @@ footer p { margin: 0; max-width: 80ch; }
           const p = projectRot(w[0] - C[0], w[1] - C[1], w[2] - C[2]);
           corners.push(p);
         }
-        actx.globalAlpha = 0.85 * (1 - age / 0.7);
-        actx.beginPath(); corners.forEach((p, i2) => i2 ? actx.lineTo(p.sx, p.sy) : actx.moveTo(p.sx, p.sy)); actx.closePath(); actx.stroke();
+        const rgb = AXIS_RGB[fl.axis], g = rgb ? fctx : actx;
+        if (rgb) { fctx.strokeStyle = fctx.shadowColor = `rgb(${rgb})`; g.globalAlpha = 0.95 * (1 - age / 0.7); }
+        else g.globalAlpha = 0.85 * (1 - age / 0.7);
+        g.beginPath(); corners.forEach((p, i2) => i2 ? g.lineTo(p.sx, p.sy) : g.moveTo(p.sx, p.sy)); g.closePath(); g.stroke();
       }
-      actx.globalAlpha = 1; actx.globalCompositeOperation = "source-over";
+      actx.globalAlpha = 1; actx.globalCompositeOperation = "source-over"; fctx.globalAlpha = 1;
     }
     PROF.dots += now() - _t0; _t0 = now();
     // Radial blur. Blur = A; then each pass averages the blur with a copy of itself zoomed from the
@@ -855,6 +862,7 @@ footer p { margin: 0; max-width: 80ch; }
 
     PROF.palette += now() - _t0; PROF.frames++;
     octx.clearRect(0, 0, W, H);
+    octx.drawImage(FL, 0, 0);
     if (S.trace && traceInfo) {
       octx.strokeStyle = "#ff9a3c"; octx.lineWidth = 1.5;
       octx.beginPath(); octx.arc(traceInfo.sx, traceInfo.sy, 9, 0, Math.PI * 2); octx.stroke();
@@ -1145,6 +1153,9 @@ footer p { margin: 0; max-width: 80ch; }
     const grab = async () => {
       const img = vctx.getImageData(0, 0, W, H), d = img.data;
       if (S.step >= 7) for (let i = 0; i < d.length; i += 4) { d[i] = LUT[d[i] * 3]; d[i + 1] = LUT[d[i + 1] * 3 + 1]; d[i + 2] = LUT[d[i + 2] * 3 + 2]; }
+      // Then the coloured note boxes over the top, the same "over" blend the page shows.
+      const f = fctx.getImageData(0, 0, W, H).data;
+      for (let i = 0; i < d.length; i += 4) { const a = f[i + 3] / 255; if (a) for (let c = 0; c < 3; c++) d[i + c] = f[i + c] * a + d[i + c] * (1 - a); }
       const r = await fetch("/render/frame", { method: "POST", body: d });
       if (!r.ok) throw new Error("frame rejected: " + r.status);
     };
