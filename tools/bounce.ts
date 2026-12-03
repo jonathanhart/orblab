@@ -1,13 +1,13 @@
 // One command from a recorded take to a shareable, synced MP4.
 //   bun tools/bounce.ts <take name | takes/<take>.json> [--fps 30]
 //
-// 1. take → .mid + timeline (tools/take2mid.ts)
-// 2. audio: takes/<take>.wav if you bounced it from Logic (bounce from bar 1, sync track on),
-//    otherwise a stand-in rendered from the same notes (tools/synth.ts)
-// 3. sync check on the audio: both sync clicks found where the timeline says, same offset at
+// 1. video: Chrome replays the take from its seed and knob log and streams each frame here,
+//    straight into ffmpeg; nothing is screen-recorded. The replay also hands back its notes.
+// 2. take → .mid + timeline (tools/take2mid.ts), with per-note pan as CC10
+// 3. audio: takes/<take>.wav if you bounced it from Logic (bounce from bar 1, sync track on),
+//    otherwise a stand-in rendered from the same notes (tools/synth.ts), in stereo
+// 4. sync check on the audio: both sync clicks found where the timeline says, same offset at
 //    the start and the end (no drift)
-// 4. video: Chrome replays the take from its seed and knob log and streams each frame here,
-//    straight into ffmpeg; nothing is screen-recorded
 // 5. mux: audio cut at the take's first sample, video frame 0 = take time 0, 1080×1920 H.264 +
 //    AAC 48 kHz, -14 LUFS, BT.709, faststart
 import { takeToMidi, type Take } from "./take2mid";
@@ -29,42 +29,13 @@ const run = async (cmd: string[], input?: Uint8Array) => {
   return { out: new Uint8Array(out), err };
 };
 
-// ---------- 1. MIDI + timeline ----------
 const tk: Take = await Bun.file(`${base}.json`).json();
-const { midi, timeline: tl } = takeToMidi(tk);
-await Bun.write(`${base}.mid`, midi);
-await Bun.write(`${base}.timeline.json`, JSON.stringify(tl, null, 2));
-const takeSec = tk.ticks / tk.tickHz;
-console.log(`1 midi     ${name}.mid  ${tk.notes.length} notes, ${takeSec.toFixed(2)}s at ${tl.tempo} BPM`);
 
-// ---------- 2. audio ----------
-let wavPath = `${base}.wav`, audioSource = "Logic bounce";
-if (!(await Bun.file(wavPath).exists())) {
-  wavPath = `${base}.synth.wav`; audioSource = "stand-in synth (no takes/" + name + ".wav from Logic yet)";
-  await Bun.write(wavPath, wav(renderTakeAudio(tk, tl), tl.sampleRate));
-}
-console.log(`2 audio    ${wavPath.replace(root + "/", "")}  ← ${audioSource}`);
-
-// ---------- 3. sync check (audio side) ----------
-// Decode whatever the WAV is (Logic writes 24-bit or float) to mono f32 at the take's rate.
-const pcm = new Float32Array((await run(["ffmpeg", "-v", "error", "-i", wavPath, "-ac", "1", "-ar", String(tl.sampleRate), "-f", "f32le", "-"])).out.buffer);
-const findClick = (sec: number) => {
-  const sr = tl.sampleRate, a = Math.max(0, Math.round((sec - 0.1) * sr)), b = Math.min(pcm.length, Math.round((sec + 0.1) * sr));
-  let peak = 0;
-  for (let i = a; i < b; i++) peak = Math.max(peak, Math.abs(pcm[i]));
-  for (let i = a; i < b; i++) if (Math.abs(pcm[i]) >= peak * 0.5) return (i - Math.round(sec * sr)) / sr; // onset vs expected, seconds
-  return NaN;
-};
-const offs = tl.syncClicksSec.map(findClick);
-const drift = offs[1] - offs[0];
-const syncOk = offs.every(o => Math.abs(o) < 1 / FPS) && Math.abs(drift) < 0.001;
-console.log(`3 sync     click offsets ${offs.map(o => (o * 1000).toFixed(3) + " ms").join(", ")}  drift ${(drift * 1000).toFixed(3)} ms  ${syncOk ? "OK" : "FAIL"}`);
-
-// ---------- 4. video: Chrome replays the take, frames stream into ffmpeg ----------
+// ---------- 1. video: Chrome replays the take, frames stream into ffmpeg ----------
 const rawVideo = `${base}.video.mp4`;
 let ff: ReturnType<typeof Bun.spawn> | null = null, frameBytes = 0, got = 0, expected = 0;
-let done!: (v: { sent: number; hash: string; notesOk: boolean; notes: number }) => void, fail!: (e: Error) => void;
-const rendered = new Promise<{ sent: number; hash: string; notesOk: boolean; notes: number }>((res, rej) => { done = res; fail = rej; });
+let done!: (v: { sent: number; hash: string; notesOk: boolean; notes: Take["notes"] }) => void, fail!: (e: Error) => void;
+const rendered = new Promise<{ sent: number; hash: string; notesOk: boolean; notes: Take["notes"] }>((res, rej) => { done = res; fail = rej; });
 const server = Bun.serve({
   hostname: "127.0.0.1", port: 0,
   async fetch(req) {
@@ -81,11 +52,11 @@ const server = Bun.serve({
       if (!ff || buf.length !== frameBytes) return new Response("bad frame", { status: 400 });
       const sink = ff.stdin as import("bun").FileSink;
       sink.write(buf); await sink.flush(); // flush per frame: ffmpeg's pace is the page's pace
-      if (++got % 60 === 0) process.stdout.write(`\r4 video    ${got}/${expected} frames`);
+      if (++got % 60 === 0) process.stdout.write(`\r1 video    ${got}/${expected} frames`);
       return new Response("ok");
     }
     if (req.method === "POST" && path === "/render/end") {
-      const m = await req.json() as { sent: number; hash: string; notesOk: boolean; notes: number };
+      const m = await req.json() as { sent: number; hash: string; notesOk: boolean; notes: Take["notes"] };
       (ff!.stdin as import("bun").FileSink).end();
       const code = await ff!.exited;
       code === 0 ? done(m) : fail(new Error(`ffmpeg exited ${code}`));
@@ -102,7 +73,45 @@ const timeout = setTimeout(() => fail(new Error("render timed out (is Chrome ope
 const r = await rendered;
 clearTimeout(timeout);
 server.stop();
-console.log(`\r4 video    ${r.sent}/${expected} frames from Chrome, replay hash ${r.hash}, notes ${r.notes}/${tk.notes.length} ${r.notesOk ? "MATCH" : "MISMATCH"}`);
+console.log(`\r1 video    ${r.sent}/${expected} frames from Chrome, replay hash ${r.hash}, notes ${r.notes.length}/${tk.notes.length} ${r.notesOk ? "MATCH" : "MISMATCH"}`);
+
+// The replay's notes are the take's notes regenerated by the same sim. When a take predates a
+// field the sim now logs (like pan), the replay fills it in, so old takes pick up new features.
+if (r.notesOk && r.notes.some((n, i) => n.length > tk.notes[i].length)) {
+  tk.notes = r.notes;
+  await Bun.write(`${base}.json`, JSON.stringify(tk));
+  console.log(`  upgraded  ${name}.json with the replay's per-note fields (pan)`);
+}
+
+// ---------- 2. MIDI + timeline ----------
+const { midi, timeline: tl } = takeToMidi(tk);
+await Bun.write(`${base}.mid`, midi);
+await Bun.write(`${base}.timeline.json`, JSON.stringify(tl, null, 2));
+const takeSec = tk.ticks / tk.tickHz;
+console.log(`2 midi     ${name}.mid  ${tk.notes.length} notes, ${takeSec.toFixed(2)}s at ${tl.tempo} BPM`);
+
+// ---------- 3. audio ----------
+let wavPath = `${base}.wav`, audioSource = "Logic bounce";
+if (!(await Bun.file(wavPath).exists())) {
+  wavPath = `${base}.synth.wav`; audioSource = "stand-in synth (no takes/" + name + ".wav from Logic yet)";
+  await Bun.write(wavPath, wav(renderTakeAudio(tk, tl), tl.sampleRate));
+}
+console.log(`3 audio    ${wavPath.replace(root + "/", "")}  ← ${audioSource}`);
+
+// ---------- 4. sync check (audio side) ----------
+// Decode whatever the WAV is (Logic writes 24-bit or float) to mono f32 at the take's rate.
+const pcm = new Float32Array((await run(["ffmpeg", "-v", "error", "-i", wavPath, "-ac", "1", "-ar", String(tl.sampleRate), "-f", "f32le", "-"])).out.buffer);
+const findClick = (sec: number) => {
+  const sr = tl.sampleRate, a = Math.max(0, Math.round((sec - 0.1) * sr)), b = Math.min(pcm.length, Math.round((sec + 0.1) * sr));
+  let peak = 0;
+  for (let i = a; i < b; i++) peak = Math.max(peak, Math.abs(pcm[i]));
+  for (let i = a; i < b; i++) if (Math.abs(pcm[i]) >= peak * 0.5) return (i - Math.round(sec * sr)) / sr; // onset vs expected, seconds
+  return NaN;
+};
+const offs = tl.syncClicksSec.map(findClick);
+const drift = offs[1] - offs[0];
+const syncOk = offs.every(o => Math.abs(o) < 1 / FPS) && Math.abs(drift) < 0.001;
+console.log(`4 sync     click offsets ${offs.map(o => (o * 1000).toFixed(3) + " ms").join(", ")}  drift ${(drift * 1000).toFixed(3)} ms  ${syncOk ? "OK" : "FAIL"}`);
 
 // ---------- 5. mux ----------
 // Video frame 0 is take time 0, so the audio is cut at the take's first sample; both run the
@@ -124,4 +133,4 @@ await run(["ffmpeg", "-v", "error", "-y", "-i", rawVideo, "-i", wavPath,
 const probe = JSON.parse(new TextDecoder().decode((await run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", outPath])).out));
 const v = probe.streams.find((s: any) => s.codec_type === "video"), a = probe.streams.find((s: any) => s.codec_type === "audio");
 console.log(`5 mux      ${outPath.replace(root + "/", "")}  ${v.width}x${v.height} ${v.codec_name} ${v.r_frame_rate}fps ${v.nb_frames} frames ${Number(v.duration).toFixed(3)}s | ${a.codec_name} ${a.sample_rate}Hz ${Number(a.duration).toFixed(3)}s`);
-console.log(syncOk && r.notesOk ? "done" : "done, but a check FAILED: see steps 3 and 4");
+console.log(syncOk && r.notesOk ? "done" : "done, but a check FAILED: see steps 1 and 4");

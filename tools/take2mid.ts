@@ -16,7 +16,7 @@ export const SYNC_NOTE = 76, SYNC_CH = 9;
 export type Take = {
   version: number; name: string; sampleRate: number; tickHz: number; seed: number; ticks: number;
   start: { S: { tempo: number } & Record<string, unknown>; t: number; seqOn: boolean };
-  ops: unknown[]; notes: [number, number, number, number, number][]; // [sample, axis, note, vel, durSamples]
+  ops: unknown[]; notes: [number, number, number, number, number, number?][]; // [sample, axis, note, vel, durSamples, pan -1..1]
 };
 
 export type Timeline = {
@@ -35,7 +35,7 @@ const text = (s: string) => [...new TextEncoder().encode(s)];
 type Ev = { tick: number; order: number; bytes: number[] };
 
 function track(name: string, events: Ev[], extra: number[][] = []): number[] {
-  events.sort((a, b) => a.tick - b.tick || a.order - b.order); // note-offs before note-ons on the same tick
+  events.sort((a, b) => a.tick - b.tick || a.order - b.order); // on one tick: note-offs, then pan, then note-ons
   const body: number[] = [0, 0xff, 0x03, ...vlq(text(name).length), ...text(name)];
   for (const m of extra) body.push(0, ...m);
   let last = 0;
@@ -54,16 +54,17 @@ export function takeToMidi(tk: Take): { midi: Uint8Array; timeline: Timeline } {
 
   const axes: Ev[][] = [[], [], []];
   let lastOff = takeStartTick;
-  for (const [s, axis, note, vel, dur] of tk.notes) {
+  for (const [s, axis, note, vel, dur, pan = 0] of tk.notes) {
     const on = toTick(s), off = Math.max(on + 1, toTick(s + dur));
-    axes[axis].push({ tick: on, order: 1, bytes: [0x90 | axis, note, vel] });
+    axes[axis].push({ tick: on, order: 1, bytes: [0xb0 | axis, 10, Math.round(64 + 63 * pan)] });
+    axes[axis].push({ tick: on, order: 2, bytes: [0x90 | axis, note, vel] });
     axes[axis].push({ tick: off, order: 0, bytes: [0x80 | axis, note, 0] });
     lastOff = Math.max(lastOff, off);
   }
   const takeEndTick = Math.max(lastOff, toTick(Math.round(tk.ticks / tk.tickHz * tk.sampleRate)));
   const endClick = (Math.ceil(takeEndTick / bar) + 1) * bar;
   const click = (t: number): Ev[] => [
-    { tick: t, order: 1, bytes: [0x90 | SYNC_CH, SYNC_NOTE, 127] },
+    { tick: t, order: 2, bytes: [0x90 | SYNC_CH, SYNC_NOTE, 127] },
     { tick: t + PPQ / 4, order: 0, bytes: [0x80 | SYNC_CH, SYNC_NOTE, 0] },
   ];
 

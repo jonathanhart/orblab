@@ -8,10 +8,10 @@ function readMidi(b: Uint8Array) {
   const vlq = () => { let n = 0, c; do { c = b[p++]; n = n * 128 + (c & 0x7f); } while (c & 0x80); return n; };
   p = 8; const format = b[p++] << 8 | b[p++], ntrk = b[p++] << 8 | b[p++], ppq = b[p++] << 8 | b[p++];
   let usPerQuarter = 0;
-  const tracks: { name: string; on: { tick: number; ch: number; note: number; vel: number }[]; off: number }[] = [];
+  const tracks: { name: string; on: { tick: number; ch: number; note: number; vel: number }[]; cc: { tick: number; ch: number; num: number; val: number }[]; off: number }[] = [];
   for (let t = 0; t < ntrk; t++) {
     p += 4; const end = u32() + p;
-    const tr = { name: "", on: [] as any[], off: 0 }; let tick = 0, status = 0;
+    const tr = { name: "", on: [] as any[], cc: [] as any[], off: 0 }; let tick = 0, status = 0;
     while (p < end) {
       tick += vlq();
       if (b[p] & 0x80) status = b[p++];
@@ -21,7 +21,9 @@ function readMidi(b: Uint8Array) {
         if (type === 0x51) usPerQuarter = data[0] << 16 | data[1] << 8 | data[2];
       } else {
         const hi = status & 0xf0, ch = status & 15, d1 = b[p++], d2 = b[p++];
-        if (hi === 0x90 && d2 > 0) tr.on.push({ tick, ch, note: d1, vel: d2 }); else tr.off++;
+        if (hi === 0x90 && d2 > 0) tr.on.push({ tick, ch, note: d1, vel: d2 });
+        else if (hi === 0xb0) tr.cc.push({ tick, ch, num: d1, val: d2 });
+        else tr.off++;
       }
     }
     tracks.push(tr);
@@ -32,7 +34,7 @@ function readMidi(b: Uint8Array) {
 // A synthetic take at 130 BPM: off-grid sample times on purpose, all three axes, plus a held note.
 const SR = 48000;
 const notes: Take["notes"] = [];
-for (let i = 0; i < 200; i++) notes.push([Math.round(i * 0.1153846 * SR) + (i % 7) * 13, i % 3, 40 + (i % 24), 30 + (i % 90), Math.round(0.11 * SR)]);
+for (let i = 0; i < 200; i++) notes.push([Math.round(i * 0.1153846 * SR) + (i % 7) * 13, i % 3, 40 + (i % 24), 30 + (i % 90), Math.round(0.11 * SR), Math.round((i / 100 - 1) * 1000) / 1000]);
 const tk: Take = { version: 1, name: "t", sampleRate: SR, tickHz: 60, seed: 1, ticks: 1500,
   start: { S: { tempo: 130 }, t: 0, seqOn: true }, ops: [], notes };
 
@@ -76,4 +78,21 @@ test("sync clicks bracket the take, on bar lines", () => {
   expect(timeline.takeStartSec).toBeCloseTo(2 * barSec, 9);
   expect(timeline.syncClicksSec[1]).toBeGreaterThanOrEqual(timeline.takeEndSec + barSec - 1e-9);
   expect((timeline.syncClicksSec[1] / barSec) % 1).toBeCloseTo(0, 6);
+});
+
+test("each note is panned by CC10 on its own tick, just before it sounds", () => {
+  const m = readMidi(takeToMidi(tk).midi);
+  for (const t of m.tracks.slice(1, 4)) {
+    expect(t.cc.length).toBe(t.on.length);
+    t.on.forEach((n, i) => expect([t.cc[i].tick, t.cc[i].ch, t.cc[i].num]).toEqual([n.tick, n.ch, 10]));
+  }
+  const all = m.tracks.slice(1, 4).flatMap(t => t.cc.map(c => c.val));
+  expect(Math.min(...all)).toBe(1);   // pan -1 → hard left
+  expect(Math.max(...all)).toBe(126); // pan +0.99 → 64 + 63·0.99, just short of hard right
+});
+
+test("a take recorded before pan existed exports centred", () => {
+  const old: Take = { ...tk, notes: notes.map(n => n.slice(0, 5) as Take["notes"][number]) };
+  const m = readMidi(takeToMidi(old).midi);
+  expect(m.tracks.slice(1, 4).flatMap(t => t.cc).every(c => c.val === 64)).toBe(true);
 });

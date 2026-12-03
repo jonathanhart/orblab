@@ -559,6 +559,8 @@ footer p { margin: 0; max-width: 80ch; }
   function resetLattice() { logEv("resetLattice"); SEQ.prevK = new Int32Array(0); SEQ.pend.forEach(m => m.clear()); }
   const swimCentre = t => [S.swim * 1.7 * Math.sin(0.21 * t), S.swim * 1.1 * Math.sin(0.17 * t + 1.3), S.swim * 1.4 * Math.sin(0.13 * t + 2.1)];
 
+  // Stereo: where the bead is, left to right across the screen, as it crosses. -1 hard left, +1 hard right.
+  const panOf = x => Math.round(Math.max(-1, Math.min(1, x)) * 1000) / 1000;
   /** Called once per frame from render with every bead's rotated (orb-centred) position. */
   function detectCrossings(items, t, dt) {
     const n = items.length;
@@ -575,7 +577,7 @@ footer p { margin: 0; max-width: 80ch; }
           const speed = Math.abs(w[a] - SEQ.prevC[j]) / Math.max(dt, 1 / 240);
           const vel = Math.round(Math.max(20, Math.min(127, 30 + 60 * Math.min(1, it.bright) + 40 * Math.min(1, speed / 2))));
           const note = planeNote(a, plane), m = SEQ.pend[a], prev = m.get(note);
-          if (!prev || prev.vel < vel) m.set(note, { vel, at: [w[0], w[1], w[2]], plane, axis: a });
+          if (!prev || prev.vel < vel) m.set(note, { vel, at: [w[0], w[1], w[2]], plane, axis: a, pan: panOf(it.x1) });
         }
         SEQ.prevK[j] = k; SEQ.prevC[j] = w[a];
       }
@@ -590,8 +592,8 @@ footer p { margin: 0; max-width: 80ch; }
     for (let a = 0; a < 3; a++) {
       const chosen = [...SEQ.pend[a].entries()].sort((p, q) => q[1].vel - p[1].vel).slice(0, S.poly);
       for (const [note, ev] of chosen) {
-        if (TAKE.mode) TAKE.notes.push([at, a, note, ev.vel, durS]);
-        if (TAKE.mode !== "replay") playNote(a, note, ev.vel, stepDur * S.noteLen, now);
+        if (TAKE.mode) TAKE.notes.push([at, a, note, ev.vel, durS, ev.pan]);
+        if (TAKE.mode !== "replay") playNote(a, note, ev.vel, stepDur * S.noteLen, now, ev.pan);
         SEQ.flashes.push({ axis: a, plane: ev.plane, at: ev.at, t0: S.t });
         SEQ.fired++;
         SEQ.lastNote = NOTE_NAMES[note % 12] + (Math.floor(note / 12) - 1) + " ch" + (a + 1) + " vel " + ev.vel;
@@ -609,18 +611,21 @@ footer p { margin: 0; max-width: 80ch; }
     while (SEQ.acc >= stepDur) { SEQ.acc -= stepDur; fireStep(stepDur, SEQ.acc); }
   }
 
-  function playNote(axis, note, vel, dur, now) {
+  function playNote(axis, note, vel, dur, now, pan = 0) {
     if (SEQ.out) {
       try {
+        // CC10 is channel pan (Logic maps it to the track's pan knob). It's per channel, not per note,
+        // so notes struck on the same step share the last one's position.
+        SEQ.out.send([0xB0 | axis, 10, Math.round(64 + 63 * pan)], now);
         SEQ.out.send([0x90 | axis, note, vel], now);
         SEQ.out.send([0x80 | axis, note, 0], now + dur * 1000);
       } catch (e) { SEQ.midiMsg = "MIDI send failed: " + e.message; }
     }
-    if (document.getElementById("preview")?.checked && AUD.ctx) previewVoice(axis, note, vel, dur);
+    if (document.getElementById("preview")?.checked && AUD.ctx) previewVoice(axis, note, vel, dur, pan);
   }
 
   // A tiny preview synth so it can be heard without a DAW: 303-ish bass, square lead, triangle middle.
-  function previewVoice(axis, note, vel, dur) {
+  function previewVoice(axis, note, vel, dur, pan = 0) {
     const ctx = AUD.ctx, t0 = ctx.currentTime, f = 440 * 2 ** ((note - 69) / 12), v = vel / 127;
     const osc = ctx.createOscillator(), flt = ctx.createBiquadFilter(), amp = ctx.createGain();
     osc.type = ["sawtooth", "square", "triangle"][axis];
@@ -631,7 +636,8 @@ footer p { margin: 0; max-width: 80ch; }
     amp.gain.setValueAtTime(0.0001, t0);
     amp.gain.exponentialRampToValueAtTime(0.12 * v, t0 + 0.005);
     amp.gain.exponentialRampToValueAtTime(0.0001, t0 + Math.max(0.06, dur));
-    osc.connect(flt).connect(amp).connect(ctx.destination);
+    const panner = ctx.createStereoPanner(); panner.pan.value = pan;
+    osc.connect(flt).connect(amp).connect(panner).connect(ctx.destination);
     osc.start(t0); osc.stop(t0 + Math.max(0.07, dur) + 0.02);
   }
 
@@ -1069,7 +1075,8 @@ footer p { margin: 0; max-width: 80ch; }
   }
   function compareNotes(want, got) {
     const n = Math.max(want.length, got.length);
-    for (let i = 0; i < n; i++) if (String(want[i]) !== String(got[i])) return { ok: false, at: i, want: want[i], got: got[i] };
+    // A take older than a field the sim now logs (e.g. pan) is compared on the fields it has.
+    for (let i = 0; i < n; i++) if (!want[i] || !got[i] || String(want[i]) !== String(got[i].slice(0, want[i].length))) return { ok: false, at: i, want: want[i], got: got[i] };
     return { ok: true };
   }
 
@@ -1162,7 +1169,7 @@ footer p { margin: 0; max-width: 80ch; }
     let sent = 0;
     const r = await replayTake(tk, async k => { if ((k + 1) % every === 0) { await grab(); sent++; } }, async () => { await grab(); sent++; });
     const notesOk = compareNotes(tk.notes, r.notes).ok;
-    await fetch("/render/end", { method: "POST", body: JSON.stringify({ sent, hash: r.hash, notesOk, notes: r.notes.length }) });
+    await fetch("/render/end", { method: "POST", body: JSON.stringify({ sent, hash: r.hash, notesOk, notes: r.notes }) });
     report("render", `RENDER ${tk.name} frames=${sent}/${frames} fps=${fps} notes=${r.notes.length}/${tk.notes.length} hash=${r.hash}`);
   })();
   requestAnimationFrame(loop);
