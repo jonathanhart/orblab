@@ -104,7 +104,9 @@ footer p { margin: 0; max-width: 80ch; }
         <button id="finale" type="button">Jump to the finished orb</button>
         <button id="cool" type="button">Make it cool</button>
         <label class="check"><input type="checkbox" id="trace" checked> Follow one dot</label>
+        <button id="rec" type="button">● Record take</button>
         <span class="fps" id="fps">– fps</span>
+        <span class="fps" id="takeStatus" aria-live="polite"></span>
       </div>
       <div class="readout" id="readout" aria-live="off"></div>
     </div>
@@ -137,6 +139,27 @@ footer p { margin: 0; max-width: 80ch; }
     warmth: 1.0,
   };
   try { if (matchMedia("(prefers-reduced-motion: reduce)").matches) S.playing = false; } catch (e) {}
+
+  // ---------- one clock ----------
+  // The sim only ever moves in fixed ticks, and every random number comes from a seed, so a
+  // recorded take (start state + seed + every knob change) replays to the same frames and notes.
+  // Note times are kept in audio samples: the music and the video are both cut from this clock.
+  const SR = 48000, TICK_HZ = 60, TICK = 1 / TICK_HZ;
+  let rngState = 1;
+  const seedRng = s => { rngState = s >>> 0 || 1; };
+  const rand = () => { // mulberry32
+    rngState = (rngState + 0x6D2B79F5) >>> 0;
+    let x = rngState;
+    x = Math.imul(x ^ (x >>> 15), x | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+  const SIM = { ticking: false, draw: true };
+  // mode: "" (live), "rec" (live, logging a take) or "replay" (driven from a take, no live clock).
+  const TAKE = { mode: "", tick: 0, t0: 0, seed: 0, start: null, prev: null, ops: [], pend: [], notes: [], name: "" };
+  // Not logged: t is the clock itself (replay rebuilds it); playing and trace are view-only.
+  const UNLOGGED = new Set(["t", "playing", "trace"]);
+  const logEv = (name, v) => { if (TAKE.mode === "rec") TAKE.pend.push([name, v]); };
 
   const STEPS = [
     {
@@ -335,6 +358,7 @@ footer p { margin: 0; max-width: 80ch; }
   // P: points; EDGES: index pairs of neighbours along the paths (the threads of the net).
   let P = [], EDGES = [], traceIndex = 0;
   function buildPoints() {
+    logEv("buildPoints");
     P = []; EDGES = [];
     const n = S.count;
     if (S.layout === "fib") {
@@ -417,7 +441,7 @@ footer p { margin: 0; max-width: 80ch; }
     AUD.lowPrev = low;
     if (low > AUD.lowAvg * 1.3 && rise > 0.03 && low > 0.2 && S.t - AUD.lastKick > 0.22) {
       AUD.lastKick = S.t;
-      const z = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - z * z);
+      const z = rand() * 2 - 1, a = rand() * Math.PI * 2, r = Math.sqrt(1 - z * z);
       AUD.ripples.push({ o: [r * Math.cos(a), z, r * Math.sin(a)], t0: S.t });
       if (AUD.ripples.length > 8) AUD.ripples.shift();
     }
@@ -529,7 +553,7 @@ footer p { margin: 0; max-width: 80ch; }
     const sc = SCALES[S.scale], n = sc.length, oct = Math.floor(k / n), d = ((k % n) + n) % n;
     return Math.max(0, Math.min(127, AXIS_BASE[axis] + Number(S.root) + 12 * oct + sc[d]));
   }
-  function resetLattice() { SEQ.prevK = new Int32Array(0); SEQ.pend.forEach(m => m.clear()); }
+  function resetLattice() { logEv("resetLattice"); SEQ.prevK = new Int32Array(0); SEQ.pend.forEach(m => m.clear()); }
   const swimCentre = t => [S.swim * 1.7 * Math.sin(0.21 * t), S.swim * 1.1 * Math.sin(0.17 * t + 1.3), S.swim * 1.4 * Math.sin(0.13 * t + 2.1)];
 
   /** Called once per frame from render with every bead's rotated (orb-centred) position. */
@@ -556,12 +580,15 @@ footer p { margin: 0; max-width: 80ch; }
     if (S.quant === "free" && SEQ.on) fireStep(60 / S.tempo / 4);
   }
 
-  function fireStep(stepDur) {
+  /** late: how far past the grid line the sim already is, so the logged note lands on the grid itself. */
+  function fireStep(stepDur, late = 0) {
     const now = performance.now();
+    const at = Math.round((S.t - late - TAKE.t0) * SR), durS = Math.round(stepDur * S.noteLen * SR);
     for (let a = 0; a < 3; a++) {
       const chosen = [...SEQ.pend[a].entries()].sort((p, q) => q[1].vel - p[1].vel).slice(0, S.poly);
       for (const [note, ev] of chosen) {
-        playNote(a, note, ev.vel, stepDur * S.noteLen, now);
+        if (TAKE.mode) TAKE.notes.push([at, a, note, ev.vel, durS]);
+        if (TAKE.mode !== "replay") playNote(a, note, ev.vel, stepDur * S.noteLen, now);
         SEQ.flashes.push({ axis: a, plane: ev.plane, at: ev.at, t0: S.t });
         SEQ.fired++;
         SEQ.lastNote = NOTE_NAMES[note % 12] + (Math.floor(note / 12) - 1) + " ch" + (a + 1) + " vel " + ev.vel;
@@ -576,7 +603,7 @@ footer p { margin: 0; max-width: 80ch; }
     if (S.quant === "free") return;
     const stepDur = 60 / S.tempo / 4;
     SEQ.acc += dt;
-    while (SEQ.acc >= stepDur) { SEQ.acc -= stepDur; fireStep(stepDur); }
+    while (SEQ.acc >= stepDur) { SEQ.acc -= stepDur; fireStep(stepDur, SEQ.acc); }
   }
 
   function playNote(axis, note, vel, dur, now) {
@@ -642,9 +669,9 @@ footer p { margin: 0; max-width: 80ch; }
     lab.append(pv, " Preview sound");
     const st = document.createElement("p"); st.className = "why"; st.id = "midiStatus";
     start.addEventListener("click", async () => {
-      const ctx = ensureAudio();
-      try { await ctx.resume(); } catch (e) {}
-      SEQ.on = !SEQ.on; SEQ.acc = 0; resetLattice();
+      // Don't wait on resume(): it only matters for the preview synth, and never settles without a real click.
+      ensureAudio().resume().catch(() => {});
+      SEQ.on = !SEQ.on; SEQ.acc = 0; logEv("seq", SEQ.on); resetLattice();
       if (SEQ.on && !S.playing) { S.playing = true; syncPlay(); }
       if (SEQ.on) initMidi();
       syncMidiUI();
@@ -721,6 +748,9 @@ footer p { margin: 0; max-width: 80ch; }
     }
 
     PROF.points += now() - _t0; _t0 = now();
+    // Notes come from the bead positions alone, so a tick that will not be shown can stop here.
+    if (st >= 9 && SIM.ticking) detectCrossings(items, t, TICK);
+    if (!SIM.draw) return;
     // Threads between neighbours, drawn as curves that hug the ball: each link bends through the
     // point halfway between its two dots, pushed back out onto the sphere's surface.
     if (S.lines > 0) {
@@ -757,7 +787,6 @@ footer p { margin: 0; max-width: 80ch; }
     }
 
     PROF.lines += now() - _t0; _t0 = now();
-    if (st >= 9) detectCrossings(items, t, 1 / 60);
     const order = st < 5 ? [...items].sort((m, n) => n.z2 - m.z2) : items; // painter's order when not additive
     for (const it of order) {
       if (it.bright <= 0.01) continue;
@@ -924,23 +953,133 @@ footer p { margin: 0; max-width: 80ch; }
 
   // ---------- loop ----------
   let last = performance.now(), roTimer = 0;
-  function frame(dt) {
-    if (S.playing) S.t += dt;
-    if (S.step >= 8) analyse(Math.max(dt, 1 / 120));
-    if (S.step >= 9 && S.playing) tickSequencer(dt);
+  // frame(TICK) advances the sim one tick; frame(0) only redraws (paused, or a knob moved) and
+  // must not touch sim state, or a replay would diverge from the take.
+  function frame(dt, draw = true) {
+    SIM.draw = draw;
+    SIM.ticking = dt > 0 && S.playing;
+    if (SIM.ticking) S.t += dt;
+    if (S.step >= 8 && SIM.ticking) analyse(dt);
+    if (S.step >= 9 && SIM.ticking) tickSequencer(dt);
     if (S.step >= 9) { SEQ.rateAcc = (SEQ.rateAcc || 0) + dt; if (SEQ.rateAcc >= 1) { SEQ.rate = SEQ.fired / SEQ.rateAcc; SEQ.fired = 0; SEQ.rateAcc = 0; } }
     render();
+    SIM.ticking = false;
     roTimer += dt;
-    if (roTimer > 0.12 || !S.playing) { readout(); roTimer = 0; }
+    if (draw && TAKE.mode !== "replay" && (roTimer > 0.12 || !S.playing)) { readout(); roTimer = 0; }
   }
+
+  // One sim tick. While recording, whatever changed since the last tick is logged against this
+  // tick first (knob values, then the side effects they triggered, in order), so a replay can
+  // apply the same changes at the same tick.
+  function simTick(draw = true) {
+    if (TAKE.mode === "rec") {
+      for (const k in S) if (!UNLOGGED.has(k) && S[k] !== TAKE.prev[k]) { TAKE.ops.push([TAKE.tick, "p", k, S[k]]); TAKE.prev[k] = S[k]; }
+      for (const [name, v] of TAKE.pend) TAKE.ops.push([TAKE.tick, "e", name, v]);
+      TAKE.pend = [];
+    }
+    frame(TICK, draw);
+    TAKE.tick++;
+  }
+  function applyOp(op) {
+    if (op[1] === "p") { S[op[2]] = op[3]; return; }
+    if (op[2] === "buildPoints") buildPoints();
+    else if (op[2] === "resetLattice") resetLattice();
+    else if (op[2] === "seq") { SEQ.on = op[3]; SEQ.acc = 0; }
+  }
+
+  // The same clean slate at the start of a take and of its replay: seed, lattice, sequencer,
+  // listening state and the trail buffer.
+  function cleanSlate(seed) {
+    seedRng(seed);
+    SEQ.prevK = new Int32Array(0); SEQ.pend.forEach(m => m.clear()); SEQ.acc = 0; SEQ.flashes = [];
+    AUD.raw.fill(0); AUD.bands.fill(0); AUD.peak.fill(0.05); AUD.ripples = [];
+    AUD.lastKick = -9; AUD.lowAvg = 0; AUD.lowPrev = 0; AUD.loud = 0; AUD.high = 0;
+    actx.globalCompositeOperation = "source-over"; actx.globalAlpha = 1; actx.fillStyle = "#000"; actx.fillRect(0, 0, W, H);
+  }
+
+  const recBtn = document.getElementById("rec"), takeStatus = document.getElementById("takeStatus");
+  function startTake() {
+    if (AUD.playing) { takeStatus.textContent = "Stop the loaded track first: takes can't replay a live audio file yet."; return false; }
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
+    cleanSlate(seed);
+    const d = new Date(), p2 = n => String(n).padStart(2, "0");
+    Object.assign(TAKE, {
+      mode: "rec", tick: 0, t0: S.t, seed, ops: [], pend: [], notes: [],
+      name: `take-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`,
+      start: { S: { ...S, playing: true }, t: S.t, seqOn: SEQ.on }, prev: { ...S },
+    });
+    if (!S.playing) { S.playing = true; syncPlay(); }
+    return true;
+  }
+  function takeData() {
+    return { version: 1, name: TAKE.name, sampleRate: SR, tickHz: TICK_HZ, seed: TAKE.seed, ticks: TAKE.tick,
+      start: TAKE.start, ops: TAKE.ops, notes: TAKE.notes };
+  }
+  async function stopTake() {
+    TAKE.mode = "";
+    const data = takeData(), json = JSON.stringify(data);
+    const secs = (data.ticks / TICK_HZ).toFixed(1);
+    try {
+      const r = await fetch(`/takes/${data.name}.json`, { method: "POST", body: json });
+      if (!r.ok) throw new Error(r.status);
+      takeStatus.textContent = `Saved ${data.name} · ${secs}s · ${data.notes.length} notes`;
+    } catch (e) {
+      // No local server (e.g. the hosted page): hand the take over as a download instead.
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([json], { type: "application/json" })); a.download = data.name + ".json"; a.click();
+      takeStatus.textContent = `Downloaded ${data.name}.json · ${secs}s · ${data.notes.length} notes`;
+    }
+  }
+  const syncRec = () => { recBtn.textContent = TAKE.mode === "rec" ? "■ Stop take" : "● Record take"; recBtn.classList.toggle("primary", TAKE.mode === "rec"); };
+  recBtn.addEventListener("click", async () => {
+    if (TAKE.mode === "rec") await stopTake(); else if (startTake()) takeStatus.textContent = "Recording…";
+    syncRec();
+  });
+
+  /** Drive the sim from a take, tick by tick, with no live clock. Returns the notes it played and a hash of the frames. */
+  async function replayTake(tk, onTick) {
+    TAKE.mode = "replay";
+    Object.assign(S, tk.start.S); S.t = tk.start.t; S.playing = true;
+    buildPoints(); updatePalette(); setStep(S.step);
+    cleanSlate(tk.seed);
+    SEQ.on = tk.start.seqOn; SEQ.out = null;
+    Object.assign(TAKE, { tick: 0, t0: S.t, notes: [] });
+    const byTick = new Map();
+    for (const op of tk.ops) { if (!byTick.has(op[0])) byTick.set(op[0], []); byTick.get(op[0]).push(op); }
+    let h = 0x811c9dc5;
+    for (let k = 0; k < tk.ticks; k++) {
+      for (const op of byTick.get(k) || []) applyOp(op);
+      frame(TICK); TAKE.tick++;
+      if (k % 15 === 0) { const px = new Uint32Array(vctx.getImageData(0, 0, W, H).data.buffer); for (let i = 0; i < px.length; i++) h = Math.imul(h ^ px[i], 16777619) >>> 0; }
+      if (onTick) await onTick(k);
+      else if (k % 120 === 119) await new Promise(r => setTimeout(r));
+    }
+    const notes = TAKE.notes;
+    TAKE.mode = "";
+    return { notes, hash: h.toString(16).padStart(8, "0") };
+  }
+  function compareNotes(want, got) {
+    const n = Math.max(want.length, got.length);
+    for (let i = 0; i < n; i++) if (String(want[i]) !== String(got[i])) return { ok: false, at: i, want: want[i], got: got[i] };
+    return { ok: true };
+  }
+
   const fpsEl = document.getElementById("fps");
-  let fpsAcc = 0, fpsN = 0;
+  let fpsAcc = 0, fpsN = 0, simAcc = 0;
   function loop(now) {
-    const raw = (now - last) / 1000;
-    const dt = Math.min(0.05, raw); last = now;
+    const raw = (now - last) / 1000; last = now;
     fpsAcc += raw; fpsN++;
     if (fpsAcc > 0.5) { fpsEl.textContent = S.playing ? Math.round(fpsN / fpsAcc) + " fps" : "paused"; fpsAcc = 0; fpsN = 0; }
-    if (S.playing) frame(dt);
+    if (S.playing && TAKE.mode !== "replay") {
+      // Wall time only decides how many fixed ticks to run; the sim itself never sees it.
+      // The small slack keeps a 60 Hz display from alternating 0 and 2 ticks per frame.
+      simAcc += Math.min(raw, 0.25);
+      // Catch-up ticks only move the sim (cheap); just the last one draws, so slow drawing can't
+      // drag the music behind wall time. Past 8 ticks behind, give up the lost time instead.
+      const n = Math.min(8, Math.floor((simAcc + 0.002) / TICK));
+      for (let i = 0; i < n; i++) simTick(i === n - 1);
+      simAcc = n === 8 ? 0 : simAcc - n * TICK;
+    }
     requestAnimationFrame(loop);
   }
 
@@ -963,6 +1102,35 @@ footer p { margin: 0; max-width: 80ch; }
     pre.textContent = "BENCH total=" + ((now() - t0) / 60).toFixed(2) + "ms points=" + per("points") + " lines=" + per("lines") + " dots=" + per("dots") + " rays=" + per("rays") + " palette=" + per("palette");
     document.body.appendChild(pre);
   }
+  const report = (id, text) => { const pre = document.createElement("pre"); pre.id = id; pre.textContent = text; document.body.appendChild(pre); console.log(text); };
+  // #replay=<name>: replay a saved take from /takes and check it plays back its own notes exactly.
+  const rp = /^#replay=([\w.-]+)$/.exec(location.hash || "");
+  if (rp) (async () => {
+    const tk = await (await fetch(`/takes/${rp[1]}.json`)).json();
+    const r = await replayTake(tk), c = compareNotes(tk.notes, r.notes);
+    report("replay", `REPLAY ${tk.name} ticks=${tk.ticks} notes=${tk.notes.length}/${r.notes.length} ${c.ok ? "MATCH" : "MISMATCH at " + c.at + " want " + c.want + " got " + c.got} hash=${r.hash}`);
+  })();
+  // #selftest: record a scripted take with knob moves mid-take, then replay it twice. Both
+  // replays must play back the recorded notes and draw identical frames.
+  if (location.hash === "#selftest") (async () => {
+    setStep(9); S.playing = true;
+    startTake();
+    const script = {
+      5: () => { SEQ.on = true; SEQ.acc = 0; logEv("seq", true); resetLattice(); },
+      120: () => { S.gridSize = 0.4; resetLattice(); },
+      240: () => { S.tempo = 140; },
+      300: () => { S.count = 900; buildPoints(); },
+      360: () => setStep(7),
+      420: () => setStep(9),
+      480: () => { S.scale = "phrygian"; resetLattice(); },
+    };
+    for (let k = 0; k < 720; k++) { if (script[k]) script[k](); simTick(); }
+    TAKE.mode = "";
+    const tk = JSON.parse(JSON.stringify(takeData()));
+    const r1 = await replayTake(tk), r2 = await replayTake(tk);
+    const c1 = compareNotes(tk.notes, r1.notes), c2 = compareNotes(tk.notes, r2.notes);
+    report("selftest", `SELFTEST ticks=${tk.ticks} ops=${tk.ops.length} notes=${tk.notes.length} replay1=${c1.ok ? "MATCH" : "MISMATCH@" + c1.at} replay2=${c2.ok ? "MATCH" : "MISMATCH@" + c2.at} hash1=${r1.hash} hash2=${r2.hash} frames=${r1.hash === r2.hash ? "IDENTICAL" : "DIFFER"}`);
+  })();
   requestAnimationFrame(loop);
 })();
 </script>
