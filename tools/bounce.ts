@@ -36,6 +36,7 @@ if (LENGTH) {
 }
 const base = `${root}/takes/${name}`;
 const OUT = { w: 1080, h: 1920 };
+const MAX_GAP_SEC = 2; // longest silence allowed inside a take before the bounce calls it broken
 
 const run = async (cmd: string[], input?: Uint8Array) => {
   const p = Bun.spawn(cmd, { stdin: input ? "pipe" : "ignore", stdout: "pipe", stderr: "pipe" });
@@ -149,6 +150,17 @@ const drift = offs[1] - offs[0];
 const syncOk = offs.every(o => Math.abs(o) < 1 / FPS) && Math.abs(drift) < 0.001;
 console.log(`4 sync     click offsets ${offs.map(o => (o * 1000).toFixed(3) + " ms").join(", ")}  drift ${(drift * 1000).toFixed(3)} ms  ${syncOk ? "OK" : "FAIL"}`);
 
+// A failed check stops here: nothing is muxed, so no MP4 that looks finished but isn't is left
+// behind (an extended take whose replay mismatched kept only the recorded notes: music stopped at
+// the cut while the picture ran on).
+const fails: string[] = [];
+if (!r.notesOk) fails.push("step 1: the replay's notes don't match the take");
+if (!syncOk) fails.push("step 4: sync clicks off or drifting");
+// The music has to cover the picture: the last note must start near the end of the take.
+const lastNoteSec = Math.max(...tk.notes.map(n => n[0])) / tk.sampleRate;
+if (takeSec - lastNoteSec > MAX_GAP_SEC) fails.push(`notes end at ${lastNoteSec.toFixed(1)}s of a ${takeSec.toFixed(1)}s take`);
+if (fails.length) { console.error("FAILED, no MP4 written:\n  " + fails.join("\n  ")); process.exit(1); }
+
 // ---------- 5. mux ----------
 // Video frame 0 is take time 0, so the audio is cut at the take's first sample; both run the
 // take's length plus one frame.
@@ -167,9 +179,18 @@ await run(["ffmpeg", "-v", "error", "-y", "-i", rawVideo, "-i", wavPath,
   "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
   "-c:a", "aac", "-b:a", "256k", "-ar", String(tl.sampleRate),
   "-movflags", "+faststart", tmpPath]);
+// Check what was actually muxed, not just its duration: the audio must not go quiet anywhere
+// while the picture runs. Only then does it replace the previous MP4.
+const quiet = [...(await run(["ffmpeg", "-v", "info", "-i", tmpPath, "-map", "0:a", "-af", `silencedetect=n=-50dB:d=${MAX_GAP_SEC}`, "-f", "null", "-"])).err
+  .matchAll(/silence_start: ([\d.]+)/g)].map(m => Number(m[1])).filter(t => t < durSec - MAX_GAP_SEC);
+if (quiet.length) {
+  console.error(`FAILED, no MP4 written: the muxed audio goes silent at ${quiet.map(t => t.toFixed(1) + "s").join(", ")} of ${durSec.toFixed(1)}s (left in ${tmpPath.replace(root + "/", "")})`);
+  process.exit(1);
+}
 await rename(tmpPath, outPath);
 
 const probe = JSON.parse(new TextDecoder().decode((await run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", outPath])).out));
 const v = probe.streams.find((s: any) => s.codec_type === "video"), a = probe.streams.find((s: any) => s.codec_type === "audio");
 console.log(`5 mux      ${outPath.replace(root + "/", "")}  ${v.width}x${v.height} ${v.codec_name} ${v.r_frame_rate}fps ${v.nb_frames} frames ${Number(v.duration).toFixed(3)}s | ${a.codec_name} ${a.sample_rate}Hz ${Number(a.duration).toFixed(3)}s`);
-console.log(syncOk && r.notesOk ? "done" : "done, but a check FAILED: see steps 1 and 4");
+console.log(`  audio     no silence over ${MAX_GAP_SEC}s in ${durSec.toFixed(1)}s`);
+console.log("done");
