@@ -13,10 +13,18 @@ export function renderTakeAudio(tk: Take, tl: Timeline): Float32Array {
     const gl = Math.cos((pan + 1) * Math.PI / 4), gr = Math.sin((pan + 1) * Math.PI / 4);
     const f = 440 * 2 ** ((note - 69) / 12), v = vel / 127, dur = Math.max(0.06, durS / sr);
     const len = Math.ceil((dur + 0.02) * sr), i0 = start + Math.round(s * sr / tk.sampleRate);
-    let ph = 0, lp = 0;
+    let ph = 0, lp = 0, bp = 0;
     for (let i = 0; i < len && i0 + i < frames; i++) {
       const t = i / sr;
       ph = (ph + f / sr) % 1;
+      if (axis === 3) {
+        // Bass: a sine with an 808-style pitch drop and a touch of drive, held for most of the bar.
+        const fb = f * (1 + 0.5 * Math.exp(-t / 0.012));
+        bp = (bp + fb / sr) % 1;
+        const y = Math.tanh(2.2 * Math.sin(2 * Math.PI * bp)) * Math.min(1, t / 0.004) * Math.exp(-1.2 * t / dur) * 0.32 * v;
+        out[2 * (i0 + i)] += y; out[2 * (i0 + i) + 1] += y;
+        continue;
+      }
       const osc = axis === 0 ? 2 * ph - 1 : axis === 1 ? (ph < 0.5 ? 1 : -1) : 1 - 4 * Math.abs(ph - 0.5);
       // One-pole lowpass sweeping down over the note, like the preview's filter envelope.
       const cut = (axis === 0 ? 300 + 2500 * v : 2400) * (axis === 0 ? 180 / (300 + 2500 * v) : 900 / 2400) ** Math.min(1, t / dur);

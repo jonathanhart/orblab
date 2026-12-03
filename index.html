@@ -39,6 +39,9 @@ h1 { font-family: var(--display); font-weight: 400; font-size: clamp(30px, 5vw, 
 .screen { position: relative; width: 100%; max-width: 100%; aspect-ratio: 1; background: #000; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .screen canvas { width: 100%; height: 100%; display: block; image-rendering: auto; }
 .screen canvas.overlay { position: absolute; inset: 0; pointer-events: none; }
+.screen canvas.bg { position: absolute; inset: 0; }
+/* The orb is light on black, so "screen" lets the backdrop show through wherever the orb is dark. */
+#view { position: relative; mix-blend-mode: screen; }
 .fps { font-family: var(--mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; margin-left: auto; }
 .screen .tag { position: absolute; left: 12px; top: 10px; font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
 .transport { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -98,7 +101,7 @@ footer p { margin: 0; max-width: 80ch; }
 
   <section class="lab">
     <div class="stage">
-      <div class="screen"><canvas id="view" width="480" height="480" aria-label="Live rendering of the orb"></canvas><canvas id="overlay" class="overlay" width="480" height="480" aria-hidden="true"></canvas><div class="tag" id="stageTag">step 1 of 9</div></div>
+      <div class="screen"><canvas id="bg" class="bg" width="480" height="480" aria-hidden="true"></canvas><canvas id="view" width="480" height="480" aria-label="Live rendering of the orb"></canvas><canvas id="overlay" class="overlay" width="480" height="480" aria-hidden="true"></canvas><div class="tag" id="stageTag">step 1 of 9</div></div>
       <div class="transport">
         <button id="play" class="primary" type="button">Pause</button>
         <button id="finale" type="button">Jump to the finished orb</button>
@@ -125,12 +128,14 @@ footer p { margin: 0; max-width: 80ch; }
 </div>
 
 <script>
+// Uncaught errors are printed on the page too, so automated runs (which can't see the console) can read them.
+for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { const pre = document.createElement("pre"); pre.className = "pageerror"; pre.textContent = "PAGEERROR " + (e.error?.stack || e.reason?.stack || e.message || e.reason); document.body.appendChild(pre); });
 (() => {
   // ---------- state ----------
   const S = {
     step: 1, playing: true, trace: true, t: 0,
     count: 1400, layout: "grid", lines: 0.35, slide: 0, flow: 0.6, curl: 0.25, lineGlow: 0.8, trails: 0.3, bandGain: 1.0, kickGain: 1.0, sparkle: 0.8, patternMix: 0.35,
-    voices: 1, poly: 3, tempo: 130, gridSize: 0.5, swim: 1, noteLen: 1, scale: "minor", root: "0", axes: "xyz", quant: "16",
+    voices: 1, poly: 3, tempo: 130, gridSize: 0.5, swim: 1, noteLen: 1, scale: "minor", root: "0", axes: "xyz", quant: "16", bass: 0.8,
     spin: 0.35, tilt: 0.45,
     dist: 2.6,
     freq: 4.2, speed: 1.0, threshold: -0.3, bumps: 0.06,
@@ -283,6 +288,7 @@ footer p { margin: 0; max-width: 80ch; }
       text: [
         "Now the picture makes the music. The orb swims slowly through an invisible lattice of planes filling space along x, y and z. Every time a lit bead passes through a plane, that's a note.",
         "The lattice is the key. The planes aren't evenly spaced: each plane is one note of the scale, placed by its pitch. Whole steps get a full gap, half steps get half a gap, and one octave spans twelve half-steps of space. A bead can only ever cross notes that are in the key. Change the scale and the lattice reshapes itself.",
+        "Underneath, the whole orb is a note too. Its centre drifts slowly through the same lattice, and on every bar a deep bass (MIDI channel 4) plays the x-plane the centre is sitting in. When the orb pushes through a plane, the bass kicks to that degree of the scale. The dark blue curtains behind the orb are those two planes.",
         "Which axis a bead crosses picks the instrument (x is MIDI channel 1, y is channel 2, z is channel 3). Which plane it crosses picks the pitch. How fast it's moving and how bright it is set the velocity. Crossings are gathered and released on a 16th-note grid at your tempo, keeping the strongest few per step. It starts as a roar: dial back the dots that can play until a riff appears.",
       ],
       formula: "plane of a point c (per axis, g = one whole tone):\n  octave = floor(c ÷ 6g)\n  degree = how many scale notes sit at or below\n           (c − octave·6g) ÷ (g/2) half-steps\n  plane k = octave · notes_in_scale + degree\n\ncrossing:  k(this frame) ≠ k(last frame)\nnote:      root + base + 12·octave + scale[degree]",
@@ -297,6 +303,7 @@ footer p { margin: 0; max-width: 80ch; }
         { key: "scale", label: "Scale", type: "select", options: [["minor", "Minor (acid)"], ["phrygian", "Phrygian"], ["penta", "Minor pentatonic"], ["dorian", "Dorian"], ["chromatic", "Chromatic"]] },
         { key: "root", label: "Key", type: "select", options: ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"].map((n, i) => [String(i), n]) },
         { key: "axes", label: "Axes", type: "select", options: [["xyz", "x, y and z"], ["x", "x only (bass)"], ["xy", "x and y"], ["y", "y only (lead)"]] },
+        { key: "bass", label: "Background bass", min: 0, max: 1, step: 0.01, fmt: v => Math.round(v * 100) + "%" },
         { key: "quant", label: "Timing", type: "select", options: [["16", "Quantized to 16ths"], ["free", "Free (every crossing, as it happens)"]] },
       ],
     },
@@ -536,8 +543,9 @@ footer p { margin: 0; max-width: 80ch; }
   // ---------- playing: the key-shaped lattice ----------
   const SCALES = { minor: [0, 2, 3, 5, 7, 8, 10], phrygian: [0, 1, 3, 5, 7, 8, 10], penta: [0, 3, 5, 7, 10], dorian: [0, 2, 3, 5, 7, 9, 10], chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] };
   const AXIS_BASE = [36, 60, 48];   // x: bass (C2), y: lead (C4), z: middle voice (C3)
+  const BASS_AXIS = 3, BASS_DEFAULT = 0.8; // MIDI channel 4
   const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-  const SEQ = { on: false, acc: 0, prevK: new Int32Array(0), prevC: new Float32Array(0), pend: [new Map(), new Map(), new Map()],
+  const SEQ = { on: false, acc: 0, stepN: 0, bassK: null, bassT0: -9, prevK: new Int32Array(0), prevC: new Float32Array(0), pend: [new Map(), new Map(), new Map()],
     flashes: [], fired: 0, rate: 0, lastNote: "", midi: null, out: null, outs: [], midiMsg: "" };
 
   /** Plane index along one axis: planes sit at the scale's notes, half a grid unit per half-step. */
@@ -603,12 +611,30 @@ footer p { margin: 0; max-width: 80ch; }
     if (SEQ.flashes.length > 160) SEQ.flashes.splice(0, SEQ.flashes.length - 160);
   }
 
+  /** Once a bar: the bass plays the x-plane the orb's centre is in. Slow, because the centre
+   *  drifts on 30–50 s sine waves; it only changes key when the whole orb pushes through a plane. */
+  function fireBass(stepDur, late) {
+    if (!(S.bass > 0)) return;
+    const C = swimCentre(S.t - late), k = planeOf(C[0]);
+    const sc = SCALES[S.scale], d = ((k % sc.length) + sc.length) % sc.length;
+    const note = 36 + (Number(S.root) + sc[d]) % 12; // folded into one octave from C2: deep, never muddy
+    const vel = Math.round(40 + 87 * S.bass), at = Math.round((S.t - late - TAKE.t0) * SR), dur = 16 * stepDur * 0.92;
+    if (TAKE.mode) TAKE.notes.push([at, BASS_AXIS, note, vel, Math.round(dur * SR), 0]);
+    if (TAKE.mode !== "replay") playNote(BASS_AXIS, note, vel, dur, performance.now(), 0);
+    SEQ.bassK = k; SEQ.bassT0 = S.t - late;
+  }
+
   function tickSequencer(dt) {
     if (!SEQ.on) return;
     if (S.quant === "free") return;
     const stepDur = 60 / S.tempo / 4;
     SEQ.acc += dt;
-    while (SEQ.acc >= stepDur) { SEQ.acc -= stepDur; fireStep(stepDur, SEQ.acc); }
+    while (SEQ.acc >= stepDur) {
+      SEQ.acc -= stepDur;
+      if (SEQ.stepN % 16 === 0) fireBass(stepDur, SEQ.acc);
+      SEQ.stepN++;
+      fireStep(stepDur, SEQ.acc);
+    }
   }
 
   function playNote(axis, note, vel, dur, now, pan = 0) {
@@ -628,9 +654,10 @@ footer p { margin: 0; max-width: 80ch; }
   function previewVoice(axis, note, vel, dur, pan = 0) {
     const ctx = AUD.ctx, t0 = ctx.currentTime, f = 440 * 2 ** ((note - 69) / 12), v = vel / 127;
     const osc = ctx.createOscillator(), flt = ctx.createBiquadFilter(), amp = ctx.createGain();
-    osc.type = ["sawtooth", "square", "triangle"][axis];
+    osc.type = ["sawtooth", "square", "triangle", "sine"][axis];
     osc.frequency.value = f;
     flt.type = "lowpass"; flt.Q.value = axis === 0 ? 12 : 3;
+    if (axis === BASS_AXIS) { osc.frequency.setValueAtTime(f * 1.5, t0); osc.frequency.exponentialRampToValueAtTime(f, t0 + 0.04); } // 808-style drop
     flt.frequency.setValueAtTime(axis === 0 ? 300 + 2500 * v : 2400, t0);
     flt.frequency.exponentialRampToValueAtTime(axis === 0 ? 180 : 900, t0 + Math.max(0.05, dur));
     amp.gain.setValueAtTime(0.0001, t0);
@@ -680,7 +707,7 @@ footer p { margin: 0; max-width: 80ch; }
     start.addEventListener("click", async () => {
       // Don't wait on resume(): it only matters for the preview synth, and never settles without a real click.
       ensureAudio().resume().catch(() => {});
-      SEQ.on = !SEQ.on; SEQ.acc = 0; logEv("seq", SEQ.on); resetLattice();
+      SEQ.on = !SEQ.on; SEQ.acc = 0; SEQ.stepN = 0; logEv("seq", SEQ.on); resetLattice();
       if (SEQ.on && !S.playing) { S.playing = true; syncPlay(); }
       if (SEQ.on) initMidi();
       syncMidiUI();
@@ -693,6 +720,29 @@ footer p { margin: 0; max-width: 80ch; }
 
   const PROF = { points: 0, lines: 0, dots: 0, rays: 0, palette: 0, frames: 0 };
   const now = () => performance.now();
+  // Backdrop, behind the orb and outside its amber palette: a slow slate glow, and the two
+  // x-planes either side of the orb's centre as dark blue curtains, pulsing on each bass hit.
+  const gctx = document.getElementById("bg").getContext("2d");
+  function drawBackdrop(t, f) {
+    gctx.globalCompositeOperation = "source-over"; gctx.globalAlpha = 1;
+    gctx.fillStyle = "#000"; gctx.fillRect(0, 0, W, H);
+    if (S.step < 9) return;
+    const breathe = 0.5 + 0.5 * Math.sin(0.09 * t);
+    const glow = gctx.createRadialGradient(CX, CY, 10, CX, CY, W * 0.75);
+    glow.addColorStop(0, `rgba(28, 37, 54, ${0.6 + 0.3 * breathe})`); glow.addColorStop(1, "rgb(5, 7, 11)");
+    gctx.fillStyle = glow; gctx.fillRect(0, 0, W, H);
+    if (!(S.bass > 0) || SEQ.bassK === null) return;
+    const C = swimCentre(t), barDur = 4 * 60 / S.tempo;
+    const pulse = Math.exp(-2.5 * Math.max(0, t - SEQ.bassT0) / barDur);
+    for (const k of [SEQ.bassK, SEQ.bassK + 1]) {
+      const sx = CX + f * (planeCoord(k) - C[0]) / S.dist, a = S.bass * (0.16 + 0.34 * pulse);
+      const band = gctx.createLinearGradient(sx - 70, 0, sx + 70, 0);
+      band.addColorStop(0, "rgba(80, 104, 140, 0)"); band.addColorStop(0.5, `rgba(80, 104, 140, ${a})`); band.addColorStop(1, "rgba(80, 104, 140, 0)");
+      gctx.fillStyle = band; gctx.fillRect(sx - 70, 0, 140, H);
+      gctx.fillStyle = `rgba(150, 172, 205, ${S.bass * (0.12 + 0.4 * pulse)})`; gctx.fillRect(sx - 0.75, 0, 1.5, H);
+    }
+  }
+
   function render() {
     let _t0 = now();
     const st = S.step, t = S.t;
@@ -865,6 +915,7 @@ footer p { margin: 0; max-width: 80ch; }
     if (st >= 7 && lutWarmth !== S.warmth) updatePalette();
     view.style.filter = st >= 7 ? "url(#palette)" : "none";
     vctx.drawImage(out, 0, 0);
+    drawBackdrop(t, f);
 
     PROF.palette += now() - _t0; PROF.frames++;
     octx.clearRect(0, 0, W, H);
@@ -998,14 +1049,14 @@ footer p { margin: 0; max-width: 80ch; }
     if (op[1] === "p") { S[op[2]] = op[3]; return; }
     if (op[2] === "buildPoints") buildPoints();
     else if (op[2] === "resetLattice") resetLattice();
-    else if (op[2] === "seq") { SEQ.on = op[3]; SEQ.acc = 0; }
+    else if (op[2] === "seq") { SEQ.on = op[3]; SEQ.acc = 0; SEQ.stepN = 0; }
   }
 
   // The same clean slate at the start of a take and of its replay: seed, lattice, sequencer,
   // listening state and the trail buffer.
   function cleanSlate(seed) {
     seedRng(seed);
-    SEQ.prevK = new Int32Array(0); SEQ.pend.forEach(m => m.clear()); SEQ.acc = 0; SEQ.flashes = [];
+    SEQ.prevK = new Int32Array(0); SEQ.pend.forEach(m => m.clear()); SEQ.acc = 0; SEQ.stepN = 0; SEQ.bassK = null; SEQ.bassT0 = -9; SEQ.flashes = [];
     AUD.raw.fill(0); AUD.bands.fill(0); AUD.peak.fill(0.05); AUD.ripples = [];
     AUD.lastKick = -9; AUD.lowAvg = 0; AUD.lowPrev = 0; AUD.loud = 0; AUD.high = 0;
     actx.globalCompositeOperation = "source-over"; actx.globalAlpha = 1; actx.fillStyle = "#000"; actx.fillRect(0, 0, W, H);
@@ -1054,6 +1105,8 @@ footer p { margin: 0; max-width: 80ch; }
   async function replayTake(tk, onTick, onStart) {
     TAKE.mode = "replay";
     Object.assign(S, tk.start.S); S.t = tk.start.t; S.playing = true;
+    if (!("bass" in tk.start.S)) S.bass = BASS_DEFAULT; // take predates the bass
+    const startS = { ...S };
     buildPoints(); updatePalette(); setStep(S.step);
     cleanSlate(tk.seed);
     SEQ.on = tk.start.seqOn; SEQ.out = null;
@@ -1071,11 +1124,13 @@ footer p { margin: 0; max-width: 80ch; }
     }
     const notes = TAKE.notes;
     TAKE.mode = "";
-    return { notes, hash: h.toString(16).padStart(8, "0") };
+    return { notes, hash: h.toString(16).padStart(8, "0"), startS };
   }
   function compareNotes(want, got) {
+    // A take older than something the sim now does is compared on what it has: no bass notes if it
+    // predates the bass, and only the fields it logged (e.g. no pan).
+    if (!want.some(x => x[1] === BASS_AXIS)) got = got.filter(x => x[1] !== BASS_AXIS);
     const n = Math.max(want.length, got.length);
-    // A take older than a field the sim now logs (e.g. pan) is compared on the fields it has.
     for (let i = 0; i < n; i++) if (!want[i] || !got[i] || String(want[i]) !== String(got[i].slice(0, want[i].length))) return { ok: false, at: i, want: want[i], got: got[i] };
     return { ok: true };
   }
@@ -1132,7 +1187,7 @@ footer p { margin: 0; max-width: 80ch; }
     setStep(9); S.playing = true;
     startTake();
     const script = {
-      5: () => { SEQ.on = true; SEQ.acc = 0; logEv("seq", true); resetLattice(); },
+      5: () => { SEQ.on = true; SEQ.acc = 0; SEQ.stepN = 0; logEv("seq", true); resetLattice(); },
       120: () => { S.gridSize = 0.4; resetLattice(); },
       240: () => { S.tempo = 140; },
       300: () => { S.count = 900; buildPoints(); },
@@ -1160,7 +1215,10 @@ footer p { margin: 0; max-width: 80ch; }
     const grab = async () => {
       const img = vctx.getImageData(0, 0, W, H), d = img.data;
       if (S.step >= 7) for (let i = 0; i < d.length; i += 4) { d[i] = LUT[d[i] * 3]; d[i + 1] = LUT[d[i + 1] * 3 + 1]; d[i + 2] = LUT[d[i + 2] * 3 + 2]; }
-      // Then the coloured note boxes over the top, the same "over" blend the page shows.
+      // The backdrop shows through the orb the way the page shows it ("screen"), then the coloured
+      // note boxes go over the top ("over").
+      const g = gctx.getImageData(0, 0, W, H).data;
+      for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) d[i + c] = 255 - (255 - d[i + c]) * (255 - g[i + c]) / 255;
       const f = fctx.getImageData(0, 0, W, H).data;
       for (let i = 0; i < d.length; i += 4) { const a = f[i + 3] / 255; if (a) for (let c = 0; c < 3; c++) d[i + c] = f[i + c] * a + d[i + c] * (1 - a); }
       const r = await fetch("/render/frame", { method: "POST", body: d });
@@ -1169,7 +1227,7 @@ footer p { margin: 0; max-width: 80ch; }
     let sent = 0;
     const r = await replayTake(tk, async k => { if ((k + 1) % every === 0) { await grab(); sent++; } }, async () => { await grab(); sent++; });
     const notesOk = compareNotes(tk.notes, r.notes).ok;
-    await fetch("/render/end", { method: "POST", body: JSON.stringify({ sent, hash: r.hash, notesOk, notes: r.notes }) });
+    await fetch("/render/end", { method: "POST", body: JSON.stringify({ sent, hash: r.hash, notesOk, notes: r.notes, startS: r.startS }) });
     report("render", `RENDER ${tk.name} frames=${sent}/${frames} fps=${fps} notes=${r.notes.length}/${tk.notes.length} hash=${r.hash}`);
   })();
   requestAnimationFrame(loop);
