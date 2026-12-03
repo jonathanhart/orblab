@@ -735,7 +735,8 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   const gl = bgEl.getContext("webgl", { preserveDrawingBuffer: true, antialias: false, alpha: false });
   const HEX_FS = `
 precision highp float;
-uniform vec2 uRes; uniform float uT, uHitT, uKey, uBright; uniform vec2 uCam;
+uniform vec2 uRes; uniform float uT, uHitT, uKey, uBright, uSpin; uniform vec2 uCam;
+vec2 gPivot;   // the field point under the centre of the screen: the field turns about it
 // A field of solid hexagonal prisms, each tilted as one rigid body, ray traced exactly.
 // Every prism tilts to follow one smooth surface, so the field moves like a fabric.
 // One equation per prism: carry the ray into the prism's own (rotated) frame, intersect it with an
@@ -765,7 +766,7 @@ float surface(vec2 c) {
   float ang = uKey * 0.8975979;
   vec2 dA = vec2(cos(ang), sin(ang)), dB = vec2(cos(ang + 2.1), sin(ang + 2.1));
   float swell = 0.45 * sin(dot(c, dA) * 0.42 + uT * 0.22) + 0.22 * sin(dot(c, dB) * 0.7 - uT * 0.17);
-  float age = uT - uHitT, d = length(c - uCam);
+  float age = uT - uHitT, d = length(c - gPivot);   // the ring starts right under the orb
   float ring = age >= 0.0 ? 0.55 * exp(-pow((d - age * 2.4) / 1.1, 2.0)) * exp(-age * 0.7) : 0.0;
   return swell + ring;
 }
@@ -825,6 +826,12 @@ vec3 trace(vec2 uv) {
   vec3 ro = vec3(uCam.x, 4.0, uCam.y - 3.4);
   vec3 fw = normalize(vec3(0.12, -0.82, 1.0)), rt = normalize(cross(vec3(0, 1, 0), fw)), upv = cross(fw, rt);
   vec3 rd = normalize(fw * 1.25 + uv.x * rt + upv * uv.y);
+  // Turn the field about the vertical axis through gPivot: the same as orbiting the camera
+  // around that point, so rotate the ray instead. The point at screen centre never moves.
+  float cs = cos(uSpin), sn = sin(uSpin);
+  vec2 o = ro.xz - gPivot;
+  ro.xz = gPivot + vec2(cs * o.x - sn * o.y, sn * o.x + cs * o.y);
+  rd.xz = vec2(cs * rd.x - sn * rd.z, sn * rd.x + cs * rd.z);
   vec2 c = cellCentre(ro.xz);
   float best = 1e9; vec3 bn = vec3(0.0), bp = vec3(0.0);
   for (int k = 0; k < 70; k++) {
@@ -855,6 +862,9 @@ vec3 trace(vec2 uv) {
   return mix(GAP, HAZE, clamp(1.0 + rd.y * 1.5, 0.0, 1.0));
 }
 void main() {
+  // Pivot: where the ray through the centre of the screen meets the field's mean surface (y = 0).
+  vec3 ro0 = vec3(uCam.x, 4.0, uCam.y - 3.4), fw0 = normalize(vec3(0.12, -0.82, 1.0));
+  gPivot = (ro0 + fw0 * (-ro0.y / fw0.y)).xz;
   vec3 col = vec3(0.0);
   for (int i = 0; i < 4; i++) {
     vec2 o = vec2(i == 1 || i == 3 ? 0.25 : -0.25, i >= 2 ? 0.25 : -0.25);   // 2\u00D72 samples per pixel
@@ -872,7 +882,7 @@ void main() {
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(prog, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const u = {}; for (const n of ["uRes", "uT", "uHitT", "uKey", "uBright", "uCam"]) u[n] = gl.getUniformLocation(prog, n);
+    const u = {}; for (const n of ["uRes", "uT", "uHitT", "uKey", "uBright", "uCam", "uSpin"]) u[n] = gl.getUniformLocation(prog, n);
     return u;
   })();
   function drawBackdrop(t) {
@@ -887,6 +897,7 @@ void main() {
     gl.uniform1f(hexGL.uHitT, SEQ.bassT0);
     gl.uniform1f(hexGL.uKey, SEQ.bassPrevDeg + (SEQ.bassDeg - SEQ.bassPrevDeg) * sm);
     gl.uniform1f(hexGL.uBright, 0.75 * S.bass);
+    gl.uniform1f(hexGL.uSpin, 0.07 * t);   // one slow turn every ~90 s
     gl.uniform2f(hexGL.uCam, C[0] * 1.6, C[2] * 1.6 + 0.6 * t);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
