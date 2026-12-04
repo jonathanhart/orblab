@@ -1,7 +1,7 @@
 # Credits
 
 The content for the demo's credits screen, recorded as Jonathan gave it (2026-12-04).
-The screen itself isn't designed yet.
+Spellings and the caps on MARK BREWSTER are confirmed by Jonathan. The screen itself isn't designed yet.
 
 ## First and foremost
 
