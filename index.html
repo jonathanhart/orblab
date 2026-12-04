@@ -774,11 +774,14 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   }
 
   /** Where each chord ribbon sits on screen and how tightly it waves, from the note it is playing
-   *  (or last played, while it fades), plus where in the beat we are (0…1). Heights glide to a new
-   *  chord over ~0.15 s instead of jumping. */
+   *  (or last played, while it fades), plus where in the beat we are (0…1). The chord is centred on
+   *  the screen: its voices spread above and below the middle by their intervals, and the whole
+   *  chord only leans a little up or down with its register. Heights glide to a new chord over
+   *  ~0.15 s instead of jumping. */
   const RIB = { y: [0, 0, 0, 0], t: null };
   function ribbons(t) {
-    const target = SEQ.keysNote.map(n => (n - 66) * 0.019);
+    const mid = SEQ.keysNote.reduce((a, n) => a + n, 0) / 4;
+    const target = SEQ.keysNote.map(n => (n - mid) * 0.024 + (mid - 66) * 0.006);
     const dt = RIB.t === null ? -1 : t - RIB.t;
     const e = dt < 0 || dt > 1 ? 1 : 1 - Math.exp(-dt / 0.15);
     for (let i = 0; i < 4; i++) RIB.y[i] += (target[i] - RIB.y[i]) * e;
@@ -1079,7 +1082,7 @@ void main() {
     float fi = float(i), v = uVoices[i];
     if (v < 0.003) continue;
     float k = uRibK[i], y = uv.y - uRibY[i];
-    float amp = 0.02 + 0.03 * v, ph = uv.x * k + 6.2831853 * uBeat + 1.5707963;
+    float amp = 0.045 + 0.05 * v, ph = uv.x * k + 6.2831853 * uBeat + 1.5707963;
     float d = abs(y - amp * sin(ph)) / sqrt(1.0 + pow(amp * k * cos(ph), 2.0));   // distance to the curve
     vec3 hue = mod(fi, 2.0) < 0.5 ? vec3(0.62, 1.0, 0.22) : vec3(0.66, 0.34, 1.0);   // lime, purple
     float wdt = 0.008 + 0.014 * v;   // bold: a ribbon, not a hairline
