@@ -63,14 +63,14 @@ export function setup() {
 // ---------- loading: lines appearing, with a progress bar built from the shade characters ----------
 export function loading() {
   screen(25); clear();
-  let y = 0;
-  const line = (s: string, fg = 7) => { text(0, y++, s, fg); view(); return y - 1; };
+  let y = 2; // a margin: two rows down, three columns in
+  const line = (s: string, fg = 7) => { text(3, y++, s, fg); view(); return y - 1; };
   line(TITLE, 15); y++;
   /** A bar on row `r`: p from 0 to 1, the leading edge shaded ░▒▓ into the solid part. */
   const bar = (r: number, p: number) => {
     const n = 32, f = p * n;
-    for (let i = 0; i < n; i++) put(34 + i, r, i < f ? "░▒▓█"[Math.min(3, Math.floor((f - i) * 4))] : "░", i < f ? 11 : 1, 0);
-    text(67, r, `${Math.round(p * 100)}%`.padStart(4), 7); view();
+    for (let i = 0; i < n; i++) put(37 + i, r, i < f ? "░▒▓█"[Math.min(3, Math.floor((f - i) * 4))] : "░", i < f ? 11 : 1, 0);
+    text(70, r, `${Math.round(p * 100)}%`.padStart(4), 7); view();
   };
   return { line, bar };
 }
