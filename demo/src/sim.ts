@@ -224,16 +224,14 @@ export function ribbons(t: number) {
   const stepDur = 60 / S.tempo / 4, beats = (SEQ.stepN - 1 + SEQ.acc / stepDur) / 4;
   return { y: RIB.y, k: SEQ.keysNote.map(n => 18 * 2 ** ((n - 60) / 24)), beat: beats - Math.floor(beats) };
 }
-/** The field's spin swings like a pendulum that never repeats; a bass hit lurches it. */
+/** The field's slow sway (picture only; the notes never read it): easy and breezy, a long lazy swing with a
+ *  little drift on top, no jolts on the bass. At most about ±40 degrees, never faster than ~10 degrees a second. */
 export function fieldSpin(t: number) {
-  const th = 0.21 * t + 0.9 * Math.sin(0.067 * t), A = 2.6 + 1.4 * Math.sin(0.05 * t + 1);
-  const turning = Math.sign(Math.cos(th)) || 1, age = Math.max(0, t - SEQ.bassT0);
-  const lurch = SEQ.bassHits > 0 ? 0.3 * turning * 3 * age * Math.exp(-3 * age) : 0;
-  return A * Math.sin(th) + 0.35 * Math.sin(0.53 * t + 2) + lurch;
+  return 0.55 * Math.sin(0.11 * t + 0.4 * Math.sin(0.037 * t)) + 0.15 * Math.sin(0.23 * t + 2);
 }
 export const hitT = () => SEQ.bassT0;
 export const fieldKeyDeg = () => fieldKey(S.t) / KEY_STEP; // the shader takes it in scale degrees
-export const roll = (t: number) => 0.12 * Math.sin(0.19 * t + 0.7) + 0.05 * Math.sin(0.53 * t);
+export const roll = (t: number) => 0.05 * Math.sin(0.13 * t + 0.7) + 0.02 * Math.sin(0.29 * t); // a gentle tilt, like a glider
 
 function tickSequencer(dt: number) {
   const stepDur = 60 / S.tempo / 4;
