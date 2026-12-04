@@ -129,10 +129,7 @@ async function main() {
   }
 }
 const fs = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
-// From the launcher (#fs): the first key or click also takes the screen, a user gesture the browser accepts.
-const take = () => { if (/fs/.test(location.hash) && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); };
-addEventListener("keydown", e => { if (e.key == "Escape") esc = true; else take(); if (e.key == "f") fs(); else h.key?.(e); });
-addEventListener("mousedown", take);
+addEventListener("keydown", e => { if (e.key == "Escape") esc = true; if (e.key == "f") fs(); else h.key?.(e); });
 addEventListener("click", e => h.key?.(e));
 addEventListener("dblclick", fs);
 if (!DEBUG || !location.hash) main();

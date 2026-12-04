@@ -31,15 +31,17 @@ const profile = mkdtempSync(`${tmpdir()}/track01-${process.env.TRACK01_CHROME_FL
 const windowed = args.includes("--windowed");
 /** The main screen in points, e.g. "3440,1440". */
 const screenSize = () => Bun.spawnSync(["osascript", "-l", "JavaScript", "-e", "ObjC.import('AppKit'); const f = $.NSScreen.mainScreen.visibleFrame; f.size.width + ',' + f.size.height"]).stdout.toString().trim() || "1920,1080";
+// The picture is square: a square window as tall as the screen allows, centred. (A window as big as the whole
+// screen gets turned into macOS fullscreen on a Space of its own, and macOS switches you back to the desktop.)
+const square = () => { const [w, h] = screenSize().split(",").map(Number), s = h - 30; return [`--window-position=${Math.round((w - s) / 2)},30`, `--window-size=${s},${s}`]; };
 const flags = [
-  `--app=http://127.0.0.1:${server.port}/#${windowed ? "" : "fs"}${args.includes("--low") ? ",low" : ""}`,
-  // Not --start-fullscreen: that opens on a new Space and macOS sends you straight back to the desktop. Instead the
-  // window opens in front at the size of the screen, and the page goes fullscreen on your first key or click.
-  ...(windowed ? ["--window-size=1100,860"] : ["--window-position=0,30", `--window-size=${screenSize()}`]),
+  `--app=http://127.0.0.1:${server.port}/${args.includes("--low") ? "#low" : ""}`,
+  // Never macOS fullscreen (it puts the window on a Space of its own and macOS switches you back). f still toggles it.
+  ...(windowed ? ["--window-size=1100,860"] : square()),
   `--user-data-dir=${profile}`, "--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check",
   ...(process.env.TRACK01_CHROME_FLAGS?.split(" ").filter(Boolean) ?? []), // test hook (tools/e2e.ts)
 ];
-// Launched through macOS's `open`, so the demo comes to the front on its own fullscreen Space. Started straight from a
+// Launched through macOS's `open`, so the demo window comes to the front. Started straight from a
 // terminal, Chrome stays behind it with no window brought forward. -n: a new instance, never your own Chrome.
 Bun.spawnSync(["open", "-n", "-a", "Google Chrome", "--args", ...flags]);
 // Its main process is the one running with our profile that isn't a helper (no --type=).
