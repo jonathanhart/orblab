@@ -10,3 +10,4 @@ demo/dist/.packme*
 demo/group.txt
 demo/dist/
 native/build/
+native/dist/

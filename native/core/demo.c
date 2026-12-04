@@ -284,7 +284,8 @@ int demo_run(void) {
 /** The end ANSI, printed to the terminal after the window is gone. */
 void demo_end_ansi(void) { static char out[80 * 41 * 40]; int rows = art_credits(GROUP); int n = art_ansi(art_cells, rows, out); fwrite(out, 1, n, stdout); fflush(stdout); }
 
-// ---------- headless captures for checking (--frame, --text) ----------
+#ifdef T1CAP
+// ---------- headless captures for checking (--frame, --text, --notes, --audio) ----------
 /** One orb frame at take time `sec`, as the page's #frames mode draws it. */
 void demo_frame(double sec, int aa, uint8_t *rgb) {
   sim_reset(); raster_reset(); sim_items(); raster_tick(2);
@@ -303,3 +304,19 @@ void demo_capture_text(const char *name, uint32_t *out) {
   else if (!strcmp(name, "dos")) { dos_reset(); dos_draw(); cx = curx; cy = cury; }
   tm_view(out, off, cx, cy, 1);
 }
+/** The note log as JSON, the take's own format (checknotes.ts). */
+void demo_capture_notes(const char *path) {
+  FILE *f = fopen(path, "w"); sim_reset(); for (int i = 0; i < TICKS; i++) sim_tick(); sim_finish();
+  fputc('[', f);
+  for (int i = 0; i < nnotes; i++) { fprintf(f, "%s[", i ? "," : ""); for (int j = 0; j < notes[i].len; j++) fprintf(f, "%s%.17g", j ? "," : "", notes[i].v[j]); fputc(']', f); }
+  fputs("]\n", f); fclose(f);
+}
+/** The audio exactly as compose() renders it (sim, then synth_start/synth_step/synth_finish): L then R as float32 (cmpaudio.ts). */
+void demo_capture_audio(const char *path) {
+  sim_reset(); for (int i = 0; i < TICKS; i++) sim_tick(); sim_finish();
+  L = calloc(4800000, 4); R = calloc(4800000, 4);
+  synth_start(&job, notes, nnotes, S.depth, L, R); while (!synth_step(&job, 40)) {}
+  synth_finish(L, R);
+  FILE *f = fopen(path, "wb"); int n = TICKS * SR / 60; fwrite(L, 4, n, f); fwrite(R, 4, n, f); fclose(f);
+}
+#endif

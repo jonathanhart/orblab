@@ -17,7 +17,10 @@
 #include "data.h"
 
 extern int demo_run(void); extern void demo_end_ansi(void);
+#ifdef T1CAP
 extern void demo_frame(double sec, int aa, uint8_t *rgb); extern void demo_capture_text(const char *name, uint32_t *out);
+extern void demo_capture_notes(const char *path), demo_capture_audio(const char *path);
+#endif
 
 #define CLS(n) ((id)objc_getClass(n))
 #define SEL(n) sel_registerName(n)
@@ -235,6 +238,10 @@ void plat_audio_stop(void) { if (aq) { AudioQueueStop(aq, true); AudioQueueDispo
 // ---------- main ----------
 static void ppm(const char *path, const uint8_t *rgb, int w, int h) { FILE *f = fopen(path, "wb"); fprintf(f, "P6\n%d %d\n255\n", w, h); fwrite(rgb, 3, w * h, f); fclose(f); }
 int main(int argc, char **argv) {
+#ifdef T1CAP // headless captures for the checks in tools/; the release is built without them
+  if (argc >= 2 && !strcmp(argv[1], "--ansi")) { demo_end_ansi(); return 0; }
+  if (argc >= 3 && !strcmp(argv[1], "--notes")) { demo_capture_notes(argv[2]); return 0; }
+  if (argc >= 3 && !strcmp(argv[1], "--audio")) { demo_capture_audio(argv[2]); return 0; }
   if (argc >= 4 && !strcmp(argv[1], "--frame")) { // --frame <seconds> out.ppm [--aa N]: one orb frame, offscreen
     int aa = argc >= 6 && !strcmp(argv[4], "--aa") ? atoi(argv[5]) : 4; static uint8_t rgb[W * W * 3];
     make_gl(0); demo_frame(atof(argv[2]), aa, rgb); ppm(argv[3], rgb, W, W); return 0;
@@ -244,6 +251,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 720 * 400; i++) { rgb[i * 3] = px[i] & 255; rgb[i * 3 + 1] = px[i] >> 8 & 255; rgb[i * 3 + 2] = px[i] >> 16 & 255; }
     ppm(argv[3], rgb, 720, 400); return 0;
   }
+#endif
   make_window(GROUP[0] ? GROUP : "Track 01");
   demo_run();
   plat_audio_stop(); plat_exit_window();
