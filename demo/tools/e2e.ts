@@ -1,4 +1,5 @@
 // bun demo/tools/e2e.ts [esc|natural]
+// Clean up after this script only with `pkill -f track01-test-`: plain "track01-" also matches a real run of the demo.
 // End to end through the real launcher and the real dist/track01.html, in a headless Chrome (so nothing takes over your
 // screen), driven over the DevTools protocol: setup > Enter > loading > title card > playback > Esc > credits > DOS > quit.
 // Screenshots go to demo/verify/shot-*.png; prints the launcher's exit code, whether Chrome is gone, and what it printed.
@@ -40,7 +41,7 @@ log("waiting for the launcher to quit");
 const code = await launcher.exited;
 log(`launcher exited ${code}`);
 await sleep(3000);
-const alive = Bun.spawnSync(["pgrep", "-f", "track01-"]).stdout.toString().trim();
+const alive = Bun.spawnSync(["pgrep", "-f", "track01-test-"]).stdout.toString().trim();
 console.log(`chrome processes left from the launcher's profile: ${alive ? alive.split("\n").length : 0}`);
 const text = await printed;
 await Bun.write(`${out}/launcher-stdout.ans`, text);

@@ -27,7 +27,7 @@ const server = Bun.serve({
     return new Response("not found", { status: 404 });
   },
 });
-const profile = mkdtempSync(`${tmpdir()}/track01-`);
+const profile = mkdtempSync(`${tmpdir()}/track01-${process.env.TRACK01_CHROME_FLAGS ? "test-" : ""}`) // test runs get their own prefix so their cleanup can never kill a real run;
 const proc = Bun.spawn([
   chrome, `--app=http://127.0.0.1:${server.port}/${args.includes("--low") ? "#low" : ""}`,
   ...(args.includes("--windowed") ? ["--window-size=1100,860"] : ["--start-fullscreen"]),
