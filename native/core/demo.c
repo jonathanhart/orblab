@@ -32,7 +32,7 @@ static int pump(Ev *e, int off, int cx, int cy) {
   while (plat_poll(e)) {
     if (e->type == EV_CLOSE) { quitting = 1; return EV_CLOSE; }
     if (e->type == EV_KEY && e->key == K_ESC) esc = 1;
-    got = e->type; break;
+    LOG("event type %d key %d ch %d", e->type, e->key, e->ch); got = e->type; break;
   }
   show_text(off, cx, cy);
   return got;

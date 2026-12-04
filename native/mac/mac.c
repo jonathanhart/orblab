@@ -146,8 +146,14 @@ static void make_window(const char *title) {
   if (fr.size.height > vis.size.height) { s -= fr.size.height - vis.size.height; ((void(*)(id, SEL, CGSize))objc_msgSend)(win, SEL("setContentSize:"), (CGSize){s, s}); fr = M0(CGRect, win, "frame"); }
   ((void(*)(id, SEL, CGPoint))objc_msgSend)(win, SEL("setFrameOrigin:"), (CGPoint){vis.origin.x + (vis.size.width - fr.size.width) / 2, vis.origin.y + vis.size.height - fr.size.height});
   view = send(win, "contentView");
+#ifdef T1TEST
+  send(win, "orderFrontRegardless"); // in front, but never key: it must not take anyone's keystrokes
+#else
   send_id(win, "makeKeyAndOrderFront:", nil);
+#endif
+#ifndef T1TEST
   ((void(*)(id, SEL, BOOL))objc_msgSend)(app, SEL("activateIgnoringOtherApps:"), YES);
+#endif
   send(app, "finishLaunching");
   make_gl(1);
 }
@@ -186,6 +192,9 @@ int plat_poll(Ev *e) {
     id ev = ((id(*)(id, SEL, unsigned long, id, id, BOOL))objc_msgSend)(app, SEL("nextEventMatchingMask:untilDate:inMode:dequeue:"), ~0UL, nil, mode, YES);
     if (!ev) return 0;
     unsigned long type = M0(unsigned long, ev, "type");
+#ifdef T1TEST
+    if (type == 10 || type == 1) continue; // real input is ignored in test builds
+#endif
     if (type == 10) { // key down
       unsigned short kc = M0(unsigned short, ev, "keyCode"); e->type = EV_KEY; e->key = kc == 53 ? K_ESC : kc == 36 || kc == 76 ? K_ENTER : kc == 126 ? K_UP : kc == 125 ? K_DOWN : kc == 123 ? K_LEFT : kc == 124 ? K_RIGHT : kc == 48 ? K_TAB : kc == 51 ? K_BACK : K_OTHER;
       e->ch = 0; { id s = M0(id, ev, "characters"); if (s) { const char *u = ((const char *(*)(id, SEL))objc_msgSend)(s, SEL("UTF8String")); if (u && u[0] && !u[1]) e->ch = (unsigned char)u[0]; } }

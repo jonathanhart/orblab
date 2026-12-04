@@ -1,0 +1,22 @@
+#!/bin/sh
+# tools/release-mac.sh [out]: the macOS release. -Os, dead-stripped, stripped, ad-hoc signed, then gzipped behind an sh dropper that
+# unpacks to a temp dir (deleted on exit, Ctrl-C and kill), runs it, and exits with its status. Prints the size at each stage.
+out=${1:-$(dirname "$0")/../dist/TRACK01-native}; root=$(cd "$(dirname "$0")/.." && pwd); mkdir -p "$(dirname "$out")"; cd "$root" || exit 1
+w=/tmp/track01-test-release; rm -rf "$w"; mkdir -p "$w"
+bun tools/mkdata.ts >/dev/null || exit 1
+CF="${T1TEST:+-DT1TEST} -Os -ffp-contract=off -std=gnu99 -Wno-deprecated-declarations -Ibuild -Icore -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-stack-protector -fvisibility=hidden -ffunction-sections -fdata-sections"
+/usr/bin/clang $CF -arch arm64 -o "$w/t" mac/mac.c core/demo.c core/tm.c core/art.c core/raster.c core/sim.c core/synth.c core/fdlibm.c \
+  -framework Cocoa -framework OpenGL -framework AudioToolbox -lm -Wl,-dead_strip -Wl,-x 2>&1 | grep -v "alignment"
+/usr/bin/strip -x "$w/t" && /usr/bin/codesign -s - -f "$w/t" 2>/dev/null || { echo "strip/sign failed"; exit 1; }
+echo "binary (stripped, signed): $(wc -c < "$w/t") B   gzip -9: $(gzip -9 -c "$w/t" | wc -c) B"
+cat > "$w/head" <<'H'
+#!/bin/sh
+t=`mktemp -d "${TMPDIR:-/tmp}/track01-${TRACK01_TEST:+test-}XXXX"`||exit 1
+trap 'rm -rf "$t"' EXIT
+tail -n +@N@ "$0"|gunzip>"$t/t"&&chmod +x "$t/t"||exit 1
+"$t/t"&c=$!
+trap 'kill $c;wait $c;exit 130' INT TERM HUP
+wait $c
+H
+n=$(( $(wc -l < "$w/head") + 1 )); sed "s/@N@/$n/" "$w/head" > "$out"; gzip -9 -c "$w/t" >> "$out"; chmod 755 "$out"
+echo "release $out: $(wc -c < "$out") bytes (limit 16384)"
