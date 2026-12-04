@@ -1,0 +1,13 @@
+{
+  "take": "take-20261203-105045-90s",
+  "sampleRate": 48000,
+  "tempo": 130,
+  "usPerQuarter": 461538,
+  "ppq": 960,
+  "takeStartSec": 3.692304,
+  "takeEndSec": 94.12154049375,
+  "syncClicksSec": [
+    1.846152,
+    95.999904
+  ]
+}
