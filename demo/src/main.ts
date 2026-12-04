@@ -74,8 +74,12 @@ async function compose() {
   const s = synth(notes);
   while (!(r = s.next()).done) { ui.bar(row, r.value); await pause(); if (esc) return false; }
   ui.bar(row, 1);
-  const [l, rt] = r.value;
-  buf = ctx.createBuffer(2, l.length, SR);
+  let [l, rt] = r.value;
+  // Exactly 90 s: the last chords fade out over the final 1.5 s instead of ringing past the end.
+  const N = TICKS / 60 * SR, F = 1.5 * SR;
+  buf = ctx.createBuffer(2, N, SR);
+  for (const c of [l, rt]) for (let i = N - F; i < N; i++) c[i] *= (N - i) / F;
+  l = l.subarray(0, N); rt = rt.subarray(0, N);
   buf.copyToChannel(l, 0); buf.copyToChannel(rt, 1);
   ui.line("ready.", 10);
   console.log(`composed ${notes.length} notes in ${Math.round(performance.now() - t0)} ms`);
@@ -99,8 +103,8 @@ function piece() {
       if (esc) { esc = false; src.stop(); return res(false); }
       slow = 0.95 * slow + 0.05 * (now - prev); prev = now;
       if (slow > 24 && AA > 1) { AA >>= 1; slow = 16; }
-      // The sim has 90 s; after that the picture fades out as the last chords ring away.
-      const n = tickNow(), fade = Math.min(1, Math.max(0, (buf!.duration - T) / (buf!.duration - TICKS / 60)));
+      // The piece is 90 s; the picture fades out with the sound over the last 1.5 s.
+      const n = tickNow(), fade = Math.min(1, Math.max(0, (buf!.duration - T) / 1.5));
       advance(Math.min(TICKS, Math.max(0, Math.floor(T * 60))));
       if (tickNow() > n || fade !== lastFade) { show(last, lastFade = fade); if (DEBUG) st.shown++; }
       if (DEBUG) { st.loops++; st.T = T; st.AA = AA; }
