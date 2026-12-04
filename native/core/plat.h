@@ -3,8 +3,8 @@
 #define PLAT_H
 #include <stdint.h>
 enum { EV_KEY = 1, EV_CLICK, EV_CLOSE };
-enum { K_OTHER = 1, K_ENTER, K_ESC, K_UP, K_DOWN, K_LEFT, K_RIGHT, K_TAB };
-typedef struct { int type, key; double x, y; } Ev; // click: x, y in 0..1 of the window's square content, y down
+enum { K_OTHER = 1, K_ENTER, K_ESC, K_UP, K_DOWN, K_LEFT, K_RIGHT, K_TAB, K_BACK };
+typedef struct { int type, key, ch; double x, y; } Ev; // click: x, y in 0..1 of the window's square content, y down
 typedef struct { float t, hitT, key, keyStep, voices[4], ribY[4], ribK[4], pluck[4], kick, beat, bright, spin, pitch, roll, cam[2], fade; int aa; } OrbFrame;
 
 double plat_now(void);                                   // seconds, monotonic

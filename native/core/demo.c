@@ -18,6 +18,12 @@ static uint32_t scr[TMW * 400];
 static float *L, *R; static int have_buf;
 static int piece_aa = 2;
 
+#ifdef T1TEST
+#define LOG(...) do { fprintf(stderr, "[%.1f] ", plat_now() - t1_log0); fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); } while (0)
+static double t1_log0;
+#else
+#define LOG(...) ((void)0)
+#endif
 static void show_text(int off, int cx, int cy) { tm_view(scr, off, cx, cy, (int)(plat_now() * 1000 / 265) & 1); plat_present_text(scr); }
 
 /** One frame of waiting: present what is on the text screen, take events. Returns the event type seen (key events set `esc` for Esc). */
@@ -65,7 +71,7 @@ static void setup_draw(int focus) {
 }
 /** 1 start, 0 Esc. */
 static int setup(void) {
-  int focus = 0; Ev e;
+  int focus = 0; Ev e; LOG("setup");
   for (;;) {
     setup_draw(focus);
     int t = pump(&e, 0, -1, 0);
@@ -118,6 +124,7 @@ static double work_synth(void) {
   return (double)job.q / job.count;
 }
 static int compose(void) {
+  LOG("loading");
   tm_screen(25); tm_clear(0); ly = 2;
   line(TITLE, 15); ly++;
   line("initializing...", 7); if (!beat(1800)) return 0;
@@ -132,12 +139,14 @@ static int compose(void) {
   synth_finish(L, R); have_buf = 1;
   line("ready.", 10); if (!beat(2500)) return 0;
   double t0 = plat_now(); Ev e; while (plat_now() - t0 < 0.4) pump(&e, 0, -1, 0);
+  LOG("loaded");
   return 1;
 }
 
 // ---------- title card ----------
 static int art_draw(int rows) { tm_screen(rows); for (int i = 0; i < rows * COLS; i++) tm_put(i % COLS, i / COLS, art_cells[i].ch, art_cells[i].fg, art_cells[i].bg); return rows; }
 static void intro(void) {
+  LOG("title card");
   art_intro(GROUP); art_draw(25); double t0 = plat_now(); Ev e;
   for (;;) { int t = pump(&e, 0, -1, 0); if (t == EV_CLOSE || t == EV_KEY || t == EV_CLICK) return; if (plat_now() - t0 > 6) return; }
 }
@@ -158,6 +167,7 @@ static void advance(int target) {
 }
 /** 1 when it ends, 0 on Esc. */
 static int piece(void) {
+  LOG("piece");
   piece_aa = opts.hi ? 1 : 2;
   sim_reset(); raster_reset(); sim_items(); raster_tick(2);
   OrbFrame f; orb_frame(&f, 1); f.aa = piece_aa; plat_present_orb(orb_img, fl_img, &f);
@@ -166,7 +176,7 @@ static int piece(void) {
   for (;;) {
     while (plat_poll(&e)) {
       if (e.type == EV_CLOSE) { quitting = 1; plat_audio_stop(); return 0; }
-      if (e.type == EV_KEY && e.key == K_ESC) { plat_audio_stop(); return 0; }
+      if (e.type == EV_KEY && e.key == K_ESC) { LOG("piece esc at T=%.2f", plat_audio_time()); plat_audio_stop(); return 0; }
     }
     double at = plat_audio_time(), T = at >= 0 ? at : plat_now() - t0, now = plat_now() * 1000;
     slow = 0.95 * slow + 0.05 * (now - prev); prev = now;
@@ -176,12 +186,13 @@ static int piece(void) {
     OrbFrame fr; orb_frame(&fr, fade); fr.aa = piece_aa;
     if (sim_tickNow() > n || fade != lastFade) { lastFade = fade; }
     plat_present_orb(orb_img, fl_img, &fr);
-    if (T >= dur) { plat_audio_stop(); return 1; }
+    if (T >= dur) { LOG("piece ended T=%.2f", T); plat_audio_stop(); return 1; }
   }
 }
 
 // ---------- credits ----------
 static void credits(void) {
+  LOG("credits");
   int rows = art_credits(GROUP); art_draw(rows); tm_screen(rows); // blank, typed in
   double t0 = plat_now(); int n = 0; Ev e;
   for (;;) {
@@ -196,33 +207,61 @@ static void credits(void) {
 
 // ---------- the exit to DOS ----------
 static const char PROMPT[] = "C:\\DEMOS\\TRACK01>";
-static int dos_draw(void) {
+static char dout[96][96]; static int nout; static char cmd[64];
+static void dpush(const char *s) { if (nout < 96) snprintf(dout[nout++], 96, "%s", s); }
+static int cury, curx;
+static void dos_draw(void) {
   tm_screen(25); tm_clear(0);
-  char l[4][96]; int nl = 0;
-  strcpy(l[nl++], ""); strcpy(l[nl++], "Track 01 by Jonathan Hart");
-  if (GROUP[0]) snprintf(l[nl++], 96, "%s: code, music and graphics", GROUP);
-  snprintf(l[nl++], 96, "%s", SLOGAN);
-  int y = 0; for (int i = 0; i < nl; i++) tm_text(0, y++, l[i], 7, 0);
-  tm_text(0, y++, "", 7, 0); int py = y; tm_text(0, py, PROMPT, 7, 0);
-  return py;
+  char all[100][96]; int n = 0, i;
+  for (i = 0; i < nout; i++) memcpy(all[n++], dout[i], 96);
+  snprintf(all[n++], 96, "%s%s", PROMPT, cmd);
+  int top = n > 25 ? n - 25 : 0;
+  for (i = top; i < n; i++) { char s[COLS + 1]; snprintf(s, sizeof s, "%s", all[i]); tm_text(0, i - top, s, 7, 0); }
+  int l = strlen(PROMPT) + strlen(cmd); curx = l < COLS - 1 ? l : COLS - 1; cury = n - 1 - top;
 }
-/** 1: quit, 0: run again. */
+static void dos_reset(void) {
+  nout = 0; cmd[0] = 0; dpush(""); dpush("Track 01 by Jonathan Hart");
+  if (GROUP[0]) { char s[96]; snprintf(s, sizeof s, "%s: code, music and graphics", GROUP); dpush(s); }
+  dpush(SLOGAN); dpush("");
+}
+/** A real prompt: TRACK01 runs it again, EXIT / Esc / a minute untouched quits; DIR, CLS, VER, HELP answer like DOS.
+ *  1: quit, 0: run again. */
 static int dos(void) {
-  int py = dos_draw();
-  double t0 = plat_now(), typed0 = 0; int typing = 0; Ev e; int pl = strlen(PROMPT);
+  LOG("dos"); dos_reset(); dos_draw();
+  double idle = plat_now(); Ev e;
   for (;;) {
-    int ti = typing ? (int)fmin(7, (plat_now() - typed0) / 0.09) : 0;
-    for (int i = 0; i < ti; i++) tm_put(pl + i, py, "track01"[i], 7, 0);
-    int tt = pump(&e, 0, pl + ti, py);
+    int tt = pump(&e, 0, curx, cury);
     if (tt == EV_CLOSE) return 1;
-    if (tt == EV_KEY && e.key == K_ESC) return 1;
-    if (tt && !typing) { typing = 1; typed0 = plat_now(); }
-    if (typing && plat_now() - typed0 > 7 * 0.09 + 0.3) return 0;
-    if (!typing && plat_now() - t0 > 6) return 1;
+    if (plat_now() - idle > 60) return 1;
+    if (tt != EV_KEY) continue;
+    idle = plat_now();
+    if (e.key == K_ESC) return 1;
+    int len = strlen(cmd);
+    if (e.key == K_BACK) { if (len) cmd[len - 1] = 0; }
+    else if (e.key == K_ENTER) {
+      char c[64], line[96]; int k = 0; for (int i = 0; cmd[i] && k < 63; i++) c[k++] = cmd[i] >= 'A' && cmd[i] <= 'Z' ? cmd[i] + 32 : cmd[i]; c[k] = 0;
+      while (k && c[k - 1] == ' ') c[--k] = 0; char *t = c; while (*t == ' ') t++;
+      snprintf(line, sizeof line, "%s%s", PROMPT, cmd); dpush(line); cmd[0] = 0;
+      if (!strcmp(t, "track01") || !strcmp(t, "track01.exe")) return 0;
+      if (!strcmp(t, "exit") || !strcmp(t, "quit")) return 1;
+      if (!strcmp(t, "cls")) nout = 0;
+      else if (!strcmp(t, "dir")) {
+        char v[96], up[32]; const char *g = GROUP[0] ? GROUP : "TRACK01"; int i = 0; for (; g[i] && i < 31; i++) up[i] = g[i] >= 'a' && g[i] <= 'z' ? g[i] - 32 : g[i]; up[i] = 0;
+        dpush(""); snprintf(v, sizeof v, " Volume in drive C is %s", up); dpush(v); dpush(" Directory of C:\\DEMOS\\TRACK01"); dpush("");
+        dpush("TRACK01  EXE      <16K  12-04-26"); dpush("        1 file(s)"); dpush("");
+      }
+      else if (!strcmp(t, "ver")) { char v[96]; snprintf(v, sizeof v, "%s DOS 1.0", GROUP[0] ? GROUP : "demo"); dpush(""); dpush(v); dpush(""); }
+      else if (!strcmp(t, "help")) { dpush("TRACK01  run it again"); dpush("DIR      list files"); dpush("CLS      clear the screen"); dpush("VER      version"); dpush("EXIT     quit"); }
+      else if (*t) dpush("Bad command or file name");
+    } else if (e.ch >= 32 && e.ch < 127 && len < 60) { cmd[len] = e.ch; cmd[len + 1] = 0; }
+    dos_draw();
   }
 }
 
 int demo_run(void) {
+#ifdef T1TEST
+  t1_log0 = plat_now();
+#endif
   tm_init(); snprintf(TITLE, sizeof TITLE, GROUP[0] ? "%s - Track 01" : "Track 01", GROUP);
   for (;;) {
     esc = 0;
@@ -241,6 +280,7 @@ int demo_run(void) {
     }
     if (dos() || quitting) break;
   }
+  LOG("exit");
   return 0;
 }
 
@@ -263,6 +303,6 @@ void demo_capture_text(const char *name, uint32_t *out) {
   if (!strcmp(name, "setup")) setup_draw(0);
   else if (!strcmp(name, "intro")) { art_intro(GROUP); art_draw(25); }
   else if (!strncmp(name, "credits", 7)) { int rows = art_credits(GROUP); art_draw(rows); if (!strcmp(name, "credits")) off = rows * 16 - 400; }
-  else if (!strcmp(name, "dos")) { cy = dos_draw(); cx = strlen(PROMPT); }
+  else if (!strcmp(name, "dos")) { dos_reset(); dos_draw(); cx = curx; cy = cury; }
   tm_view(out, off, cx, cy, 1);
 }

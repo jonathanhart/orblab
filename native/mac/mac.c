@@ -89,7 +89,14 @@ static void orb_to_fbo(const uint8_t *orb, const uint8_t *fl, const OrbFrame *f)
   glDrawArrays(GL_TRIANGLES, 0, 3);
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
-static void flush(void) { ((void(*)(id, SEL))objc_msgSend)(glctx, SEL("flushBuffer")); }
+#ifdef T1TEST
+static void t1_shot(void);
+#endif
+static void flush(void) {
+#ifdef T1TEST
+  t1_shot();
+#endif
+  ((void(*)(id, SEL))objc_msgSend)(glctx, SEL("flushBuffer")); }
 void plat_present_orb(const uint8_t *orb, const uint8_t *fl, const OrbFrame *f) {
   window_size(); orb_to_fbo(orb, fl, f);
   glViewport(0, 0, bw, bh); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
@@ -144,7 +151,33 @@ static void make_window(const char *title) {
   send(app, "finishLaunching");
   make_gl(1);
 }
+#ifdef T1TEST
+static double t1_start;
+static int t1_scripted(Ev *e) { // T1KEYS="3.5:enter,40:esc,60:x": key presses at seconds since launch (never System Events)
+  static char *keys; static int init; if (!init) { init = 1; const char *k = getenv("T1KEYS"); keys = k ? strdup(k) : 0; t1_start = plat_now(); }
+  if (!keys || !*keys) return 0;
+  double at = atof(keys); if (plat_now() - t1_start < at) return 0;
+  char *c = strchr(keys, ':'), *end = strchr(keys, ','); if (!c) return 0;
+  e->type = EV_KEY; e->key = !strncmp(c + 1, "enter", 5) ? K_ENTER : !strncmp(c + 1, "esc", 3) ? K_ESC : !strncmp(c + 1, "up", 2) ? K_UP : !strncmp(c + 1, "down", 4) ? K_DOWN : !strncmp(c + 1, "right", 5) ? K_RIGHT : K_OTHER;
+  e->ch = 0; if (c[1] == '\'') { e->key = K_OTHER; e->ch = (unsigned char)c[2]; } else if (!strncmp(c + 1, "back", 4)) e->key = K_BACK; // 't:'x' types x
+  if (!strncmp(c + 1, "click", 5)) { e->type = EV_CLICK; e->x = 0.5; e->y = 0.5; }
+  fprintf(stderr, "[%.1f] key %.*s\n", plat_now() - t1_start, (int)((end ? end : c + strlen(c)) - c - 1), c + 1);
+  keys = end ? end + 1 : keys + strlen(keys); return 1;
+}
+static void t1_shot(void) { // T1SHOTS="30:/tmp/a.ppm,60:/tmp/b.ppm"
+  static char *s; static int init; if (!init) { init = 1; const char *k = getenv("T1SHOTS"); s = k ? strdup(k) : 0; }
+  if (!s || !*s || plat_now() - t1_start < atof(s)) return;
+  char *c = strchr(s, ':'), *end = strchr(s, ','); if (!c) return; if (end) *end = 0;
+  static uint8_t *px; px = realloc(px, bw * bh * 4); glReadPixels(0, 0, bw, bh, GL_RGBA, GL_UNSIGNED_BYTE, px);
+  FILE *f = fopen(c + 1, "wb"); fprintf(f, "P6\n%d %d\n255\n", bw, bh);
+  for (int y = bh - 1; y >= 0; y--) for (int x = 0; x < bw; x++) fwrite(px + (y * bw + x) * 4, 1, 3, f);
+  fclose(f); fprintf(stderr, "[%.1f] shot %s\n", plat_now() - t1_start, c + 1); s = end ? end + 1 : s + strlen(s);
+}
+#endif
 int plat_poll(Ev *e) {
+#ifdef T1TEST
+  if (t1_scripted(e)) return 1;
+#endif
   static id mode; if (!mode) mode = *(id *)dlsym(RTLD_DEFAULT, "NSDefaultRunLoopMode");
   for (;;) {
     if (closed) { e->type = EV_CLOSE; return 1; }
@@ -154,7 +187,8 @@ int plat_poll(Ev *e) {
     if (!ev) return 0;
     unsigned long type = M0(unsigned long, ev, "type");
     if (type == 10) { // key down
-      unsigned short kc = M0(unsigned short, ev, "keyCode"); e->type = EV_KEY; e->key = kc == 53 ? K_ESC : kc == 36 || kc == 76 ? K_ENTER : kc == 126 ? K_UP : kc == 125 ? K_DOWN : kc == 123 ? K_LEFT : kc == 124 ? K_RIGHT : kc == 48 ? K_TAB : K_OTHER;
+      unsigned short kc = M0(unsigned short, ev, "keyCode"); e->type = EV_KEY; e->key = kc == 53 ? K_ESC : kc == 36 || kc == 76 ? K_ENTER : kc == 126 ? K_UP : kc == 125 ? K_DOWN : kc == 123 ? K_LEFT : kc == 124 ? K_RIGHT : kc == 48 ? K_TAB : kc == 51 ? K_BACK : K_OTHER;
+      e->ch = 0; { id s = M0(id, ev, "characters"); if (s) { const char *u = ((const char *(*)(id, SEL))objc_msgSend)(s, SEL("UTF8String")); if (u && u[0] && !u[1]) e->ch = (unsigned char)u[0]; } }
       return 1;
     }
     if (type == 1 && M0(id, ev, "window") == win) { // left mouse down

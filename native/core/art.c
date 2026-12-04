@@ -35,7 +35,7 @@ static void mid(int y, const char *s, int fg, int bg) { str(rnd((W - (int)strlen
 static void begin(int h) { H = h; for (int i = 0; i < W * h; i++) { art_cells[i].ch = ' '; art_cells[i].fg = 7; art_cells[i].bg = 0; } }
 
 static void logo(const char *word, int y0) {
-  static unsigned char lit[100][12]; memset(lit, 0, sizeof lit);
+  static unsigned char lit[100][16]; memset(lit, 0, sizeof lit);
   int n = strlen(word), PX = n * 8 - 1, x0 = rnd((W - PX) / 2.0) - 1;
   for (int i = 0; i < n; i++) if (word[i] != ' ') {
     const char *g = 0; for (unsigned f = 0; f < sizeof FONTS / sizeof *FONTS; f++) if (FONTS[f][0][0] == word[i]) g = FONTS[f][1];
