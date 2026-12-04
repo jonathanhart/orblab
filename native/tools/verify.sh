@@ -4,7 +4,7 @@
 # the whole piece, the text screens (setup, intro, credits, DOS) and the end ANSI vs the JS demo's (ansicheck.ts). Frame/text hashes must equal
 # tools/golden.txt (made from the pre-shrink build); --golden rewrites it. Headless only: no window is ever opened.
 root=$(cd "$(dirname "$0")/.." && pwd); w=${TMPDIR:-/tmp}/track01-verify; mkdir -p "$w"; cd "$root" || exit 1
-BINONLY=1 sh tools/release-mac.sh "$w/cap" >/dev/null || exit 1
+T1CAP=1 BINONLY=1 sh tools/release-mac.sh "$w/cap" >/dev/null || exit 1
 echo "capture build: $(wc -c < "$w/cap") B"
 "$w/cap" --notes "$w/notes.json" && bun ${root}/tools/checknotes.ts "$w/notes.json" || exit 1
 [ -f "$w/ref.f32" ] || bun ${root}/tools/refaudio.ts "$w/ref.f32" >/dev/null || exit 1

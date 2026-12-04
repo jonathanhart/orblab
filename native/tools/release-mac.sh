@@ -1,8 +1,8 @@
 #!/bin/sh
-# tools/release-mac.sh [out]: the macOS release. -Os, dead-stripped, stripped, ad-hoc signed, then gzipped behind an sh dropper that
+# tools/release-mac.sh [out]: the macOS release. -Oz, dead-stripped, stripped, ad-hoc signed, then gzipped behind an sh dropper that
 # unpacks to a temp dir (deleted on exit, Ctrl-C and kill), runs it, and exits with its status. Prints the size at each stage.
 out=${1:-$(dirname "$0")/../dist/TRACK01-native}; root=$(cd "$(dirname "$0")/.." && pwd); mkdir -p "$(dirname "$out")"; cd "$root" || exit 1
-CAP=-DT1CAP; [ -n "$NOCAP" ] && CAP=
+CAP=; [ -n "$T1CAP" ] && CAP=-DT1CAP # the headless captures (--frame, --notes ...) are for tools/verify.sh only, never shipped
 w=/tmp/track01-test-release; rm -rf "$w"; mkdir -p "$w"
 bun tools/mkdata.ts >/dev/null || exit 1
 CF="${T1TEST:+-DT1TEST} $CAP -Oz -ffp-contract=off -std=gnu99 -Wno-deprecated-declarations -Ibuild -Icore -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-stack-protector -fvisibility=hidden -ffunction-sections -fdata-sections"
@@ -20,5 +20,5 @@ tail -n +@N@ "$0"|tar -xJf - -C "$t"||exit 1
 trap 'kill $c;wait $c;exit 130' INT TERM HUP
 wait $c;exit $?
 H
-n=$(( $(wc -l < "$w/head") + 1 )); sed "s/@N@/$n/" "$w/head" > "$out"; tar -cf - -C "$w" t | xz -9e --lzma2=preset=9e,lc=0,lp=2,pb=2 -c --format=xz --check=none >> "$out"; chmod 755 "$out"
+n=$(( $(wc -l < "$w/head") + 1 )); sed "s/@N@/$n/" "$w/head" > "$out"; tar -cf - -C "$w" t | xz --arm64 --lzma2=preset=9e,lc=1,lp=2,pb=2 -c --format=xz --check=none >> "$out"; chmod 755 "$out"
 echo "release $out: $(wc -c < "$out") bytes (limit 16384)"
