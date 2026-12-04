@@ -3,3 +3,7 @@ node_modules/
 *.log
 takes/
 songs/
+demo/verify/
+demo/dist/*.debug.html
+demo/dist/*.packed.html
+demo/dist/.packme*
