@@ -18,7 +18,7 @@ function rename(src: string) {
   for (const m of src.matchAll(/(?<![\w.])[A-Za-z_]\w*/g)) if (!keep.has(m[0])) count.set(m[0], (count.get(m[0]) ?? 0) + 1);
   const used = new Set(keep), map = new Map<string, string>();
   const gen = function* () { for (const n of "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") yield n; for (const a of "abcdefghijklmnopqrstuvwxyz") for (const b of "abcdefghijklmnopqrstuvwxyz") yield a + b; }();
-  for (const [n] of [...count].sort((a, b) => b[1] * b[0].length - a[1] * a[0].length)) { let g; do g = gen.next().value!; while (used.has(g)); used.add(g); map.set(n, g); }
+  for (const [n] of [...count].sort((a, b) => b[1] - a[1])) { let g; do g = gen.next().value!; while (used.has(g)); used.add(g); map.set(n, g); }
   for (const n of UNI.keys()) UNI.set(n, map.get(n) ?? n);
   return src.replace(/(?<![\w.])[A-Za-z_]\w*/g, n => map.get(n) ?? n);
 }
