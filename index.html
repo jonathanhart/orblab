@@ -425,7 +425,10 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
 
   function analyse(dt) {
     const raw = AUD.raw;
-    if (AUD.playing && AUD.analyser) {
+    if (SONG) {
+      const fr = Math.min(SONG.frames - 1, Math.round(SONG.t * TICK_HZ)) * NB;
+      for (let b = 0; b < NB; b++) raw[b] = SONG.bands[fr + b] / 180;
+    } else if (AUD.playing && AUD.analyser) {
       const a = AUD.analyser, n = a.frequencyBinCount;
       if (!AUD.freq || AUD.freq.length !== n) AUD.freq = new Float32Array(n);
       a.getFloatFrequencyData(AUD.freq);
@@ -589,8 +592,62 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   // notes the sim plays: old takes still replay note for note and pick it up when re-bounced.
   // Same formula as depthVel in tools/take2mid.ts.
   const depthVel = (vel, z, amount) => Math.max(1, Math.round(vel * (1 - 0.7 * amount * (Math.max(-1, Math.min(1, z)) + 1) / 2)));
+  // ---------- song mode: the orb performs a recording (tools/song.ts) ----------
+  // The equations run backwards. Each of the song's notes picks its axis by register (bass on x,
+  // middle voices on z, lead on y), its lattice plane by pitch, and the bead nearest that plane at
+  // the note's depth (loud notes come to the front) and stereo place; that bead lights up and the
+  // plane flashes. The song's bass rings the hex field and turns it to its degree; its chord tones
+  // swell the field's waves. Everything moves at the song's breath: sim time runs at breath × real
+  // time, so a slow piece drifts and a fast one churns. The orb hears the recording itself.
+  let SONG = null;
+  function songFrom(sg) {
+    const bin = atob(sg.bands), bands = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bands[i] = bin.charCodeAt(i);
+    return { t: 0, i: 0, breath: sg.breath, notes: sg.notes, bands, frames: bands.length / NB, glow: new Map(), offs: [] };
+  }
+  function songStrike(items, t) {
+    const C = swimCentre(t), sc = SCALES[S.scale], n = sc.length;
+    while (SONG.i < SONG.notes.length && SONG.notes[SONG.i][0] <= SONG.t) {
+      const [, pitch, vel, dur, pan, z] = SONG.notes[SONG.i++];
+      const axis = pitch < 48 ? 0 : pitch < 60 ? 2 : 1;
+      // planeNote backwards: the plane whose note is this pitch (or the scale note just below it)
+      const rel = pitch - AXIS_BASE[axis] - Number(S.root), oct = Math.floor(rel / 12), semis = rel - 12 * oct;
+      let d = 0;
+      while (d + 1 < n && sc[d + 1] <= semis) d++;
+      const k = oct * n + d, pc = planeCoord(k);
+      let best = 0, bs = Infinity;
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i], w = axis === 0 ? it.x1 + C[0] : axis === 1 ? it.y2 + C[1] : it.z2 + C[2];
+        const s = 2 * Math.abs(w - pc) + Math.abs(it.z2 - z) + 0.5 * Math.abs(it.x1 - pan);
+        if (s < bs) { bs = s; best = i; }
+      }
+      const it = items[best];
+      SEQ.flashes.push({ axis, plane: k, at: [it.x1 + C[0], it.y2 + C[1], it.z2 + C[2]], t0: t });
+      const len = Math.max(0.4, Math.min(3, dur)) * SONG.breath; // sim time
+      SONG.glow.set(best, { t0: t, len, amp: 0.4 + 0.8 * vel / 127 });
+      if (axis === 0) {
+        SEQ.bassT0 = t; SEQ.bassHits++;
+        const dd = ((d % n) + n) % n;
+        if (dd !== SEQ.bassDeg) turnField(dd, t);
+      } else if (pitch < 72) {
+        const v = pitch % 4, key = { t, vel, at: 0, note: pitch };
+        SEQ.keys[v] = key; SONG.offs.push([t + len, v, key]);
+      }
+      SEQ.fired++;
+      SEQ.lastNote = NOTE_NAMES[pitch % 12] + (Math.floor(pitch / 12) - 1) + " vel " + vel;
+    }
+    for (let j = SONG.offs.length - 1; j >= 0; j--) {
+      const [tOff, v, key] = SONG.offs[j];
+      if (tOff > t) continue;
+      if (SEQ.keys[v] === key) { SEQ.keysOffT[v] = t; SEQ.keysOffVel[v] = key.vel; SEQ.keys[v] = null; }
+      SONG.offs.splice(j, 1);
+    }
+    if (SEQ.flashes.length > 160) SEQ.flashes.splice(0, SEQ.flashes.length - 160);
+  }
+
   /** Called once per frame from render with every bead's rotated (orb-centred) position. */
   function detectCrossings(items, t, dt) {
+    if (SONG) return songStrike(items, t);
     const n = items.length;
     if (SEQ.prevK.length !== n * 3) { SEQ.prevK = new Int32Array(n * 3).fill(-2147483648); SEQ.prevC = new Float32Array(n * 3); }
     const C = swimCentre(t), enabled = [S.axes.includes("x"), S.axes.includes("y"), S.axes.includes("z")];
@@ -633,6 +690,15 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
 
   /** Once a bar: the bass plays the x-plane the orb's centre is in. Slow, because the centre
    *  drifts on 30–50 s sine waves; it only changes key when the whole orb pushes through a plane. */
+  // Turn the field to degree d's heading the short way round (never more than half a turn),
+  // starting from wherever it is now (a turn still under way just bends toward the new heading),
+  // and take longer for bigger turns: S.keyTurn seconds for a half turn.
+  function turnField(d, tk) {
+    const from = fieldKey(tk), to = d * KEY_STEP;
+    const delta = ((to - from) % TAU + TAU + Math.PI) % TAU - Math.PI;
+    SEQ.keyFrom = from; SEQ.keyTo = from + delta; SEQ.keyDur = Math.max(1.2, S.keyTurn * Math.abs(delta) / Math.PI);
+    SEQ.bassDeg = d; SEQ.bassKeyT0 = tk;
+  }
   function fireBass(stepDur, late) {
     if (!(S.bass > 0)) return;
     const C = swimCentre(S.t - late), k = planeOf(C[0]);
@@ -641,15 +707,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
     const vel = Math.round(40 + 87 * S.bass), at = Math.round((S.t - late - TAKE.t0) * SR), dur = 16 * stepDur * 0.92;
     if (TAKE.mode) TAKE.notes.push([at, BASS_AXIS, note, vel, Math.round(dur * SR), 0]);
     if (TAKE.mode !== "replay") playNote(BASS_AXIS, note, vel, dur, performance.now(), 0);
-    if (d !== SEQ.bassDeg) {
-      // Turn the field to the new degree's heading the short way round (never more than half a
-      // turn), starting from wherever it is now (a turn still under way just bends toward the new
-      // heading), and take longer for bigger turns: S.keyTurn seconds for a half turn.
-      const tk = S.t - late, from = fieldKey(tk), to = d * KEY_STEP;
-      const delta = ((to - from) % TAU + TAU + Math.PI) % TAU - Math.PI;
-      SEQ.keyFrom = from; SEQ.keyTo = from + delta; SEQ.keyDur = Math.max(1.2, S.keyTurn * Math.abs(delta) / Math.PI);
-      SEQ.bassDeg = d; SEQ.bassKeyT0 = tk;
-    }
+    if (d !== SEQ.bassDeg) turnField(d, S.t - late);
     SEQ.bassK = k; SEQ.bassT0 = S.t - late; SEQ.bassHits++;
   }
 
@@ -1120,6 +1178,14 @@ void main() {
         rad += 0.05 * S.bandGain * heard.e + 0.08 * S.kickGain * heard.rip;
         hot = hot || heard.e > 0.92 || heard.rip > 0.6 || heard.spark > 0;
       }
+      if (SONG && SONG.glow.size) {
+        const g = SONG.glow.get(i);
+        if (g) {
+          const age = t - g.t0;
+          if (age < g.len) { bright = Math.min(1.6, bright + g.amp * Math.exp(-age / (0.35 * g.len))); hot = true; }
+          else SONG.glow.delete(i);
+        }
+      }
       const x = bx * rad, y = by * rad, z = bz * rad;
       const q = project(x, y, z);
       const back = q.z2 > 0 ? 1 - 0.55 * Math.min(1, q.z2) : 1;
@@ -1344,7 +1410,7 @@ void main() {
   function frame(dt, draw = true) {
     SIM.draw = draw;
     SIM.ticking = dt > 0 && S.playing;
-    if (SIM.ticking) S.t += dt;
+    if (SIM.ticking) { S.t += SONG ? dt * SONG.breath : dt; if (SONG) SONG.t += dt; }
     if (S.step >= 8 && SIM.ticking) analyse(dt);
     if (S.step >= 9 && SIM.ticking) tickSequencer(dt);
     if (S.step >= 9) { SEQ.rateAcc = (SEQ.rateAcc || 0) + dt; if (SEQ.rateAcc >= 1) { SEQ.rate = SEQ.fired / SEQ.rateAcc; SEQ.fired = 0; SEQ.rateAcc = 0; } }
@@ -1434,6 +1500,7 @@ void main() {
     const startS = { ...S };
     buildPoints(); updatePalette(); setStep(S.step);
     cleanSlate(tk.seed);
+    SONG = tk.song ? songFrom(tk.song) : null;
     SEQ.on = tk.start.seqOn; SEQ.out = null;
     Object.assign(TAKE, { tick: 0, t0: S.t, notes: [] });
     const byTick = new Map();
@@ -1448,6 +1515,7 @@ void main() {
       else if (k % 120 === 119) await new Promise(r => setTimeout(r));
     }
     keysRelease();
+    SONG = null;
     const notes = TAKE.notes;
     TAKE.mode = "";
     return { notes, hash: h.toString(16).padStart(8, "0"), startS };

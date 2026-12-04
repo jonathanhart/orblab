@@ -108,27 +108,36 @@ console.log(`\r1 video    ${r.sent}/${expected} frames from Chrome, replay hash 
 // A take recorded before a feature existed (its start state lacks that knob) can't replay note
 // for note once the feature feeds back into the music (e.g. the orb hears the kick, which changes
 // which beads cross). Such a take is re-performed by the current sim, and the output says so.
+// A song take (tools/song.ts) is the orb performing a recording: no notes of its own to check,
+// no MIDI, and the audio is the recording itself, from its first sample.
+const song = (tk as Take & { song?: { audio: string } }).song;
 const newer = Object.keys(r.startS).filter(k => !(k in tk.start.S) && k !== "t" && k !== "playing");
-if (!r.notesOk && newer.length) {
+if (song) r.notesOk = true;
+else if (!r.notesOk && newer.length) {
   console.log(`  note      ${name} predates ${newer.join(", ")}: re-performed by the current sim, not note for note`);
   r.notesOk = true;
 }
-if (r.notesOk && (r.notes.length !== tk.notes.length || r.notes.some((n, i) => n.length > tk.notes[i].length))) {
+if (!song && r.notesOk && (r.notes.length !== tk.notes.length || r.notes.some((n, i) => n.length > tk.notes[i].length))) {
   tk.notes = r.notes;
   for (const k in r.startS) if (!(k in tk.start.S) && k !== "t" && k !== "playing") tk.start.S[k] = r.startS[k];
   await Bun.write(`${base}.json`, JSON.stringify(tk));
   console.log(`  upgraded  ${name}.json with what the sim now plays (pan, bass)`);
 }
 
+const takeSec = tk.ticks / tk.tickHz;
+let wavPath = "", audioStartSec = 0, audioSR = tk.sampleRate;
+if (song) {
+  wavPath = `${root}/${song.audio}`;
+  console.log(`3 audio    ${song.audio}  ← the recording (song mode: no MIDI, no sync clicks)`);
+} else {
 // ---------- 2. MIDI + timeline ----------
 const { midi, timeline: tl } = takeToMidi(tk);
 await Bun.write(`${base}.mid`, midi);
 await Bun.write(`${base}.timeline.json`, JSON.stringify(tl, null, 2));
-const takeSec = tk.ticks / tk.tickHz;
 console.log(`2 midi     ${name}.mid  ${tk.notes.length} notes, ${takeSec.toFixed(2)}s at ${tl.tempo} BPM`);
 
 // ---------- 3. audio ----------
-let wavPath = `${base}.wav`, audioSource = "Logic bounce";
+wavPath = `${base}.wav`; let audioSource = "Logic bounce";
 if (!(await Bun.file(wavPath).exists())) {
   wavPath = `${base}.synth.wav`; audioSource = "stand-in synth (no takes/" + name + ".wav from Logic yet)";
   await Bun.write(wavPath, wav(renderTakeAudio(tk, tl), tl.sampleRate));
@@ -160,12 +169,16 @@ if (!syncOk) fails.push("step 4: sync clicks off or drifting");
 const lastNoteSec = Math.max(...tk.notes.map(n => n[0])) / tk.sampleRate;
 if (takeSec - lastNoteSec > MAX_GAP_SEC) fails.push(`notes end at ${lastNoteSec.toFixed(1)}s of a ${takeSec.toFixed(1)}s take`);
 if (fails.length) { console.error("FAILED, no MP4 written:\n  " + fails.join("\n  ")); process.exit(1); }
+audioStartSec = tl.takeStartSec; audioSR = tl.sampleRate;
+}
 
 // ---------- 5. mux ----------
 // Video frame 0 is take time 0, so the audio is cut at the take's first sample; both run the
 // take's length plus one frame.
-const startSample = Math.round(tl.takeStartSec * tl.sampleRate);
-const durSec = r.sent / FPS, endSample = startSample + Math.round(durSec * tl.sampleRate);
+const durSec = r.sent / FPS;
+// A take's WAV is at the take's rate, so it's cut to the sample; a recording at whatever rate it has.
+const startSample = Math.round(audioStartSec * audioSR), endSample = startSample + Math.round(durSec * audioSR);
+const cut = song ? `atrim=start=0:duration=${durSec}` : `atrim=start_sample=${startSample}:end_sample=${endSample}`;
 // Write beside the target and rename over it: a player that has the old video open keeps its own
 // copy instead of reading a file that is being rewritten under it (one frozen frame, no sound).
 const outPath = `${base}${PREVIEW ? ".preview" : ""}.mp4`, tmpPath = `${base}.tmp.mp4`;
@@ -173,16 +186,16 @@ const scale = Math.min(OUT.w, OUT.h); // the orb is square: fill the width, cent
 await run(["ffmpeg", "-v", "error", "-y", "-i", rawVideo, "-i", wavPath,
   "-filter_complex",
   `[0:v]scale=${scale}:${scale}:flags=lanczos,pad=${OUT.w}:${OUT.h}:(ow-iw)/2:(oh-ih)/2:black,format=yuv420p,setsar=1,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv[v];` +
-  `[1:a]atrim=start_sample=${startSample}:end_sample=${endSample},asetpts=PTS-STARTPTS,loudnorm=I=-14:TP=-1:LRA=11,aresample=${tl.sampleRate}[a]`,
+  `[1:a]${cut},asetpts=PTS-STARTPTS,loudnorm=I=-14:TP=-1:LRA=11,aresample=${tk.sampleRate}[a]`,
   "-map", "[v]", "-map", "[a]",
   "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-crf", "17", "-r", String(FPS),
   "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-  "-c:a", "aac", "-b:a", "256k", "-ar", String(tl.sampleRate),
+  "-c:a", "aac", "-b:a", "256k", "-ar", String(tk.sampleRate),
   "-movflags", "+faststart", tmpPath]);
 // Check what was actually muxed, not just its duration: the audio must not go quiet anywhere
 // while the picture runs. Only then does it replace the previous MP4.
 const quiet = [...(await run(["ffmpeg", "-v", "info", "-i", tmpPath, "-map", "0:a", "-af", `silencedetect=n=-50dB:d=${MAX_GAP_SEC}`, "-f", "null", "-"])).err
-  .matchAll(/silence_start: ([\d.]+)/g)].map(m => Number(m[1])).filter(t => t < durSec - MAX_GAP_SEC);
+  .matchAll(/silence_start: ([\d.]+)/g)].map(m => Number(m[1])).filter(t => t < durSec - MAX_GAP_SEC && !song);
 if (quiet.length) {
   console.error(`FAILED, no MP4 written: the muxed audio goes silent at ${quiet.map(t => t.toFixed(1) + "s").join(", ")} of ${durSec.toFixed(1)}s (left in ${tmpPath.replace(root + "/", "")})`);
   process.exit(1);
