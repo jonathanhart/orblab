@@ -25,7 +25,8 @@ function rename(src: string) {
 const tidy = (src: string) => src
   .replace(/ ?([{}()\[\];,=<>?:*\/&|!]) ?/g, "$1")
   .replace(/ ?([+-]) ?/g, (m, op, i, t) => (t[i - 1] === op || t[i + m.length] === op || /[a-z_\d.]e$/i.test(t.slice(0, i))) ? m : op)
-  .replace(/(\d)\.0(?!\d)/g, "$1.").replace(/(^|[^\w.])0\.(\d)/g, "$1.$2").trim();
+  .replace(/(\d)\.0(?!\d)/g, "$1.").replace(/(^|[^\w.])0\.(\d)/g, "$1.$2").replace(/(\.\d*?)0+(?![\d.e\w])/g, "$1").trim()
+  .replace("precision highp float;", ""); // desktop GL has no precision; same value, fewer digits
 const glslMin = (src: string) => rename(tidy(src));
 
 let glsl = await Bun.file(`${root}/demo/src/hex.glsl`).text();
