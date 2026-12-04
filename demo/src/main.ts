@@ -1,6 +1,6 @@
 // Orb Lab, Track 01: the intro. Click, the page runs the sim headless to collect the notes, synthesises them
 // into one AudioBuffer, then plays it and draws the orb from the audio clock (sim tick = floor(time x 60)).
-import { S, SR, TICKS, W, A, FL, play, reset, first, tick, tickNow, notes, fieldCam, fieldKeyDeg, fieldPitch, fieldSpin, hitT, keysGlow, ribbons, roll } from "./sim";
+import { S, SR, TICKS, W, A, FL, play, reset, first, tick, tickNow, notes, fieldCam, fieldKeyDeg, fieldPitch, fieldSpin, hitT, keysGlow, ribbons, roll, plucks, kickT } from "./sim";
 import { synth } from "./synth";
 import FS from "./hex.glsl";
 import { h, opts, setup, loading, intro, credits, dos } from "./show";
@@ -37,7 +37,7 @@ let AA = 2; // rays per pixel on the hex field (the reference render used 4); th
 function show(orb: HTMLCanvasElement, fade = 1) {
   const t = S.t, rib = ribbons(t);
   u("uRes", W, W); u("uT", t); u("uHitT", hitT()); u("uAA", AA); u("uKey", fieldKeyDeg());
-  u("uVoices", ...keysGlow(t)); u("uRibY", ...rib.y); u("uRibK", ...rib.k); u("uBeat", rib.beat);
+  u("uVoices", ...keysGlow(t)); u("uRibY", ...rib.y); u("uRibK", ...rib.k); u("uBeat", rib.beat); u("uPluck", ...plucks()); u("uKick", kickT());
   u("uBright", 0.75 * S.bass); u("uSpin", fieldSpin(t)); u("uPitch", fieldPitch(t)); u("uRoll", roll(t)); u("uCam", ...fieldCam(t)); u("uFade", fade);
   [orb, FL].forEach((c, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); });
   gl.drawArrays(gl.TRIANGLES, 0, 3);

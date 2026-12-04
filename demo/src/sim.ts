@@ -211,6 +211,9 @@ function fireKeys(late: number) {
   }
 }
 /** How much each chord voice glows on the fabric right now (0..1). */
+/** When each chord voice was last struck (picture only: the ribbons pluck), and when the kick last hit. */
+export const plucks = () => SEQ.keys.map(v => v ? v.t : -99);
+export const kickT = () => SEQ.kickT0;
 export const keysGlow = (t: number) => SEQ.keys.map((v, i) => v ? Math.min(1, Math.max(0, t - v.t) / 0.25) * v.vel / 110 : (SEQ.keysOffVel[i] / 110) * Math.exp(-1.5 * Math.max(0, t - SEQ.keysOffT[i])));
 
 /** Where each chord ribbon sits on screen, how tightly it waves, and where in the beat we are (0..1). */

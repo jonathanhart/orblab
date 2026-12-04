@@ -4,6 +4,7 @@ uniform vec2 uRes; uniform float uT, uHitT, uKey, uBright, uSpin, uPitch, uRoll;
 uniform float uAA;   // rays per pixel: 4 for finished videos, 1 for quick previews
 uniform sampler2D uOrb, uFL; // the 2D canvases: the orb (grey, before the palette) and the coloured note boxes
 uniform float uFade;
+uniform vec4 uPluck; uniform float uKick;   // when each chord voice was struck, when the kick hit
 vec2 gPivot;   // the field point under the centre of the screen: the field turns about it
 // A field of solid hexagonal prisms, each tilted as one rigid body, ray traced exactly.
 // Every prism tilts to follow one smooth surface, so the field moves like a fabric.
@@ -148,13 +149,20 @@ vec3 trace(vec2 uv) {
   if (best < 1e8) return shade(bn, bp, best, bc);
   return mix(GAP, HAZE, clamp(1.0 + rd.y * 1.5, 0.0, 1.0));
 }
-// A chord ribbon's height at x: the voice's sine, danced by the music. It swells on every beat, kicks
-// with the bass (an overtone that rides in on the hit and dies away), and a slow wobble runs along it so
-// no two crests are alike. v is how hard the voice is played, on the beat punch, bass the bass envelope.
-float rib(float x, float k, float v, float fi, float on, float bass) {
-  float ph = x * k + 6.2831853 * uBeat + 1.5707963;
+// A chord ribbon's height at x: the voice's sine, danced by the music.
+//  - every beat it swells; a slow wobble runs along it so no two crests are alike
+//  - the bass rides in as an overtone that dies away
+//  - the kick squeezes it like a spring (its waves bunch up on the hit and bounce back, overshooting)
+//  - striking the voice plucks it like a string: a ripple runs out both ways from the centre
+//  - purple voices scroll the other way: counterpoint under the lime
+// v is how hard the voice is played, on the beat punch, bass the bass envelope, pk when it was struck.
+float rib(float x, float k, float v, float fi, float on, float bass, float pk) {
+  float ka = uT - uKick, spring = ka >= 0.0 ? exp(-ka * 6.0) * cos(ka * 26.0) : 0.0;
+  float dir = mod(fi, 2.0) > 0.5 ? -1.0 : 1.0;
+  float ph = x * k * (1.0 + 0.3 * spring) + dir * 6.2831853 * uBeat + 1.5707963;
   float amp = (0.05 + 0.09 * v) * (1.0 + 0.7 * on) * (0.75 + 0.25 * sin(x * 2.7 - uT * 1.3 + fi * 1.9));
-  return amp * (sin(ph) + 0.45 * bass * sin(2.0 * ph + uT * 4.0 + fi * 2.3));
+  float pa = uT - pk, ring = pa >= 0.0 ? exp(-pow((abs(x) - pa * 1.1) / 0.12, 2.0)) * exp(-pa * 1.4) : 0.0;
+  return amp * (sin(ph) + 0.45 * bass * sin(2.0 * ph + uT * 4.0 + fi * 2.3)) + 0.07 * ring * sin(abs(x) * 38.0 - pa * 24.0);
 }
 void main() {
   // Pivot: where the ray through the centre of the screen meets the field's mean surface (y = 0).
@@ -185,7 +193,7 @@ void main() {
     float v = dot(uVoices, m);
     if (v < 0.003) continue;
     float k = dot(uRibK, m), y = uv.y - dot(uRibY, m);
-    float fi = float(2 * q + 1 - p), f0 = rib(uv.x, k, v, fi, on, bass), f1 = rib(uv.x + 0.002, k, v, fi, on, bass);
+    float fi = float(2 * q + 1 - p), pk = dot(uPluck, m), f0 = rib(uv.x, k, v, fi, on, bass, pk), f1 = rib(uv.x + 0.002, k, v, fi, on, bass, pk);
     float d = abs(y - f0) / sqrt(1.0 + pow((f1 - f0) / 0.002, 2.0));   // distance to the curve
     if (p == 1) {   // lime: the punch
       vec3 hue = vec3(0.42, 1.0, 0.24);   // green that stays green when it burns
