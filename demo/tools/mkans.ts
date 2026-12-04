@@ -28,7 +28,7 @@ async function write(name: string, cells: Cell[], title: string) {
   const bytes = build(cells, ascii);
   // SAUCE 00: the metadata record every ACiD pack carried, after a Ctrl-Z.
   const sauce = new Uint8Array(128), dv = new DataView(sauce.buffer), pad = (o: number, s: string, n: number) => { for (let i = 0; i < n; i++) sauce[o + i] = i < s.length ? s.charCodeAt(i) : 32; };
-  pad(0, "SAUCE", 5); pad(5, "00", 2); pad(7, title, 35); pad(42, "Jonathan Hart", 20); pad(62, GROUP, 20); pad(82, "20261204", 8);
+  pad(0, "SAUCE", 5); pad(5, "00", 2); pad(7, title, 35); pad(42, GROUP, 20); pad(62, GROUP, 20); pad(82, "20261204", 8);
   dv.setUint32(90, bytes.length, true); sauce[94] = 1; sauce[95] = 1; dv.setUint16(96, W, true); dv.setUint16(98, cells.length / W, true);
   await Bun.write(`${outDir}/${name}.ans`, new Uint8Array([...bytes, 0x1a, ...sauce]));
   await Bun.write(`${outDir}/${name}.utf8.ans`, new Uint8Array(build(cells, c => [...new TextEncoder().encode(c)])));

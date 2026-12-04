@@ -91,7 +91,6 @@ export function intro(group: string): Cell[] {
   if (group) a.mid(4, `${group} presents`, 11); // only here, never next to the BLASPHEMY logo
   a.logo("TRACK 01", 6);
   a.fade(14, 6, 56);
-  a.mid(16, "by Jonathan Hart", 15);
   a.mid(19, SLOGAN, 14);
   a.mid(21, "press any key", 8);
   return a.c;

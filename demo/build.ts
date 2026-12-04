@@ -128,7 +128,7 @@ q(){ pkill -f "user-data-dir=$t";sleep 1;rm -rf "$t";}
 trap 'q;exit 130' INT TERM
 tail -n +${n} "$0"|gunzip>"$t/p"&&sed 1q "$t/p">"$t/t.html"||{ q;exit 1;}
 set -- \`osascript -l JavaScript -e 'ObjC.import("AppKit");f=$.NSScreen.mainScreen.visibleFrame;s=Math.round(f.size.height)-30;Math.round((f.size.width-s)/2)+" "+s'\`
-open -na "Google Chrome" --args --app="file://$t/t.html" --user-data-dir="$t" --window-position=\${1:-0},30 --window-size=\${2:-900},\${2:-900} --autoplay-policy=no-user-gesture-required --no-first-run --no-default-browser-check --enable-logging --v=0 $TRACK01_CHROME_FLAGS||{ q;exit 1;}
+open -n\${TRACK01_CHROME_FLAGS:+g}a "Google Chrome" --args --app="file://$t/t.html" --user-data-dir="$t" --window-position=\${1:-0},30 --window-size=\${2:-900},\${2:-900} --autoplay-policy=no-user-gesture-required --no-first-run --no-default-browser-check --enable-logging --v=0 $TRACK01_CHROME_FLAGS||{ q;exit 1;}
 i=0;until pgrep -f "user-data-dir=$t">/dev/null;do sleep .2;i=$((i+1));[ $i -gt 100 ]&&{ echo "track01: Chrome didn't start";q;exit 1;};done
 while pgrep -f "user-data-dir=$t">/dev/null&&! grep -qs T1QUIT "$t/chrome_debug.log";do sleep .5;done
 pkill -f "user-data-dir=$t";sed 1d "$t/p";q;exit 0

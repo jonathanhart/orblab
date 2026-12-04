@@ -90,13 +90,14 @@ export function credits() {
   screen(rows);
   let n = 0;
   return new Promise<void>(res => {
-    h.key = () => res();
+    let done = false;
+    h.key = () => { done = true; res(); };
     frames(t => {
       const to = Math.min(c.length, t * 0.24 | 0);
       for (; n < to; n++) { const [ch, f, b] = c[n]; put(n % COLS, n / COLS | 0, ch, f, b); }
       const cy = n / COLS | 0;
       view(Math.max(0, Math.min(rows * 16 - 400, (cy + 1) * 16 - 400)), n < c.length ? [n % COLS, cy] : undefined);
-      if (t > c.length / 0.24 + 35000) { res(); return true; } // the finished page stays up 35 s (any key moves on)
+      return done; // the finished page stays up until someone presses a key or clicks
     });
   });
 }
@@ -104,28 +105,26 @@ export function credits() {
 // ---------- the exit to DOS ----------
 const PROMPT = "C:\\DEMOS\\TRACK01>";
 /** Back at the prompt, the way a demo quit, and it's a real prompt: type at it. TRACK01 runs it again,
- *  EXIT (or Esc, or a minute untouched) quits; DIR, CLS, VER, HELP and anything else answer like DOS. */
+ *  EXIT (or Esc) quits; it waits for you as long as it takes; DIR, CLS, VER, HELP and anything else answer like DOS. */
 export function dos(quit: () => void) {
   screen(25);
-  const out = ["", "Track 01 by Jonathan Hart", ...(GROUP ? [`${GROUP}: code, music and graphics`] : []), SLOGAN, ""];
-  let cmd = "", idle: ReturnType<typeof setTimeout>, cur: [number, number] = [0, 0], live = true;
+  const out = ["", "Track 01", ...(GROUP ? [`${GROUP}: code, music and graphics`] : []), SLOGAN, ""];
+  let cmd = "", cur: [number, number] = [0, 0], live = true;
   const draw = () => {
     clear();
     const all = [...out, PROMPT + cmd], top = Math.max(0, all.length - 25);
     all.slice(top).forEach((s, y) => text(0, y, s.slice(0, COLS), 7));
     cur = [Math.min(COLS - 1, (PROMPT + cmd).length), all.length - 1 - top];
   };
-  const wake = () => { clearTimeout(idle); idle = setTimeout(quit, 60000); };
   return new Promise<void>(res => {
     h.key = e => {
       if (!(e instanceof KeyboardEvent)) return;
-      wake();
       if (e.key == "Escape") return quit();
       if (e.key == "Backspace") cmd = cmd.slice(0, -1);
       else if (e.key == "Enter") {
         const c = cmd.trim().toLowerCase();
         out.push(PROMPT + cmd); cmd = "";
-        if (c == "track01" || c == "track01.exe") { clearTimeout(idle); live = false; return res(); }
+        if (c == "track01" || c == "track01.exe") { live = false; return res(); }
         if (c == "exit" || c == "quit") return quit();
         if (c == "cls") out.length = 0;
         else if (c == "dir") out.push("", ` Volume in drive C is ${(GROUP || "TRACK01").toUpperCase()}`, " Directory of C:\\DEMOS\\TRACK01", "", "TRACK01  EXE      <16K  12-04-26", "        1 file(s)", "");
@@ -135,7 +134,7 @@ export function dos(quit: () => void) {
       } else if (e.key.length == 1 && cmd.length < 60) cmd += e.key;
       draw();
     };
-    wake(); draw();
+    draw();
     frames(() => { view(0, cur); return !live; }); // the blinking cursor
   });
 }
