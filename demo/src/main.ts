@@ -58,7 +58,7 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const drain = <T>(g: Generator<number, T>) => { let r; while (!(r = g.next()).done); return r.value; };
 /** Which screen is up: the orb (WebGL) or text mode. */
 const screenOf = (c: HTMLCanvasElement) => { cv.hidden = c != cv; k.hidden = c != k; document.body.style.cursor = c == cv ? "none" : ""; };
-const quit = () => { if (/^http/.test(location.protocol)) fetch("/quit").catch(() => {}); }; // the launcher (demo/track01) listens; opened from a file, this does nothing
+const quit = () => { console.log("T1QUIT"); if (/^http/.test(location.protocol)) fetch("/quit").catch(() => {}); }; // the launcher (demo/track01) listens; the executable (dist/TRACK01) watches Chrome's log for T1QUIT
 let buf: AudioBuffer | undefined, ctx: AudioContext, esc = false;
 
 /** Run the sim headless for the notes, then synthesise them; the loading screen's bars follow the real work. */

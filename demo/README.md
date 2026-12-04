@@ -4,6 +4,8 @@ A size-coded demo of Track 01 that behaves like a 90s PC demo: a text-mode setup
 
 ## Run it
 
+The release is the executable `demo/dist/TRACK01` (at most 16384 bytes): a shell header, like a Linux 4K dropper, followed by the gzipped page and end ANSI. It unpacks to a temp dir, opens its own chromeless Chrome, waits for the demo to quit, prints the end ANSI and cleans up. `~/.local/bin/track01` links to it. The Bun launcher below is still there for development.
+
 ```sh
 bun demo/build.ts          # writes demo/dist/track01.html (the packed release) and fails if it is over 16384 bytes
 demo/track01               # serve it, open it fullscreen in its own Chrome, quit back to the shell like a demo

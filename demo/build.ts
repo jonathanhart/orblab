@@ -114,3 +114,27 @@ await Bun.write(`${dir}/dist/track01.html`, release);
 const gz = sizes("track01.html (release)", release), disk = Buffer.byteLength(release);
 console.log(`  limit ${LIMIT} bytes on disk: ${disk <= LIMIT ? "ok, " + (LIMIT - disk) + " to spare" : "OVER BY " + (disk - LIMIT)}`);
 if (disk > LIMIT) { console.error(`FAIL: ${disk} bytes on disk is over the ${LIMIT} limit`); process.exit(1); }
+
+// The executable: dist/TRACK01, one file that is the 16K intro. A shell header (like a Linux 4K's dropper) unpacks
+// the gzipped page plus the end ANSI into a temp dir, opens the page in its own chromeless Chrome (a throwaway
+// profile, never your own Chrome), waits for the demo to log T1QUIT (or the window to be closed), closes that
+// Chrome, prints the end ANSI to the terminal and cleans up. The LIMIT applies to this file too.
+const ans = await Bun.file(`${dir}/${GROUP ? "dist/" : ""}credits.utf8.ans`).text();
+const head = (n: number) => `#!/bin/sh
+# ${GROUP ? GROUP + ": " : ""}track 01. a 16K intro for macOS and Google Chrome. Esc quits.
+t=\`mktemp -d "\${TMPDIR:-/tmp}/track01-\${TRACK01_CHROME_FLAGS:+test-}XXXX"\`||exit 1
+q(){ pkill -f "user-data-dir=$t";sleep 1;rm -rf "$t";}
+trap 'q;exit 130' INT TERM
+tail -n +${n} "$0"|gunzip>"$t/p"&&sed 1q "$t/p">"$t/t.html"||{ q;exit 1;}
+set -- \`osascript -l JavaScript -e 'ObjC.import("AppKit");f=$.NSScreen.mainScreen.visibleFrame;s=Math.round(f.size.height)-30;Math.round((f.size.width-s)/2)+" "+s'\`
+open -na "Google Chrome" --args --app="file://$t/t.html" --user-data-dir="$t" --window-position=\${1:-0},30 --window-size=\${2:-900},\${2:-900} --autoplay-policy=no-user-gesture-required --no-first-run --no-default-browser-check --enable-logging --v=0 $TRACK01_CHROME_FLAGS||{ q;exit 1;}
+i=0;until pgrep -f "user-data-dir=$t">/dev/null;do sleep .2;i=$((i+1));[ $i -gt 100 ]&&{ echo "track01: Chrome didn't start";q;exit 1;};done
+while pgrep -f "user-data-dir=$t">/dev/null&&! grep -qs T1QUIT "$t/chrome_debug.log";do sleep .5;done
+pkill -f "user-data-dir=$t";sed 1d "$t/p";q;exit 0
+`;
+const lines = head(0).split("\n").length; // the payload starts on the line after the header
+const exe = Buffer.concat([Buffer.from(head(lines)), gzipSync(release + "\n" + ans, { level: 9 })]);
+await Bun.write(`${dir}/dist/TRACK01`, exe);
+Bun.spawnSync(["chmod", "755", `${dir}/dist/TRACK01`]);
+console.log(`TRACK01 (executable)   ${exe.length} bytes on disk: ${exe.length <= LIMIT ? "ok, " + (LIMIT - exe.length) + " to spare" : "OVER BY " + (exe.length - LIMIT)}`);
+if (exe.length > LIMIT) { console.error(`FAIL: TRACK01 is ${exe.length} bytes, over the ${LIMIT} limit`); process.exit(1); }
