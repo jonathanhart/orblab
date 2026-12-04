@@ -294,7 +294,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
         "The lattice is the key. The planes aren't evenly spaced: each plane is one note of the scale, placed by its pitch. Whole steps get a full gap, half steps get half a gap, and one octave spans twelve half-steps of space. A bead can only ever cross notes that are in the key. Change the scale and the lattice reshapes itself.",
         "Underneath, the whole orb is a note too. Its centre drifts slowly through the same lattice, and on every bar a deep bass (MIDI channel 4) plays the x-plane the centre is sitting in. When the orb pushes through a plane, the bass kicks to that degree of the scale. Behind the orb, a field of hexagonal columns shows it: each bass hit sends a ring of columns rising out from under the orb, and each key change turns the field's waves to a new heading.",
         "After four bars a kick comes in, four on the floor (MIDI channel 6), and the orb hears it: its kick ripples and ray pulses follow the real beat.",
-        "Above it, Rhodes chords float in and out of the same fabric. Its four wave trains are the four voices of a chord (the 3rd, 5th, 7th and 9th over the bass, MIDI channel 5): a voice sounds while its wave has a crest under the orb, and the crests of sounding voices glow warm on the hex tops.",
+        "Above it, Rhodes chords float in and out of the same fabric. Its four wave trains are the four voices of a chord (the 3rd, 5th, 7th and 9th over the bass, MIDI channel 5): a voice sounds while its wave has a crest under the orb, and the crests of sounding voices glow warm on the hex tops. On screen each voice is a level ribbon at the height of its note, scrolling one wave per beat; the ribbons never turn with the field.",
         "Which axis a bead crosses picks the instrument (x is MIDI channel 1, y is channel 2, z is channel 3). Which plane it crosses picks the pitch. How fast it's moving and how bright it is set the velocity. Crossings are gathered and released on a 16th-note grid at your tempo, keeping the strongest few per step. It starts as a roar: dial back the dots that can play until a riff appears.",
       ],
       formula: "plane of a point c (per axis, g = one whole tone):\n  octave = floor(c ÷ 6g)\n  degree = how many scale notes sit at or below\n           (c − octave·6g) ÷ (g/2) half-steps\n  plane k = octave · notes_in_scale + degree\n\ncrossing:  k(this frame) ≠ k(last frame)\nnote:      root + base + 12·octave + scale[degree]",
@@ -563,7 +563,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   const KEYS_AXIS = 4, KEYS_DEFAULT = 0.7; // MIDI channel 5
   const KICK_AXIS = 5, KICK_DEFAULT = 0.9, KICK_NOTE = 36, KICK_FROM_STEP = 64; // MIDI channel 6, in from bar 5
   const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-  const SEQ = { on: false, acc: 0, stepN: 0, bassHits: 0, kickT0: -99, keys: [null, null, null, null], keysOffT: [-9, -9, -9, -9], keysOffVel: [0, 0, 0, 0], bassK: null, bassT0: -9, bassDeg: 0, keyFrom: 0, keyTo: 0, keyDur: 1, bassKeyT0: -9, prevK: new Int32Array(0), prevC: new Float32Array(0), pend: [new Map(), new Map(), new Map()],
+  const SEQ = { on: false, acc: 0, stepN: 0, bassHits: 0, kickT0: -99, keys: [null, null, null, null], keysOffT: [-9, -9, -9, -9], keysOffVel: [0, 0, 0, 0], keysNote: [60, 64, 67, 71], bassK: null, bassT0: -9, bassDeg: 0, keyFrom: 0, keyTo: 0, keyDur: 1, bassKeyT0: -9, prevK: new Int32Array(0), prevC: new Float32Array(0), pend: [new Map(), new Map(), new Map()],
     flashes: [], fired: 0, rate: 0, lastNote: "", midi: null, out: null, outs: [], midiMsg: "" };
 
   /** Plane index along one axis: planes sit at the scale's notes, half a grid unit per half-step. */
@@ -631,7 +631,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
         if (dd !== SEQ.bassDeg) turnField(dd, t);
       } else if (pitch < 72) {
         const v = pitch % 4, key = { t, vel, at: 0, note: pitch };
-        SEQ.keys[v] = key; SONG.offs.push([t + len, v, key]);
+        SEQ.keys[v] = key; SEQ.keysNote[v] = pitch; SONG.offs.push([t + len, v, key]);
       }
       SEQ.fired++;
       SEQ.lastNote = NOTE_NAMES[pitch % 12] + (Math.floor(pitch / 12) - 1) + " vel " + vel;
@@ -763,7 +763,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
       if (v && (!on || v.note !== note)) keyOff(i, at);
       if (on && !SEQ.keys[i]) {
         const vel = Math.round(Math.max(20, Math.min(110, (30 + 70 * s) * S.keys)));
-        SEQ.keys[i] = { note, vel, at, t: S.t - late };
+        SEQ.keys[i] = { note, vel, at, t: S.t - late }; SEQ.keysNote[i] = note;
         if (TAKE.mode !== "replay" && SEQ.out) try { SEQ.out.send([0x90 | KEYS_AXIS, note, vel]); } catch (e) {}
       }
     }
@@ -771,6 +771,24 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   /** How much each chord voice should glow on the fabric right now (0…1). */
   function keysGlow(t) {
     return SEQ.keys.map((v, i) => v ? Math.min(1, Math.max(0, t - v.t) / 0.25) * v.vel / 110 : (SEQ.keysOffVel[i] / 110) * Math.exp(-1.5 * Math.max(0, t - SEQ.keysOffT[i])));
+  }
+
+  /** Where each chord ribbon sits on screen and how tightly it waves, from the note it is playing
+   *  (or last played, while it fades), plus where in the beat we are (0…1). Heights glide to a new
+   *  chord over ~0.15 s instead of jumping. */
+  const RIB = { y: [0, 0, 0, 0], t: null };
+  function ribbons(t) {
+    const target = SEQ.keysNote.map(n => (n - 66) * 0.019);
+    const dt = RIB.t === null ? -1 : t - RIB.t;
+    const e = dt < 0 || dt > 1 ? 1 : 1 - Math.exp(-dt / 0.15);
+    for (let i = 0; i < 4; i++) RIB.y[i] += (target[i] - RIB.y[i]) * e;
+    RIB.t = t;
+    const k = SEQ.keysNote.map(n => 18 * 2 ** ((n - 60) / 24));
+    // The beat, read off the sequencer's own grid when it is running so the crests land on the
+    // chord hits; otherwise straight from the clock at the tempo.
+    const stepDur = 60 / S.tempo / 4;
+    const beats = SEQ.on && S.quant !== "free" ? (SEQ.stepN - 1 + SEQ.acc / stepDur) / 4 : t / (4 * stepDur);
+    return { y: RIB.y, k, beat: beats - Math.floor(beats) };
   }
 
   /** Four on the floor, once the sequencer has run four bars; each bar's downbeat a little harder. */
@@ -892,7 +910,7 @@ for (const ev of ["error", "unhandledrejection"]) addEventListener(ev, e => { co
   const gl = bgEl.getContext("webgl", { preserveDrawingBuffer: true, antialias: false, alpha: false });
   const HEX_FS = `
 precision highp float;
-uniform vec2 uRes; uniform float uT, uHitT, uKey, uBright, uSpin, uPitch, uRoll; uniform vec4 uVoices; uniform vec2 uCam;
+uniform vec2 uRes; uniform float uT, uHitT, uKey, uBright, uSpin, uPitch, uRoll; uniform vec4 uVoices, uRibY, uRibK; uniform float uBeat; uniform vec2 uCam;
 uniform int uAA;   // rays per pixel: 4 for finished videos, 1 for quick previews
 vec2 gPivot;   // the field point under the centre of the screen: the field turns about it
 // A field of solid hexagonal prisms, each tilted as one rigid body, ray traced exactly.
@@ -1050,21 +1068,21 @@ void main() {
     col += trace(mat2(cos(uRoll), sin(uRoll), -sin(uRoll), cos(uRoll)) * uv);   // the view rolls
   }
   col *= uBright / float(uAA);
-  // The chords, flat on the screen: one sine ribbon per voice, drawn orthographically like a line
-  // of sheet music. Each is its voice's wave train (heading turned with the field's spin, same
-  // speed and phase), drawn in as the voice floats in and thicker the harder it is played.
+  // The chords, flat on the screen, like lines on a stave: one level sine ribbon per voice. They
+  // belong to the music, not the field: they never turn, roll or drift with it. Each sits at the
+  // height of the note it is playing (higher notes higher up, gliding when the chord changes),
+  // waves faster the higher the note, and scrolls right to left one wavelength per beat, so every
+  // ribbon has a crest at the centre of the screen on the beat. Drawn in as the voice floats in,
+  // and taller and bolder the harder it is played.
   vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
   for (int i = 0; i < 4; i++) {
     float fi = float(i), v = uVoices[i];
     if (v < 0.003) continue;
-    float a = uKey * 0.8975979 + fi * 1.73 + 0.6 * sin(uT * (0.05 + 0.03 * fi) + fi * 2.1) - uSpin;
-    vec2 dir = vec2(cos(a), sin(a)), nrm = vec2(-dir.y, dir.x);
-    float k = (0.34 + 0.17 * fi) * 9.0, w = (0.26 - 0.04 * fi) * (mod(fi, 2.0) < 0.5 ? 1.0 : -1.0) * 4.0;
-    float x = dot(uv, dir), y = dot(uv, nrm) - (fi - 1.5) * 0.17;
-    float amp = 0.05 + 0.05 * v, ph = x * k + uT * w + fi * 1.7;
+    float k = uRibK[i], y = uv.y - uRibY[i];
+    float amp = 0.02 + 0.03 * v, ph = uv.x * k + 6.2831853 * uBeat + 1.5707963;
     float d = abs(y - amp * sin(ph)) / sqrt(1.0 + pow(amp * k * cos(ph), 2.0));   // distance to the curve
     vec3 hue = mod(fi, 2.0) < 0.5 ? vec3(0.62, 1.0, 0.22) : vec3(0.66, 0.34, 1.0);   // lime, purple
-    float wdt = 0.012 + 0.02 * v;   // bold: a ribbon, not a hairline
+    float wdt = 0.008 + 0.014 * v;   // bold: a ribbon, not a hairline
     float core = smoothstep(wdt, wdt * 0.55, d), halo = exp(-max(d - wdt, 0.0) * 32.0) * 0.5;
     col = mix(col, hue, clamp(core * v, 0.0, 1.0)) + hue * halo * v;
   }
@@ -1080,7 +1098,7 @@ void main() {
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(prog, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const u = {}; for (const n of ["uRes", "uT", "uHitT", "uKey", "uBright", "uCam", "uSpin", "uPitch", "uRoll", "uVoices", "uAA"]) u[n] = gl.getUniformLocation(prog, n);
+    const u = {}; for (const n of ["uRes", "uT", "uHitT", "uKey", "uBright", "uCam", "uSpin", "uPitch", "uRoll", "uVoices", "uRibY", "uRibK", "uBeat", "uAA"]) u[n] = gl.getUniformLocation(prog, n);
     return u;
   })();
   let hexAA = 4; // a quick-preview render (&aa=1) lowers this
@@ -1095,6 +1113,10 @@ void main() {
     gl.uniform1i(hexGL.uAA, hexAA);
     gl.uniform1f(hexGL.uKey, fieldKey(t) / KEY_STEP); // the shader takes it in scale degrees
     gl.uniform4fv(hexGL.uVoices, keysGlow(t));
+    const rib = ribbons(t);
+    gl.uniform4fv(hexGL.uRibY, rib.y);
+    gl.uniform4fv(hexGL.uRibK, rib.k);
+    gl.uniform1f(hexGL.uBeat, rib.beat);
     gl.uniform1f(hexGL.uBright, 0.75 * S.bass);
     // The spin swings like a pendulum that never repeats: it turns one way, slows to a crawl, stops
     // and reverses, clockwise to counter-clockwise and back. How far each swing goes (1.2 to 4 rad)
@@ -1444,7 +1466,7 @@ void main() {
   function cleanSlate(seed) {
     seedRng(seed);
     SEQ.prevK = new Int32Array(0); SEQ.pend.forEach(m => m.clear()); SEQ.acc = 0; SEQ.stepN = 0; SEQ.bassK = null; SEQ.bassT0 = -9; SEQ.bassHits = 0; SEQ.bassDeg = 0; SEQ.keyFrom = 0; SEQ.keyTo = 0; SEQ.keyDur = 1; SEQ.bassKeyT0 = -9; SEQ.kickT0 = -99; SEQ.flashes = [];
-    SEQ.keys = [null, null, null, null]; SEQ.keysOffT = [-9, -9, -9, -9]; SEQ.keysOffVel = [0, 0, 0, 0];
+    SEQ.keys = [null, null, null, null]; SEQ.keysOffT = [-9, -9, -9, -9]; SEQ.keysOffVel = [0, 0, 0, 0]; SEQ.keysNote = [60, 64, 67, 71]; RIB.t = null;
     AUD.raw.fill(0); AUD.bands.fill(0); AUD.peak.fill(0.05); AUD.ripples = [];
     AUD.lastKick = -9; AUD.lowAvg = 0; AUD.lowPrev = 0; AUD.loud = 0; AUD.high = 0;
     actx.globalCompositeOperation = "source-over"; actx.globalAlpha = 1; actx.fillStyle = "#000"; actx.fillRect(0, 0, W, H);
