@@ -27,7 +27,21 @@ const tidy = (src: string) => src
   .replace(/ ?([+-]) ?/g, (m, op, i, t) => (t[i - 1] === op || t[i + m.length] === op || /[a-z_\d.]e$/i.test(t.slice(0, i))) ? m : op)
   .replace(/(\d)\.0(?!\d)/g, "$1.").replace(/(^|[^\w.])0\.(\d)/g, "$1.$2").replace(/(\.\d*?)0+(?![\d.e\w])/g, "$1").trim()
   .replace("precision highp float;", ""); // desktop GL has no precision; same value, fewer digits
-const glslMin = (src: string) => rename(tidy(src));
+// Top-level functions nothing calls (the page's shader carries a stray hash()): dropped, they would only cost bytes.
+function dropDead(src: string) {
+  for (;;) {
+    let hit = false;
+    for (const m of src.matchAll(/(?:^|[};])\s*(?:float|int|bool|void|vec[234]|mat2)\s+([A-Za-z_]\w*)\s*\(/g)) {
+      const name = m[1]; if (name === "main" || src.split(new RegExp(`(?<![\\w.])${name}(?!\\w)`)).length > 2) continue;
+      const start = m.index! + m[0].search(/\S/) + (m[0].startsWith("}") || m[0].startsWith(";") ? 1 : 0);
+      const open = src.indexOf("{", start); let d = 0, i = open;
+      for (; i < src.length; i++) { if (src[i] === "{") d++; else if (src[i] === "}" && --d === 0) break; }
+      src = src.slice(0, start) + src.slice(i + 1); hit = true; break;
+    }
+    if (!hit) return src;
+  }
+}
+const glslMin = (src: string) => rename(dropDead(tidy(src)));
 
 let glsl = await Bun.file(`${root}/demo/src/hex.glsl`).text();
 glsl = glsl.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "").replace(/\s+/g, " ").trim()
