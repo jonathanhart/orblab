@@ -64,24 +64,35 @@ let buf: AudioBuffer | undefined, ctx: AudioContext, esc = false;
 /** Run the sim headless for the notes, then synthesise them; the loading screen's bars follow the real work. */
 async function compose() {
   const ui = loading();
-  ui.line("initializing..."); await pause();
+  // Anticipation: the work takes about 4 s, but each step is shown for at least its own beat, like a 90s loader.
+  const beat = async (ms: number) => { await sleep(ms); return !esc; };
+  /** Run a generator to the end, its bar never ahead of the real work nor faster than `ms` for the whole. */
+  const step = async <T>(row: number, g: Generator<number, T>, ms: number) => {
+    const s0 = performance.now(); let r: IteratorResult<number, T> | undefined, p = 0;
+    for (;;) {
+      if (!r?.done) { r = g.next(); p = r.done ? 1 : r.value; }
+      const shown = Math.min(p, (performance.now() - s0) / ms);
+      ui.bar(row, shown);
+      if (esc) return;
+      if (r.done && shown >= 1) return r.value;
+      await (r.done ? sleep(16) : pause());
+    }
+  };
+  ui.line("initializing..."); if (!await beat(900)) return false;
+  ui.line(`sound: ${SR} Hz stereo, software mixing`); if (!await beat(700)) return false;
   const t0 = performance.now();
-  let row = ui.line("precalculating lattice...");
-  const g = play(); let r;
-  while (!(r = g.next()).done) { ui.bar(row, r.value); await pause(); if (esc) return false; }
-  ui.bar(row, 1);
-  row = ui.line(`rendering ${notes.length} notes...`);
-  const s = synth(notes);
-  while (!(r = s.next()).done) { ui.bar(row, r.value); await pause(); if (esc) return false; }
-  ui.bar(row, 1);
-  let [l, rt] = r.value;
+  await step(ui.line("precalculating lattice..."), play(), 3500); if (esc) return false;
+  if (!await beat(400)) return false;
+  const out = await step(ui.line(`rendering ${notes.length} notes...`), synth(notes), 4500);
+  if (!out) return false;
+  let [l, rt] = out;
   // Exactly 90 s: the last chords fade out over the final 1.5 s instead of ringing past the end.
   const N = TICKS / 60 * SR, F = 1.5 * SR;
   buf = ctx.createBuffer(2, N, SR);
   for (const c of [l, rt]) for (let i = N - F; i < N; i++) c[i] *= (N - i) / F;
   l = l.subarray(0, N); rt = rt.subarray(0, N);
   buf.copyToChannel(l, 0); buf.copyToChannel(rt, 1);
-  ui.line("ready.", 10);
+  ui.line("ready.", 10); if (!await beat(1500)) return false;
   console.log(`composed ${notes.length} notes in ${Math.round(performance.now() - t0)} ms`);
   await sleep(400);
   return true;

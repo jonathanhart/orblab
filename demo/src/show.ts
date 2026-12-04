@@ -96,7 +96,7 @@ export function credits() {
       for (; n < to; n++) { const [ch, f, b] = c[n]; put(n % COLS, n / COLS | 0, ch, f, b); }
       const cy = n / COLS | 0;
       view(Math.max(0, Math.min(rows * 16 - 400, (cy + 1) * 16 - 400)), n < c.length ? [n % COLS, cy] : undefined);
-      if (t > c.length / 0.24 + 4000) { res(); return true; }
+      if (t > c.length / 0.24 + 35000) { res(); return true; } // the finished page stays up 35 s (any key moves on)
     });
   });
 }
