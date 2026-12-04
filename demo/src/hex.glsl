@@ -148,6 +148,14 @@ vec3 trace(vec2 uv) {
   if (best < 1e8) return shade(bn, bp, best, bc);
   return mix(GAP, HAZE, clamp(1.0 + rd.y * 1.5, 0.0, 1.0));
 }
+// A chord ribbon's height at x: the voice's sine, danced by the music. It swells on every beat, kicks
+// with the bass (an overtone that rides in on the hit and dies away), and a slow wobble runs along it so
+// no two crests are alike. v is how hard the voice is played, on the beat punch, bass the bass envelope.
+float rib(float x, float k, float v, float fi, float on, float bass) {
+  float ph = x * k + 6.2831853 * uBeat + 1.5707963;
+  float amp = (0.05 + 0.09 * v) * (1.0 + 0.7 * on) * (0.75 + 0.25 * sin(x * 2.7 - uT * 1.3 + fi * 1.9));
+  return amp * (sin(ph) + 0.45 * bass * sin(2.0 * ph + uT * 4.0 + fi * 2.3));
+}
 void main() {
   // Pivot: where the ray through the centre of the screen meets the field's mean surface (y = 0).
   vec3 ro0 = vec3(uCam.x, 4.0, uCam.y - 3.4), fw0 = normalize(vec3(0.12, -0.82 + uPitch, 1.0));
@@ -166,17 +174,30 @@ void main() {
   // waves faster the higher the note, and scrolls right to left one wavelength per beat, so every
   // ribbon has a crest at the centre of the screen on the beat. Drawn in as the voice floats in,
   // and taller and bolder the harder it is played.
+  // The lime voices are the lead: they punch on every beat (a flash and a swell that falls through the
+  // beat) and burn hot. The purple voices work for them: drawn first, underneath, thinner and darker
+  // in the core but with a wide violet glow, the bed the lime sits on, breathing on the off-beat.
   vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
-  for (int i = 0; i < 4; i++) {
-    float fi = float(i), v = uVoices[i];
+  float on = exp(-fract(uBeat) * 5.0), off = exp(-fract(uBeat + 0.5) * 5.0), bass = exp(-max(uT - uHitT, 0.0) * 2.2);
+  for (int p = 0; p < 2; p++) for (int q = 0; q < 2; q++) {
+    // purples (1, 3) first, then limes (0, 2) over them; picked with a mask (WebGL 1 cannot index by a computed int)
+    vec4 m = vec4(equal(ivec4(0, 1, 2, 3), ivec4(2 * q + 1 - p)));
+    float v = dot(uVoices, m);
     if (v < 0.003) continue;
-    float k = uRibK[i], y = uv.y - uRibY[i];
-    float amp = 0.045 + 0.05 * v, ph = uv.x * k + 6.2831853 * uBeat + 1.5707963;
-    float d = abs(y - amp * sin(ph)) / sqrt(1.0 + pow(amp * k * cos(ph), 2.0));   // distance to the curve
-    vec3 hue = mod(fi, 2.0) < 0.5 ? vec3(0.62, 1.0, 0.22) : vec3(0.66, 0.34, 1.0);   // lime, purple
-    float wdt = 0.008 + 0.014 * v;   // bold: a ribbon, not a hairline
-    float core = smoothstep(wdt, wdt * 0.55, d), halo = exp(-max(d - wdt, 0.0) * 32.0) * 0.5;
-    col = mix(col, hue, clamp(core * v, 0.0, 1.0)) + hue * halo * v;
+    float k = dot(uRibK, m), y = uv.y - dot(uRibY, m);
+    float fi = float(2 * q + 1 - p), f0 = rib(uv.x, k, v, fi, on, bass), f1 = rib(uv.x + 0.002, k, v, fi, on, bass);
+    float d = abs(y - f0) / sqrt(1.0 + pow((f1 - f0) / 0.002, 2.0));   // distance to the curve
+    if (p == 1) {   // lime: the punch
+      vec3 hue = vec3(0.42, 1.0, 0.24);   // green that stays green when it burns
+      float wdt = (0.010 + 0.018 * v) * (1.0 + 0.45 * on);
+      float core = smoothstep(wdt, wdt * 0.5, d), halo = exp(-max(d - wdt, 0.0) * 22.0);
+      col = mix(col, hue * (0.95 + 0.25 * on), clamp(core * (0.7 + 0.5 * v), 0.0, 1.0)) + vec3(0.25, 0.9, 0.2) * halo * v * (0.6 + 1.2 * on);
+    } else {        // purple: the bed
+      vec3 hue = vec3(0.55, 0.22, 1.0);
+      float wdt = 0.006 + 0.010 * v;
+      float core = smoothstep(wdt, wdt * 0.55, d), halo = exp(-max(d - wdt, 0.0) * 9.0);
+      col = mix(col, hue * 0.85, clamp(core * v * 0.9, 0.0, 1.0)) + hue * halo * v * (0.55 + 0.4 * off);
+    }
   }
   // Compose the frame the way the page and the bounce do: the orb through the amber palette, screened
   // over the field (the orb is light on black), then the coloured note boxes over the top.

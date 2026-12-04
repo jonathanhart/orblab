@@ -13,7 +13,8 @@ const GROUP = (await Bun.file(`${dir}/group.txt`).text().catch(() => "")).trim()
 Bun.spawnSync(["bun", `${dir}/tools/mkans.ts`]); // (re)writes the ANSI files the launcher prints at exit
 
 const KEEP = new Set(`float int bool void vec2 vec3 vec4 mat2 sampler2D const uniform attribute precision highp mediump lowp if else for return break continue discard out in inout true false
-  abs sign sqrt pow exp log sin cos acos floor fract mod min max clamp mix smoothstep length dot cross normalize reflect texture2D step main gl_FragCoord gl_FragColor gl_Position`.split(/\s+/));
+  abs sign sqrt pow exp log sin cos acos floor fract mod min max clamp mix smoothstep length dot cross normalize reflect texture2D step main gl_FragCoord gl_FragColor gl_Position
+  ivec2 ivec3 ivec4 bvec2 bvec3 bvec4 equal notEqual lessThan greaterThan any all not`.split(/\s+/));
 /** Shorten every GLSL name that is not a keyword, a built-in, a swizzle or a uniform (the page sets those by name). */
 function rename(src: string) {
   const keep = new Set(KEEP);
