@@ -30,6 +30,8 @@ void sim_set_scale(int key, const int *scale, int len); // before sim_reset: ove
 int sim_key(void); int sim_scale_len(void); double sim_key_step(void);
 void sim_tick(void);           // one tick; fills items[] (the bead positions) either way
 void sim_finish(void);         // release the held Rhodes notes at the end
+void sim_items(void);          // fill items[] for the current clock without a tick
+void sim_plucks(double *o); double sim_kickT(void);
 int sim_tickNow(void);
 void project(double x, double y, double z, Item *q);
 void projectRot(double x1, double y2, double z2, Item *q);

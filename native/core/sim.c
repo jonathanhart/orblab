@@ -207,15 +207,10 @@ void ribbons(double t, double *y, double *k, double *beat) {
   for (int i = 0; i < 4; i++) { y[i] = RIB.y[i]; k[i] = 18 * pow(2, (SEQ.keysNote[i] - c60) / 24.0); }
   *beat = beats - floor(beats);
 }
-double fieldSpin(double t) {
-  double th = 0.21 * t + 0.9 * sin(0.067 * t), A = 2.6 + 1.4 * sin(0.05 * t + 1);
-  double turning = (cos(th) > 0 ? 1 : cos(th) < 0 ? -1 : 1), age = fmax(0, t - SEQ.bassT0);
-  double lurch = SEQ.bassHits > 0 ? 0.3 * turning * 3 * age * exp(-3 * age) : 0;
-  return A * sin(th) + 0.35 * sin(0.53 * t + 2) + lurch;
-}
+double fieldSpin(double t) { return 0.55 * sin(0.11 * t + 0.4 * sin(0.037 * t)) + 0.15 * sin(0.23 * t + 2); } // easy breezy: a slow sway, no bass lurch
 double hitT(void) { return SEQ.bassT0; }
 double fieldKeyDeg(void) { return fieldKey(S.t) / KEY_STEP; }
-double roll_(double t) { return 0.12 * sin(0.19 * t + 0.7) + 0.05 * sin(0.53 * t); }
+double roll_(double t) { return 0.05 * sin(0.13 * t + 0.7) + 0.02 * sin(0.29 * t); }
 
 static void tickSequencer(double dt) {
   double stepDur = 60 / S.tempo / 4;
@@ -333,3 +328,10 @@ void sim_tick(void) {
   k++;
 }
 void sim_finish(void) { keysRelease(); }
+
+/** The beads at the current clock without ticking (the page's first(): take time 0). */
+void sim_items(void) { computeItems(); }
+
+/** When each chord voice was struck (-99 when it is silent), and when the kick last hit: for the ribbons. */
+void sim_plucks(double *o) { for (int i = 0; i < 4; i++) o[i] = SEQ.keys[i].on ? SEQ.keys[i].t : -99; }
+double sim_kickT(void) { return SEQ.kickT0; }

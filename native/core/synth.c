@@ -5,8 +5,7 @@
 
 static double clampd(double x, double a, double b) { return fmin(b, fmax(a, x)); }
 
-int synth(const Note *notes, int count, double depth, float *L, float *Rt, void (*progress)(double)) {
-  const double pi2 = 2 * 3.141592653589793;
+void synth_start(SynthJob *j, const Note *notes, int count, double depth, float *L, float *Rt) {
   int frames = 0;
   for (int q = 0; q < count; q++) {
     int axis = (int)notes[q].v[1]; double s = notes[q].v[0], durS = notes[q].v[4];
@@ -14,8 +13,15 @@ int synth(const Note *notes, int count, double depth, float *L, float *Rt, void 
     int f = (int)(s + len); if (f > frames) frames = f;
   }
   for (int i = 0; i < frames; i++) L[i] = Rt[i] = 0;
-  for (int q = 0; q < count; q++) {
-    if (progress && q % 344 == 0) progress((double)q / count);
+  j->notes = notes; j->count = count; j->depth = depth; j->L = L; j->R = Rt; j->q = 0; j->frames = frames;
+}
+
+/** Synthesise up to `n` more notes; returns 1 when all are done (and the level is set). */
+int synth_step(SynthJob *j, int n) {
+  const double pi2 = 2 * 3.141592653589793;
+  const Note *notes = j->notes; int count = j->count, frames = j->frames; double depth = j->depth; float *L = j->L, *Rt = j->R;
+  int end = j->q + n < count ? j->q + n : count;
+  for (int q = j->q; q < end; q++) {
     const Note *nt = &notes[q];
     int s = (int)nt->v[0], axis = (int)nt->v[1], note = (int)nt->v[2]; double rawVel = nt->v[3], durS = nt->v[4];
     double pan = nt->len > 5 ? nt->v[5] : 0; int hasz = nt->len > 6; double z = hasz ? nt->v[6] : -1;
@@ -51,10 +57,18 @@ int synth(const Note *notes, int count, double depth, float *L, float *Rt, void 
       L[j] = (float)(L[j] + l); Rt[j] = (float)(Rt[j] + r);
     }
   }
+  j->q = end;
+  if (end < count) return 0;
   double peak = 0;
   for (int i = 0; i < frames; i++) { peak = fmax(peak, fabs(L[i])); peak = fmax(peak, fabs(Rt[i])); }
   if (peak > 0.98) for (int i = 0; i < frames; i++) { L[i] = (float)(L[i] * (0.98 / peak)); Rt[i] = (float)(Rt[i] * (0.98 / peak)); }
-  return frames;
+  return 1;
+}
+
+int synth(const Note *notes, int count, double depth, float *L, float *Rt, void (*progress)(double)) {
+  SynthJob j; synth_start(&j, notes, count, depth, L, Rt);
+  while (!synth_step(&j, 344)) if (progress) progress((double)j.q / count);
+  return j.frames;
 }
 
 void synth_finish(float *L, float *R) {
