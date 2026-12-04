@@ -188,5 +188,6 @@ void main() {
   p = mix(p, vec3(255, 250, 236), clamp(o - 3.0, 0.0, 1.0)) / 255.0;
   col = 1.0 - (1.0 - p) * (1.0 - clamp(col, 0.0, 1.0));
   vec4 f = texture2D(uFL, q);
-  gl_FragColor = vec4(mix(col, f.rgb, f.a) * uFade, 1.0);
+  float r = step(f.g * 2.0, f.r); // the red boxes add light; the green ones lie over the top
+  gl_FragColor = vec4(mix(mix(col, f.rgb, f.a), col + f.rgb * f.a * 1.6, r) * uFade, 1.0);
 }

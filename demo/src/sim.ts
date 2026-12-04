@@ -27,7 +27,7 @@ const mk = () => Object.assign(document.createElement("canvas"), { width: W, hei
 export const A = mk(), FL = mk();
 const B = mk(), C = mk();
 const actx = A.getContext("2d")!, bctx = B.getContext("2d")!, cctx = C.getContext("2d")!, fctx = FL.getContext("2d")!;
-const AXIS_RGB = [null, [168, 230, 176], [158, 43, 37]]; // x pastel green, y dark warm red; z stays gold (through the palette)
+const AXIS_RGB = [null, [168, 230, 176], [255, 40, 24]]; // x pastel green, y hot red (added as light, see hex.glsl); z stays gold (through the palette)
 
 // The glow sprite: bright in the middle, fading to nothing, stamped once per dot.
 const SOFT = Object.assign(document.createElement("canvas"), { width: 64, height: 64 });
@@ -99,7 +99,7 @@ const SEQ = {
   keysOffT: [-9, -9, -9, -9], keysOffVel: [0, 0, 0, 0], keysNote: [60, 64, 67, 71],
   prevK: new Int32Array(0), prevC: new Float32Array(0),
   pend: [new Map<number, any>(), new Map<number, any>(), new Map<number, any>()],
-  flashes: [] as { axis: number; plane: number; at: number[]; t0: number }[],
+  flashes: [] as { axis: number; plane: number; at: number[]; t0: number; v: number }[],
 };
 /** Plane index along one axis: whole steps get a full gap, half steps half a gap, an octave spans 6 gaps. */
 function planeOf(c: number) {
@@ -145,7 +145,7 @@ function fireStep(stepDur: number, late: number) {
     const chosen = [...SEQ.pend[a].entries()].sort((p, q) => q[1].vel - p[1].vel).slice(0, S.poly);
     for (const [note, ev] of chosen) {
       notes.push([at(late), a, note, ev.vel, durS, ev.pan, ev.z]);
-      SEQ.flashes.push({ axis: a, plane: ev.plane, at: ev.at, t0: S.t });
+      SEQ.flashes.push({ axis: a, plane: ev.plane, at: ev.at, t0: S.t, v: ev.vel / 127 });
     }
     SEQ.pend[a].clear();
   }
@@ -348,7 +348,13 @@ function render(ticking: boolean, level: number) {
         corners.push(projectRot(w[0] - C0[0], w[1] - C0[1], w[2] - C0[2]));
       }
       const rgb = AXIS_RGB[fl.axis], g = rgb ? fctx : actx;
-      if (rgb) { fctx.strokeStyle = fctx.shadowColor = `rgb(${rgb})`; g.globalAlpha = 0.95 * (1 - age / 0.7); }
+      if (rgb) {
+        fctx.strokeStyle = fctx.shadowColor = `rgb(${rgb})`;
+        // Red boxes hit like the note: as bright as it was struck, then a fast fall (green keeps its even fade).
+        const red = fl.axis == 2, d = 1 - age / 0.7;
+        g.globalAlpha = red ? (0.3 + 0.7 * fl.v) * d * d : 0.95 * d;
+        fctx.lineWidth = red ? 1.4 + 1.6 * fl.v : 1.6; fctx.shadowBlur = red ? 14 : 6;
+      }
       else g.globalAlpha = 0.85 * (1 - age / 0.7);
       g.beginPath(); corners.forEach((p, i2) => i2 ? g.lineTo(p.sx, p.sy) : g.moveTo(p.sx, p.sy)); g.closePath(); g.stroke();
     }

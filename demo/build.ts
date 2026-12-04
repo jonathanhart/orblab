@@ -1,6 +1,6 @@
 // bun demo/build.ts [--debug] [--no-pack]
 // Writes demo/dist/track01.html: the release, one self-contained file (no network requests), the JS packed with
-// Roadroller so it unpacks itself at load. The build FAILS if that file on disk is over 16384 bytes (a 16K intro).
+// Roadroller so it unpacks itself at load. The release is dist/TRACK01 (written at the end); the build FAILS if it is over 16384 bytes (a 16K intro).
 //   dist/track01.plain.html   the same page unpacked, for comparison
 //   dist/track01.debug.html   (--debug) adds the #check / #frames / #perf modes, see demo/verify.ts
 import { brotliCompressSync, gzipSync } from "node:zlib";
@@ -112,8 +112,8 @@ if (!Bun.argv.includes("--no-pack")) {
 }
 await Bun.write(`${dir}/dist/track01.html`, release);
 const gz = sizes("track01.html (release)", release), disk = Buffer.byteLength(release);
-console.log(`  limit ${LIMIT} bytes on disk: ${disk <= LIMIT ? "ok, " + (LIMIT - disk) + " to spare" : "OVER BY " + (disk - LIMIT)}`);
-if (disk > LIMIT) { console.error(`FAIL: ${disk} bytes on disk is over the ${LIMIT} limit`); process.exit(1); }
+console.log(`  (the page alone, ${disk} bytes; the release is TRACK01 below)`);
+// (The page alone may now go over: the release is dist/TRACK01, checked below.)
 
 // The executable: dist/TRACK01, one file that is the 16K intro. A shell header (like a Linux 4K's dropper) unpacks
 // the gzipped page plus the end ANSI into a temp dir, opens the page in its own chromeless Chrome (a throwaway
