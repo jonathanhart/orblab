@@ -28,19 +28,35 @@ const server = Bun.serve({
   },
 });
 const profile = mkdtempSync(`${tmpdir()}/track01-${process.env.TRACK01_CHROME_FLAGS ? "test-" : ""}`); // test runs get their own prefix, so their cleanup can never kill a real run
-const proc = Bun.spawn([
-  chrome, `--app=http://127.0.0.1:${server.port}/${args.includes("--low") ? "#low" : ""}`,
-  ...(args.includes("--windowed") ? ["--window-size=1100,860"] : ["--start-fullscreen"]),
+const windowed = args.includes("--windowed");
+/** The main screen in points, e.g. "3440,1440". */
+const screenSize = () => Bun.spawnSync(["osascript", "-l", "JavaScript", "-e", "ObjC.import('AppKit'); const f = $.NSScreen.mainScreen.visibleFrame; f.size.width + ',' + f.size.height"]).stdout.toString().trim() || "1920,1080";
+const flags = [
+  `--app=http://127.0.0.1:${server.port}/#${windowed ? "" : "fs"}${args.includes("--low") ? ",low" : ""}`,
+  // Not --start-fullscreen: that opens on a new Space and macOS sends you straight back to the desktop. Instead the
+  // window opens in front at the size of the screen, and the page goes fullscreen on your first key or click.
+  ...(windowed ? ["--window-size=1100,860"] : ["--window-position=0,30", `--window-size=${screenSize()}`]),
   `--user-data-dir=${profile}`, "--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check",
   ...(process.env.TRACK01_CHROME_FLAGS?.split(" ").filter(Boolean) ?? []), // test hook (tools/e2e.ts)
-], { stdout: "ignore", stderr: "ignore" });
+];
+// Launched through macOS's `open`, so the demo comes to the front on its own fullscreen Space. Started straight from a
+// terminal, Chrome stays behind it with no window brought forward. -n: a new instance, never your own Chrome.
+Bun.spawnSync(["open", "-n", "-a", "Google Chrome", "--args", ...flags]);
+// Its main process is the one running with our profile that isn't a helper (no --type=).
+const mainPid = () => Bun.spawnSync(["ps", "-axo", "pid=,command="]).stdout.toString().split("\n")
+  .find(l => l.includes(`--user-data-dir=${profile}`) && !l.includes("--type="))?.trim().split(" ")[0];
+let pid = 0;
+for (let i = 0; i < 40 && !pid; i++) { await Bun.sleep(250); pid = Number(mainPid()) || 0; }
+if (!pid) { console.error("track01: Chrome didn't start"); process.exit(1); }
+const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 let done = false;
 async function finish(code: number, art: boolean) {
   if (done) return;
   done = true;
-  proc.kill(); await Promise.race([proc.exited, Bun.sleep(3000)]);
-  if (proc.exitCode === null) proc.kill(9);
+  try { process.kill(pid, "SIGTERM"); } catch {}
+  for (let i = 0; i < 30 && alive(); i++) await Bun.sleep(100);
+  if (alive()) try { process.kill(pid, "SIGKILL"); } catch {}
   server.stop(true);
   rmSync(profile, { recursive: true, force: true });
   if (art) { // back at the prompt, with the end text left on screen
@@ -52,4 +68,4 @@ async function finish(code: number, art: boolean) {
 process.on("SIGINT", () => finish(130, false));
 process.on("SIGTERM", () => finish(143, false));
 quitting.then(() => finish(0, true));
-proc.exited.then(() => finish(0, true)); // the window was closed by hand
+(async () => { while (alive()) await Bun.sleep(500); finish(0, true); })(); // the window was closed by hand
