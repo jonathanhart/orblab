@@ -103,24 +103,39 @@ export function credits() {
 
 // ---------- the exit to DOS ----------
 const PROMPT = "C:\\DEMOS\\TRACK01>";
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
-/** Back at the prompt, the way a demo quit. Esc (or after a few seconds) calls `quit`; any other key runs it again. */
+/** Back at the prompt, the way a demo quit, and it's a real prompt: type at it. TRACK01 runs it again,
+ *  EXIT (or Esc, or a minute untouched) quits; DIR, CLS, VER, HELP and anything else answer like DOS. */
 export function dos(quit: () => void) {
-  screen(25); clear();
-  const lines = ["", "Track 01 by Jonathan Hart", ...(GROUP ? [`${GROUP}: code, music and graphics`] : []), SLOGAN, ""];
-  lines.forEach((s, y) => text(0, y, s, 7));
-  const py = lines.length;
-  text(0, py, PROMPT, 7);
+  screen(25);
+  const out = ["", "Track 01 by Jonathan Hart", ...(GROUP ? [`${GROUP}: code, music and graphics`] : []), SLOGAN, ""];
+  let cmd = "", idle: ReturnType<typeof setTimeout>, cur: [number, number] = [0, 0], live = true;
+  const draw = () => {
+    clear();
+    const all = [...out, PROMPT + cmd], top = Math.max(0, all.length - 25);
+    all.slice(top).forEach((s, y) => text(0, y, s.slice(0, COLS), 7));
+    cur = [Math.min(COLS - 1, (PROMPT + cmd).length), all.length - 1 - top];
+  };
+  const wake = () => { clearTimeout(idle); idle = setTimeout(quit, 60000); };
   return new Promise<void>(res => {
-    let typing = false, live = true;
-    h.key = async e => {
-      if (e instanceof KeyboardEvent && e.key == "Escape") return quit();
-      if (typing) return;
-      typing = true;
-      for (const [i, c] of [..."track01"].entries()) { text(PROMPT.length + i, py, c, 7); await sleep(90); }
-      await sleep(300); live = false; res();
+    h.key = e => {
+      if (!(e instanceof KeyboardEvent)) return;
+      wake();
+      if (e.key == "Escape") return quit();
+      if (e.key == "Backspace") cmd = cmd.slice(0, -1);
+      else if (e.key == "Enter") {
+        const c = cmd.trim().toLowerCase();
+        out.push(PROMPT + cmd); cmd = "";
+        if (c == "track01" || c == "track01.exe") { clearTimeout(idle); live = false; return res(); }
+        if (c == "exit" || c == "quit") return quit();
+        if (c == "cls") out.length = 0;
+        else if (c == "dir") out.push("", ` Volume in drive C is ${(GROUP || "TRACK01").toUpperCase()}`, " Directory of C:\\DEMOS\\TRACK01", "", "TRACK01  EXE      <16K  12-04-26", "        1 file(s)", "");
+        else if (c == "ver") out.push("", `${GROUP || "demo"} DOS 1.0`, "");
+        else if (c == "help") out.push("TRACK01  run it again", "DIR      list files", "CLS      clear the screen", "VER      version", "EXIT     quit");
+        else if (c) out.push("Bad command or file name");
+      } else if (e.key.length == 1 && cmd.length < 60) cmd += e.key;
+      draw();
     };
-    setTimeout(quit, 6000);
-    frames(() => { view(0, [PROMPT.length + (typing ? 7 : 0), py]); return !live; });
+    wake(); draw();
+    frames(() => { view(0, cur); return !live; }); // the blinking cursor
   });
 }
