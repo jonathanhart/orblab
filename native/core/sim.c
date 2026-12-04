@@ -56,8 +56,18 @@ static Ripple ripples[16]; static int nrip;
 static double lastKick, lowAvg, lowPrev, aud_high; double aud_loud;
 
 // ---------- sequencer ----------
-static const int SC[7] = {0, 2, 3, 5, 7, 8, 10}, AXIS_BASE[3] = {36, 60, 48};
-static const double KEY_STEP = 0.8975979;
+// The key and the scale are data (score.h, or sim_set_scale for tests): root pitch class, and semitone offsets of any length.
+// Everything that assumed 7 degrees derives from LEN; every pitch is relative to the root KEY.
+static int SC[16] = {SCORE_SCALE}, LEN = SCORE_SCALE_LEN, KEY = SCORE_KEY, CHORD0[4] = {SCORE_CHORD0}, CSTEP = 2;
+static int ovr;
+static const int AXIS_BASE[3] = {36, 60, 48};
+// Field heading per scale degree: a full turn over one octave, 2*pi/LEN rounded to 7 decimals (for LEN 7 that is 0.8975979, the
+// literal the page has always used, so Track 01 is unchanged).
+static double KEY_STEP = 0.8975979;
+void sim_set_scale(int key, const int *scale, int len) { KEY = key; LEN = len; for (int i = 0; i < len; i++) SC[i] = scale[i]; ovr = 1; }
+int sim_key(void) { return KEY; }
+int sim_scale_len(void) { return LEN; }
+double sim_key_step(void) { return KEY_STEP; }
 typedef struct { int on; int note, vel; double at, t; } Key;
 typedef struct { int used; int note, vel, plane, axis; double at[3], pan, z; } Pend;
 static struct {
@@ -70,13 +80,13 @@ static struct {
 static int planeOf(double c) {
   double g = S.gridSize, oct = floor(c / (6 * g)), semis = (c - oct * 6 * g) / (g / 2);
   int d = 0;
-  while (d + 1 < 7 && SC[d + 1] <= semis) d++;
-  return (int)(oct * 7 + d);
+  while (d + 1 < LEN && SC[d + 1] <= semis) d++;
+  return (int)(oct * LEN + d);
 }
-static int mod7(int k) { return ((k % 7) + 7) % 7; }
-static double floordiv7(int k) { return floor((double)k / 7); }
+static int mod7(int k) { return ((k % LEN) + LEN) % LEN; }
+static double floordiv7(int k) { return floor((double)k / LEN); }
 double planeCoord(int k) { return floordiv7(k) * 6 * S.gridSize + SC[mod7(k)] * S.gridSize / 2; }
-static int planeNote(int axis, int k) { double n = AXIS_BASE[axis] + 12 * floordiv7(k) + SC[mod7(k)]; return (int)fmax(0, fmin(127, n)); }
+static int planeNote(int axis, int k) { double n = AXIS_BASE[axis] + KEY + 12 * floordiv7(k) + SC[mod7(k)]; return (int)fmax(0, fmin(127, n)); }
 void swimCentre(double t, double *c) { c[0] = S.swim * 1.7 * sin(0.21 * t); c[1] = S.swim * 1.1 * sin(0.17 * t + 1.3); c[2] = S.swim * 1.4 * sin(0.13 * t + 2.1); }
 static double panOf(double x) { return js_round(clamp(x, -1, 1) * 1000) / 1000; }
 
@@ -141,7 +151,7 @@ static void turnField(int d, double tk) {
 static void fireBass(double stepDur, double late) {
   double sc[3]; swimCentre(S.t - late, sc);
   int k = planeOf(sc[0]), d = mod7(k);
-  int note = 36 + SC[d] % 12; double dur = 16 * stepDur * 0.92;
+  int note = 36 + KEY + SC[d] % 12; double dur = 16 * stepDur * 0.92;
   push(6, at(late), 3, note, js_round(40 + 87 * S.bass), js_round(dur * SR), 0, 0);
   if (d != SEQ.bassDeg) turnField(d, S.t - late);
   SEQ.bassT0 = S.t - late; SEQ.bassHits++;
@@ -170,10 +180,9 @@ static void keyOff(int i, double atS) {
 }
 static void fireKeys(double late) {
   double atS = at(late), piv[2], waves[4]; fieldPivot(S.t - late, piv); fieldWaves(piv, S.t - late, waves);
-  static const int off[4] = {2, 4, 6, 8};
-  for (int i = 0; i < 4; i++) {
-    double s = waves[i]; Key *v = &SEQ.keys[i]; int had = v->on, deg = SEQ.bassDeg + off[i];
-    int note = (int)fmin(127, 48 + SC[deg % 7] + 12 * floor(deg / 7.0));
+    for (int i = 0; i < 4; i++) {
+    double s = waves[i]; Key *v = &SEQ.keys[i]; int had = v->on, deg = SEQ.bassDeg + CSTEP * (i + 1);
+    int note = (int)fmin(127, 48 + KEY + SC[deg % LEN] + 12 * floor((double)deg / LEN));
     int on = had ? s > 0.1 : s > 0.3;
     if (had && (!on || v->note != note)) keyOff(i, atS);
     if (on && !SEQ.keys[i].on) {
@@ -190,11 +199,12 @@ void keysGlow(double t, double *o) {
 static struct { double y[4]; double t; int has; } RIB;
 void ribbons(double t, double *y, double *k, double *beat) {
   double mid = 0; for (int i = 0; i < 4; i++) mid += SEQ.keysNote[i]; mid /= 4;
+  double c60 = 60 + KEY, c66 = 66 + KEY; // the register's centre and the lean, relative to the key's root
   double dt = !RIB.has ? -1 : t - RIB.t, e = (dt < 0 || dt > 1) ? 1 : 1 - exp(-dt / 0.15);
-  for (int i = 0; i < 4; i++) { double target = (SEQ.keysNote[i] - mid) * 0.024 + (mid - 66) * 0.006; RIB.y[i] += (target - RIB.y[i]) * e; }
+  for (int i = 0; i < 4; i++) { double target = (SEQ.keysNote[i] - mid) * 0.024 + (mid - c66) * 0.006; RIB.y[i] += (target - RIB.y[i]) * e; }
   RIB.t = t; RIB.has = 1;
   double stepDur = 60 / S.tempo / 4, beats = (SEQ.stepN - 1 + SEQ.acc / stepDur) / 4;
-  for (int i = 0; i < 4; i++) { y[i] = RIB.y[i]; k[i] = 18 * pow(2, (SEQ.keysNote[i] - 60) / 24.0); }
+  for (int i = 0; i < 4; i++) { y[i] = RIB.y[i]; k[i] = 18 * pow(2, (SEQ.keysNote[i] - c60) / 24.0); }
   *beat = beats - floor(beats);
 }
 double fieldSpin(double t) {
@@ -304,7 +314,10 @@ void sim_reset(void) {
   memset(&SEQ, 0, sizeof SEQ);
   SEQ.kickT0 = -99; SEQ.bassT0 = -9; SEQ.bassKeyT0 = -9; SEQ.keyDur = 1;
   for (int i = 0; i < 4; i++) { SEQ.keysOffT[i] = -9; }
-  static const int kn[4] = {60, 64, 67, 71}; for (int i = 0; i < 4; i++) SEQ.keysNote[i] = kn[i];
+  if (!ovr) { KEY = SCORE_KEY; LEN = SCORE_SCALE_LEN; static const int sc[] = {SCORE_SCALE}; for (int i = 0; i < LEN; i++) SC[i] = sc[i]; }
+  CSTEP = (int)js_round((double)LEN / 3); // chord voices stack every CSTEP-th scale degree: 2 (thirds) for 5-7 notes, 3 for 8-10, 4 for 11-12
+  KEY_STEP = js_round(TAU / LEN * 1e7) / 1e7;
+  for (int i = 0; i < 4; i++) SEQ.keysNote[i] = 60 + KEY + CHORD0[i];
   memset(&RIB, 0, sizeof RIB);
   memset(raw, 0, sizeof raw); memset(bands, 0, sizeof bands); nrip = 0;
   lastKick = -9; lowAvg = 0; lowPrev = 0; aud_loud = 0; aud_high = 0;

@@ -135,6 +135,8 @@ You do a live take, jamming the knobs until it grooves, and hit stop. A few minu
 - 2026-12-03 10:40: ISC-11 left open. Starting a take resets the seed, lattice, ripples and trail buffer, so the first 16th after Record can lose a pending note and the trails blink once. It's cosmetic, but it is a change.
 - 2026-12-03 10:40: Takes are gitignored. They're recordings, not source.
 
+- 2026-12-04: Decision (Jonathan): the native engine (native/core/sim.c) is key- and scale-agnostic. The key (root pitch class 0-11) and the scale (semitone offsets, any length up to 12) are data in score.h (SCORE_KEY, SCORE_SCALE, SCORE_CHORD0). Everything that assumed 7 degrees derives from the scale length LEN: the plane index wraps by LEN per octave, the field heading turns 2π/LEN per degree (rounded to 7 decimals, which for LEN 7 is the 0.8975979 the page always used), and every pitch (axis bases 36/60/48, bass 36, chord register 48, ribbon lean 66, default chord 60+[0,4,7,11]) is relative to the key root. Chord rule: the four Rhodes voices stack every CSTEP-th scale degree, CSTEP = round(LEN/3), so 7 notes gives degrees +2,+4,+6,+8 (thirds, as before), 5 and 6 notes also thirds, 8-10 notes every third degree, 11-12 notes every fourth. Proof: with Track 01 (C, natural minor) the native notes stay 6880/6880 and the audio identical (max diff 5.8e-11); D dorian, F# major pentatonic, A harmonic minor, whole tone and chromatic renders emit only pitch classes of their scale (native/tools/checkscale.ts; the kick is a drum and not pitched). The JS demo is unchanged.
+
 ## Verification
 
 - ISC-1/3: rg finds no Math.random or Date.now in index.html; performance.now only feeds live MIDI send times and PROF, not sim state.

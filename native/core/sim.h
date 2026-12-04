@@ -26,6 +26,8 @@ typedef struct { int axis, plane; double at[3], t0, v; } Flash;
 extern Flash flashes[]; extern int nflashes;
 
 void sim_reset(void);
+void sim_set_scale(int key, const int *scale, int len); // before sim_reset: override the score's key and scale (tests)
+int sim_key(void); int sim_scale_len(void); double sim_key_step(void);
 void sim_tick(void);           // one tick; fills items[] (the bead positions) either way
 void sim_finish(void);         // release the held Rhodes notes at the end
 int sim_tickNow(void);
