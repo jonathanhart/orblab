@@ -58,13 +58,23 @@ static double lastKick, lowAvg, lowPrev, aud_high; double aud_loud;
 // ---------- sequencer ----------
 // The key and the scale are data (score.h, or sim_set_scale for tests): root pitch class, and semitone offsets of any length.
 // Everything that assumed 7 degrees derives from LEN; every pitch is relative to the root KEY.
-static int SC[16] = {SCORE_SCALE}, LEN = SCORE_SCALE_LEN, KEY = SCORE_KEY, CHORD0[4] = {SCORE_CHORD0}, CSTEP = 2;
+// The release has them as constants (the compiler folds them); the test tools build with -DT1VAR to override them (opts.h).
+static const int CHORD0[4] = {SCORE_CHORD0};
+#ifdef T1VAR
+static int SC[16] = {SCORE_SCALE}, LEN = SCORE_SCALE_LEN, KEY = SCORE_KEY, CSTEP = 2;
 static int ovr;
+#else
+static const int SC[] = {SCORE_SCALE}, LEN = SCORE_SCALE_LEN, KEY = SCORE_KEY, CSTEP = 2;
+#endif
 static const int AXIS_BASE[3] = {36, 60, 48};
 // Field heading per scale degree: a full turn over one octave, 2*pi/LEN rounded to 7 decimals (for LEN 7 that is 0.8975979, the
 // literal the page has always used, so Track 01 is unchanged).
+#ifdef T1VAR
 static double KEY_STEP = 0.8975979;
 void sim_set_scale(int key, const int *scale, int len) { KEY = key; LEN = len; for (int i = 0; i < len; i++) SC[i] = scale[i]; ovr = 1; }
+#else
+static const double KEY_STEP = 0.8975979;
+#endif
 int sim_key(void) { return KEY; }
 int sim_scale_len(void) { return LEN; }
 double sim_key_step(void) { return KEY_STEP; }
@@ -309,9 +319,11 @@ void sim_reset(void) {
   memset(&SEQ, 0, sizeof SEQ);
   SEQ.kickT0 = -99; SEQ.bassT0 = -9; SEQ.bassKeyT0 = -9; SEQ.keyDur = 1;
   for (int i = 0; i < 4; i++) { SEQ.keysOffT[i] = -9; }
+#ifdef T1VAR
   if (!ovr) { KEY = SCORE_KEY; LEN = SCORE_SCALE_LEN; static const int sc[] = {SCORE_SCALE}; for (int i = 0; i < LEN; i++) SC[i] = sc[i]; }
   CSTEP = (int)js_round((double)LEN / 3); // chord voices stack every CSTEP-th scale degree: 2 (thirds) for 5-7 notes, 3 for 8-10, 4 for 11-12
   KEY_STEP = js_round(TAU / LEN * 1e7) / 1e7;
+#endif
   for (int i = 0; i < 4; i++) SEQ.keysNote[i] = 60 + KEY + CHORD0[i];
   memset(&RIB, 0, sizeof RIB);
   memset(raw, 0, sizeof raw); memset(bands, 0, sizeof bands); nrip = 0;
