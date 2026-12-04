@@ -201,7 +201,6 @@ static void credits(void) {
     int cy = n / COLS, off = (int)fmax(0, fmin(rows * 16 - 400, (cy + 1) * 16 - 400));
     int tt = pump(&e, off, n < rows * COLS ? n % COLS : -1, cy);
     if (tt == EV_CLOSE || tt == EV_KEY || tt == EV_CLICK) return;
-    if (t > rows * COLS / 0.24 + 35000) return;
   }
 }
 
@@ -220,21 +219,19 @@ static void dos_draw(void) {
   int l = strlen(PROMPT) + strlen(cmd); curx = l < COLS - 1 ? l : COLS - 1; cury = n - 1 - top;
 }
 static void dos_reset(void) {
-  nout = 0; cmd[0] = 0; dpush(""); dpush("Track 01 by Jonathan Hart");
+  nout = 0; cmd[0] = 0; dpush(""); dpush("Track 01");
   if (GROUP[0]) { char s[96]; snprintf(s, sizeof s, "%s: code, music and graphics", GROUP); dpush(s); }
   dpush(SLOGAN); dpush("");
 }
-/** A real prompt: TRACK01 runs it again, EXIT / Esc / a minute untouched quits; DIR, CLS, VER, HELP answer like DOS.
+/** A real prompt: TRACK01 runs it again, EXIT / Esc quits (it waits as long as it takes); DIR, CLS, VER, HELP answer like DOS.
  *  1: quit, 0: run again. */
 static int dos(void) {
   LOG("dos"); dos_reset(); dos_draw();
-  double idle = plat_now(); Ev e;
+  Ev e;
   for (;;) {
     int tt = pump(&e, 0, curx, cury);
     if (tt == EV_CLOSE) return 1;
-    if (plat_now() - idle > 60) return 1;
     if (tt != EV_KEY) continue;
-    idle = plat_now();
     if (e.key == K_ESC) return 1;
     int len = strlen(cmd);
     if (e.key == K_BACK) { if (len) cmd[len - 1] = 0; }

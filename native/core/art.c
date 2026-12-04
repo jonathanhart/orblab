@@ -96,7 +96,6 @@ int art_intro(const char *group) {
   if (group[0]) { snprintf(buf, sizeof buf, "%s presents", group); mid(4, buf, 11, 0); }
   logo("TRACK 01", 6);
   fade(14, 6, 56);
-  mid(16, "by Jonathan Hart", 15, 0);
   mid(19, SLOGAN, 14, 0);
   mid(21, "press any key", 8, 0);
   return H;
