@@ -83,12 +83,12 @@ static void orb_to_fbo(const uint8_t *orb, const uint8_t *fl, const OrbFrame *f)
   glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, texFL); glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, W, GL_RGBA, GL_UNSIGNED_BYTE, ff);
   glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, W, W); glUseProgram(progOrb);
 #define U(n) glGetUniformLocation(progOrb, n)
-  glUniform1i(U("uOrb"), 0); glUniform1i(U("uFL"), 1);
-  glUniform2f(U("uRes"), W, W); glUniform1f(U("uT"), f->t); glUniform1f(U("uHitT"), f->hitT); glUniform1f(U("uAA"), (float)f->aa); glUniform1f(U("uKey"), f->key);
-  glUniform1f(U("uKeyStep"), f->keyStep); glUniform4fv(U("uVoices"), 1, f->voices); glUniform4fv(U("uRibY"), 1, f->ribY); glUniform4fv(U("uRibK"), 1, f->ribK);
-  glUniform4fv(U("uPluck"), 1, f->pluck); glUniform1f(U("uKick"), f->kick);
-  glUniform1f(U("uBeat"), f->beat); glUniform1f(U("uBright"), f->bright); glUniform1f(U("uSpin"), f->spin); glUniform1f(U("uPitch"), f->pitch);
-  glUniform1f(U("uRoll"), f->roll); glUniform2f(U("uCam"), f->cam[0], f->cam[1]); glUniform1f(U("uFade"), f->fade);
+  glUniform1i(U(UN_uOrb), 0); glUniform1i(U(UN_uFL), 1);
+  glUniform2f(U(UN_uRes), W, W); glUniform1f(U(UN_uT), f->t); glUniform1f(U(UN_uHitT), f->hitT); glUniform1f(U(UN_uAA), (float)f->aa); glUniform1f(U(UN_uKey), f->key);
+  glUniform1f(U(UN_uKeyStep), f->keyStep); glUniform4fv(U(UN_uVoices), 1, f->voices); glUniform4fv(U(UN_uRibY), 1, f->ribY); glUniform4fv(U(UN_uRibK), 1, f->ribK);
+  glUniform4fv(U(UN_uPluck), 1, f->pluck); glUniform1f(U(UN_uKick), f->kick);
+  glUniform1f(U(UN_uBeat), f->beat); glUniform1f(U(UN_uBright), f->bright); glUniform1f(U(UN_uSpin), f->spin); glUniform1f(U(UN_uPitch), f->pitch);
+  glUniform1f(U(UN_uRoll), f->roll); glUniform2f(U(UN_uCam), f->cam[0], f->cam[1]); glUniform1f(U(UN_uFade), f->fade);
   glDrawArrays(GL_TRIANGLES, 0, 3);
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
