@@ -1,7 +1,33 @@
 # Track 01 intro
 
-A size-coded demo of Track 01: one HTML file that composes and plays the 90-second piece in the browser.
+A size-coded demo of Track 01 that behaves like a 90s PC demo: a text-mode setup screen, a loading bar, a title card, the 90-second piece (sound and graphics generated in the browser), BBS-style ANSI credits, and an exit to a DOS prompt. One HTML file, under 16 KB gzipped, no network requests.
 
-- `bun demo/build.ts` writes `dist/track01.html` and prints raw / gzip / brotli sizes (fails over 56 KB gzip). `--debug` adds `track01.debug.html`, `--pack` tries Roadroller.
+## Run it
+
+```sh
+bun demo/build.ts          # writes demo/dist/track01.html and fails if it is over 16 KB gzipped
+demo/track01               # serve it, open it fullscreen in its own Chrome, quit back to the shell like a demo
+```
+
+`track01` is symlinked into `~/.local/bin` (which is on the PATH), so from anywhere:
+
+```sh
+ln -s ~/orblab/demo/track01 ~/.local/bin/track01   # once
+track01 [--windowed] [--low]
+```
+
+It serves the page on a random localhost port, starts Chrome with a separate throwaway profile (your own Chrome and tabs are untouched), and when the demo quits it closes that Chrome and prints the end ANSI into the terminal. Ctrl-C closes it too. The built page also works opened straight from a file; it just stays at the DOS prompt.
+
+Keys: Enter or click starts from the setup screen; arrows pick options; Esc quits (during the piece it jumps to the credits); `f` or double-click toggles fullscreen.
+
+## Layout
+
 - `src/score.ts` is the whole piece (seed, start state, knob moves); `sim.ts` is the engine cut down to what Track 01 uses; `synth.ts` the stand-in synth; `hex.glsl` the field and the final composite.
-- `bun demo/verify.ts check|frames|perf|play` drives the debug build in Chrome (needs `bun serve.ts` running); `bun demo/verify-audio.ts` compares the audio with the reference synth WAV.
+- `src/textmode.ts` and `show.ts` are the VGA text-mode renderer (9x16 cells, 16 colours, the IBM font for the glyphs used, block characters as exact patterns) and the screens. `src/vga.json` is the font (see `tools/mkfont.ts`).
+- `credits.ans` / `intro.ans` are real ANSI files (CP437, SGR, SAUCE); `*.utf8.ans` are the same in UTF-8 for `cat`. `bun demo/tools/mkans.ts` writes them. The words are in `CREDITS.md`.
+- The release's group name is kept out of tracked files: put it in `demo/group.txt` (gitignored) and the build adds it to the setup screen, title card, credits and exit text (the ANSI files then go to `demo/dist/`).
+
+## Checks
+
+- `bun demo/verify.ts check|frames|perf` drives the debug build (`bun demo/build.ts --debug`) in Chrome (needs `bun serve.ts` running); `bun demo/verify-audio.ts` compares the audio with the reference synth WAV.
+- `bun demo/tools/e2e.ts` runs the launcher and the real page in headless Chrome, end to end, with screenshots in `demo/verify/`.

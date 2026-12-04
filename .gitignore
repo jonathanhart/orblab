@@ -7,3 +7,5 @@ demo/verify/
 demo/dist/*.debug.html
 demo/dist/*.packed.html
 demo/dist/.packme*
+demo/group.txt
+demo/dist/

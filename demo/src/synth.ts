@@ -6,14 +6,16 @@ import { SR, S } from "./sim";
 const depthVel = (vel: number, z = -1, amount: number) => Math.max(1, Math.round(vel * (1 - 0.7 * amount * (Math.max(-1, Math.min(1, z)) + 1) / 2)));
 
 /** Stereo, one Float32Array per ear. Each bead note sits where it was struck, left to right (equal-power pan). */
-export function synth(notes: number[][]): Float32Array[] {
+export function* synth(notes: number[][]): Generator<number, Float32Array[]> {
   const depth = S.depth, pi2 = 2 * Math.PI;
   const len = (axis: number, dur: number) => Math.ceil((axis === 5 ? 0.45 : dur + (axis === 4 ? 1.2 : 0.02)) * SR);
   let frames = 0;
   for (const [s, axis, , , durS] of notes) frames = Math.max(frames, s + len(axis, Math.max(0.06, durS / SR)));
   const L = new Float32Array(frames), Rt = new Float32Array(frames);
 
+  let done = 0;
   for (const [s, axis, note, rawVel, durS, pan = 0, z] of notes) {
+    if (done++ % 344 == 0) yield done / notes.length;
     const vel = depthVel(rawVel, z, depth);
     const gl = Math.cos((pan + 1) * Math.PI / 4), gr = Math.sin((pan + 1) * Math.PI / 4);
     const f = 440 * 2 ** ((note - 69) / 12), v = vel / 127, dur = Math.max(0.06, durS / SR), n = len(axis, dur);

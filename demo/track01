@@ -1,0 +1,55 @@
+#!/usr/bin/env bun
+// track01: run the demo like TRACK01.EXE.
+//   track01 [--windowed] [--low]
+// Serves dist/track01.html on a random localhost port, opens it in its own fullscreen, chromeless Chrome (a separate
+// profile in the temp dir, so your own Chrome session and tabs are never touched), waits for the demo to say /quit,
+// closes that Chrome, prints the end ANSI to the terminal and exits 0. Ctrl-C closes it cleanly too.
+import { existsSync, realpathSync } from "node:fs";
+import { dirname } from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+
+const dir = dirname(realpathSync(import.meta.path)), args = Bun.argv.slice(2); // (works through a symlink on PATH)
+if (args.includes("--help") || args.includes("-h")) { console.log("usage: track01 [--windowed] [--low]\n  --windowed  a normal window instead of fullscreen\n  --low       preselect low detail (1 ray) on the setup screen"); process.exit(0); }
+const html = `${dir}/dist/track01.html`;
+if (!existsSync(html)) { console.error("track01: dist/track01.html is missing; run `bun demo/build.ts` first"); process.exit(1); }
+const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+if (!existsSync(chrome)) { console.error("track01: Google Chrome is not installed"); process.exit(1); }
+
+let quit!: () => void;
+const quitting = new Promise<void>(r => (quit = r));
+const server = Bun.serve({
+  hostname: "127.0.0.1", port: 0,
+  fetch(req) {
+    const path = new URL(req.url).pathname;
+    if (path == "/quit") { quit(); return new Response("bye"); }
+    if (path == "/") return new Response(Bun.file(html), { headers: { "content-type": "text/html; charset=utf-8" } });
+    return new Response("not found", { status: 404 });
+  },
+});
+const profile = mkdtempSync(`${tmpdir()}/track01-`);
+const proc = Bun.spawn([
+  chrome, `--app=http://127.0.0.1:${server.port}/${args.includes("--low") ? "#low" : ""}`,
+  ...(args.includes("--windowed") ? ["--window-size=1100,860"] : ["--start-fullscreen"]),
+  `--user-data-dir=${profile}`, "--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check",
+  ...(process.env.TRACK01_CHROME_FLAGS?.split(" ").filter(Boolean) ?? []), // test hook (tools/e2e.ts)
+], { stdout: "ignore", stderr: "ignore" });
+
+let done = false;
+async function finish(code: number, art: boolean) {
+  if (done) return;
+  done = true;
+  proc.kill(); await Promise.race([proc.exited, Bun.sleep(3000)]);
+  if (proc.exitCode === null) proc.kill(9);
+  server.stop(true);
+  rmSync(profile, { recursive: true, force: true });
+  if (art) { // back at the prompt, with the end text left on screen
+    const ans = [`${dir}/dist/credits.utf8.ans`, `${dir}/credits.utf8.ans`].find(existsSync);
+    if (ans) process.stdout.write(await Bun.file(ans).text());
+  }
+  process.exit(code);
+}
+process.on("SIGINT", () => finish(130, false));
+process.on("SIGTERM", () => finish(143, false));
+quitting.then(() => finish(0, true));
+proc.exited.then(() => finish(0, true)); // the window was closed by hand

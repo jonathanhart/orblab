@@ -1,0 +1,18 @@
+<!doctype html><meta charset=utf-8><title>fontprobe</title><canvas id=c width=1520 height=16></canvas><script>
+// One-off: rasterise printable ASCII plus a few CP437 symbols from Perfect DOS VGA 437 (served by mkfont.ts on :4323) at its native 16 px, threshold at 50%, post the 8x16 bitmaps.
+(async () => {
+  const f = await new FontFace("v", "url(http://127.0.0.1:4323/font.ttf)").load(); document.fonts.add(f);
+  const c = document.getElementById("c").getContext("2d", { willReadFrequently: true });
+  c.fillStyle = "#000"; c.fillRect(0, 0, 1520, 16); c.fillStyle = "#fff"; c.font = "16px v"; c.textBaseline = "alphabetic";
+  const out = [];
+  const chars = [...Array(95)].map((_, i) => String.fromCharCode(32 + i)).concat([..."─│┌┐└┘├┤┬┴┼═║╔╗╚╝╠╣╦╩╬♥►◄↑↓■•←→"]);
+  for (const chr of chars) {
+    c.fillStyle = "#000"; c.fillRect(0, 0, 1520, 16); c.fillStyle = "#fff";
+    c.fillText(chr, 0, +new URLSearchParams(location.search).get("base") || 12);
+    const d = c.getImageData(0, 0, 9, 16).data, rows = [];
+    for (let y = 0; y < 16; y++) { let b = 0; for (let x = 0; x < 8; x++) b = b << 1 | (d[(y * 9 + x) * 4] > 127 ? 1 : 0); rows.push(b); }
+    out.push(rows);
+  }
+  await fetch("http://127.0.0.1:4323/glyphs", { method: "POST", body: JSON.stringify(out) });
+})();
+</script>

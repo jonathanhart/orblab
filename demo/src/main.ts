@@ -3,10 +3,12 @@
 import { S, SR, TICKS, W, A, FL, play, reset, first, tick, tickNow, notes, fieldCam, fieldKeyDeg, fieldPitch, fieldSpin, hitT, keysGlow, ribbons, roll } from "./sim";
 import { synth } from "./synth";
 import FS from "./hex.glsl";
+import { h, opts, setup, loading, intro, credits, dos } from "./show";
+import { k } from "./textmode";
 
 declare const DEBUG: boolean;
 
-const cv = document.getElementById("c") as HTMLCanvasElement, box = document.getElementById("m")!, msg = document.getElementById("s")!;
+const cv = document.getElementById("c") as HTMLCanvasElement;
 const gl = cv.getContext("webgl", { antialias: false, alpha: false })!;
 
 // ---------- one fullscreen triangle: the hex field, the ribbons, and the orb composited over them ----------
@@ -49,48 +51,88 @@ function advance(target: number) {
   return last;
 }
 
-// ---------- play ----------
+// ---------- the show: setup > loading > title card > the piece > credits > DOS ----------
 const st = { shown: 0, loops: 0, T: 0, AA: 0 };
+const pause = () => new Promise<void>(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
-let buf: AudioBuffer | undefined, ctx: AudioContext, on = false;
-async function go() {
-  if (on) return;
-  on = true;
-  ctx ||= new AudioContext({ sampleRate: SR }); // made inside the click, so the browser lets it play
-  ctx.resume();
-  if (!buf) {
-    msg.textContent = "composing...";
-    await sleep(50);
-    const t0 = performance.now();
-    play();
-    const [l, r] = synth(notes);
-    buf = ctx.createBuffer(2, l.length, SR);
-    buf.copyToChannel(l, 0); buf.copyToChannel(r, 1);
-    console.log(`composed ${notes.length} notes in ${Math.round(performance.now() - t0)} ms`);
-  }
+const drain = <T>(g: Generator<number, T>) => { let r; while (!(r = g.next()).done); return r.value; };
+/** Which screen is up: the orb (WebGL) or text mode. */
+const screenOf = (c: HTMLCanvasElement) => { cv.hidden = c != cv; k.hidden = c != k; document.body.style.cursor = c == cv ? "none" : ""; };
+const quit = () => { if (/^http/.test(location.protocol)) fetch("/quit").catch(() => {}); }; // the launcher (demo/track01) listens; opened from a file, this does nothing
+let buf: AudioBuffer | undefined, ctx: AudioContext, esc = false;
+
+/** Run the sim headless for the notes, then synthesise them; the loading screen's bars follow the real work. */
+async function compose() {
+  const ui = loading();
+  ui.line("initializing..."); await pause();
+  const t0 = performance.now();
+  let row = ui.line("precalculating lattice...");
+  const g = play(); let r;
+  while (!(r = g.next()).done) { ui.bar(row, r.value); await pause(); if (esc) return false; }
+  ui.bar(row, 1);
+  row = ui.line(`rendering ${notes.length} notes...`);
+  const s = synth(notes);
+  while (!(r = s.next()).done) { ui.bar(row, r.value); await pause(); if (esc) return false; }
+  ui.bar(row, 1);
+  const [l, rt] = r.value;
+  buf = ctx.createBuffer(2, l.length, SR);
+  buf.copyToChannel(l, 0); buf.copyToChannel(rt, 1);
+  ui.line("ready.", 10);
+  console.log(`composed ${notes.length} notes in ${Math.round(performance.now() - t0)} ms`);
+  await sleep(400);
+  return true;
+}
+
+/** Play the piece: the picture is drawn from the audio clock. Resolves true when it ends, false on Esc. */
+function piece() {
+  screenOf(cv);
+  AA = opts.hi ? 1 : 2;
   reset(); last = first(); show(last);
   const src = ctx.createBufferSource(), t0 = ctx.currentTime + 0.2;
-  src.buffer = buf; src.connect(ctx.destination); src.start(t0);
-  box.hidden = true; document.body.style.cursor = "none";
-  let slow = 16, prev = performance.now(), lastFade = 1;
-  const loop = () => {
-    const T = ctx.currentTime - t0 - (ctx.outputLatency || 0), now = performance.now();
-    slow = 0.95 * slow + 0.05 * (now - prev); prev = now;
-    if (slow > 24 && AA > 1) { AA >>= 1; slow = 16; }
-    // The sim has 90 s; after that the picture fades out as the last chords ring away.
-    const n = tickNow(), fade = Math.min(1, Math.max(0, (buf!.duration - T) / (buf!.duration - TICKS / 60)));
-    advance(Math.min(TICKS, Math.max(0, Math.floor(T * 60))));
-    if (tickNow() > n || fade !== lastFade) { show(last, lastFade = fade); if (DEBUG) st.shown++; }
-    if (DEBUG) { st.loops++; st.T = T; st.AA = AA; }
-    if (T < buf!.duration) requestAnimationFrame(loop);
-    else { box.hidden = false; msg.textContent = "click to play again"; document.body.style.cursor = ""; on = false; }
-  };
-  loop();
+  src.buffer = buf!; if (opts.snd < 2) src.connect(ctx.destination); // "No sound" plays silent on the same clock
+  src.start(t0);
+  h.key = undefined; esc = false;
+  return new Promise<boolean>(res => {
+    let slow = 16, prev = performance.now(), lastFade = 1;
+    const loop = () => {
+      const T = ctx.currentTime - t0 - (ctx.outputLatency || 0), now = performance.now();
+      if (esc) { esc = false; src.stop(); return res(false); }
+      slow = 0.95 * slow + 0.05 * (now - prev); prev = now;
+      if (slow > 24 && AA > 1) { AA >>= 1; slow = 16; }
+      // The sim has 90 s; after that the picture fades out as the last chords ring away.
+      const n = tickNow(), fade = Math.min(1, Math.max(0, (buf!.duration - T) / (buf!.duration - TICKS / 60)));
+      advance(Math.min(TICKS, Math.max(0, Math.floor(T * 60))));
+      if (tickNow() > n || fade !== lastFade) { show(last, lastFade = fade); if (DEBUG) st.shown++; }
+      if (DEBUG) { st.loops++; st.T = T; st.AA = AA; }
+      if (T < buf!.duration) requestAnimationFrame(loop); else res(true);
+    };
+    loop();
+  });
+}
+
+async function main() {
+  for (;;) {
+    screenOf(k); esc = false;
+    const o = await setup();
+    let ended = false;
+    if (o) {
+      ctx ||= new AudioContext({ sampleRate: SR }); // made inside the key press or click, so the browser lets it play
+      ctx.resume();
+      if (buf || await compose()) {
+        await intro();
+        if (!esc) { do ended = await piece(); while (ended && opts.loop == 0); } // "Loop: Yes" runs it again; Esc leaves
+        screenOf(k);
+        if (!esc || ended) await credits();
+      }
+    }
+    await dos(quit);
+  }
 }
 const fs = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
-addEventListener("click", go);
-addEventListener("keydown", e => e.key === "f" ? fs() : go());
+addEventListener("keydown", e => { if (e.key == "Escape") esc = true; if (e.key == "f") fs(); else h.key?.(e); });
+addEventListener("click", e => h.key?.(e));
 addEventListener("dblclick", fs);
+if (!DEBUG || !location.hash) main();
 
 // ---------- checks, only in the debug build ----------
 if (DEBUG) {
@@ -98,24 +140,25 @@ if (DEBUG) {
   const post = (path: string, body: BodyInit) => fetch(LISTEN + path, { method: "POST", body });
   const ms = (t: number) => Math.round((performance.now() - t) * 10) / 10;
   if (h === "#check") (async () => {
-    msg.textContent = "checking...";
+    document.title = "checking...";
     const tk = await (await fetch("/tracks/01/take-20261203-105045-90s.json")).json();
     let t = performance.now();
-    const got = play(), prepass = ms(t);
+    const got = drain(play()), prepass = ms(t);
     // Same comparison as compareNotes in index.html: every field the take logged, in order.
     let bad = -1;
     const n = Math.max(tk.notes.length, got.length);
     for (let i = 0; i < n; i++) if (!tk.notes[i] || !got[i] || String(tk.notes[i]) !== String(got[i].slice(0, tk.notes[i].length))) { bad = i; break; }
     t = performance.now();
-    const [l, r] = synth(got), synthMs = ms(t);
+    const [l, r] = drain(synth(got)), synthMs = ms(t);
     const res = { match: bad < 0, want: tk.notes.length, got: got.length, bad, wantNote: tk.notes[bad], gotNote: got[bad], prepassMs: prepass, synthMs, samples: l.length, ua: navigator.userAgent };
     await post("/check", JSON.stringify(res));
     await post("/audio", new Blob([l, r]));
-    msg.textContent = `${res.match ? "MATCH" : "MISMATCH"} ${res.got}/${res.want}`;
+    document.title = `${res.match ? "MATCH" : "MISMATCH"} ${res.got}/${res.want}`;
   })();
   // #frames=15,45,75: draw those instants (seconds) and post each as a PNG.
   if (h.startsWith("#frames=")) (async () => {
     AA = 4; // as the reference render
+    screenOf(cv);
     reset(); last = first();
     for (const sec of h.slice(8).split(",").map(Number)) {
       last = advance(Math.round(sec * 60));
@@ -123,7 +166,7 @@ if (DEBUG) {
       const png = cv.toDataURL("image/png").split(",")[1];
       await post(`/frame?t=${sec}`, png);
     }
-    msg.textContent = "frames done";
+    document.title = "frames done";
   })();
   // #perf: ms per frame (sim + canvases + shader, waiting for the GPU) at each AA.
   if (h === "#perf") (async () => {
@@ -139,10 +182,8 @@ if (DEBUG) {
     for (let i = 0; i < 120; i++) tick(0);
     out.simOnly = ms(t) / 120;
     await post("/perf", JSON.stringify(out));
-    msg.textContent = "perf done";
+    document.title = "perf done";
   })();
-  // #play: the real path, started without a click (needs --autoplay-policy=no-user-gesture-required); reports after 20 s.
-  if (h === "#play") { go(); setTimeout(() => post("/play", JSON.stringify({ ...st, ctxTime: ctx.currentTime, state: ctx.state, outputLatency: ctx.outputLatency, composeLog: 0 })), 20000); }
   addEventListener("error", e => post("/error", String(e.error?.stack || e.message)));
   addEventListener("unhandledrejection", e => post("/error", String(e.reason?.stack || e.reason)));
 }

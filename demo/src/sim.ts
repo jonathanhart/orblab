@@ -402,10 +402,10 @@ export function tick(level: number) {
   k++;
   return out;
 }
-/** The sim, headless, to the end of the score: the notes it plays. */
-export function play() {
+/** The sim, headless, to the end of the score: yields its progress (0..1) as it goes and returns the notes it plays. */
+export function* play() {
   reset();
-  for (let i = 0; i < TICKS; i++) tick(0);
+  for (let i = 0; i < TICKS; i++) { tick(0); if (i % 270 == 0) yield i / TICKS; }
   keysRelease();
   return notes;
 }
