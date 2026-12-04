@@ -1,26 +1,30 @@
-// bun demo/build.ts [--debug] [--pack]
-// Writes demo/dist/track01.html: one self-contained file, no network requests.
-// --debug also writes track01.debug.html (adds the #check / #frames / #perf modes, see demo/verify.ts).
-// --pack also tries Roadroller (bunx) and writes track01.packed.html. The build fails if gzip is over the limit.
+// bun demo/build.ts [--debug] [--no-pack]
+// Writes demo/dist/track01.html: the release, one self-contained file (no network requests), the JS packed with
+// Roadroller so it unpacks itself at load. The build FAILS if that file on disk is over 16384 bytes (a 16K intro).
+//   dist/track01.plain.html   the same page unpacked, for comparison
+//   dist/track01.debug.html   (--debug) adds the #check / #frames / #perf modes, see demo/verify.ts
 import { brotliCompressSync, gzipSync } from "node:zlib";
 import { mkdir } from "node:fs/promises";
 
-const dir = import.meta.dir, LIMIT = 16384; // hard limit: gzip of the dist HTML (the launcher script lives outside it)
+const dir = import.meta.dir, LIMIT = 16384; // hard limit: bytes on disk of the release (the launcher script lives outside it)
 
 // The release's group name lives in demo/group.txt (gitignored), never in a tracked file.
 const GROUP = (await Bun.file(`${dir}/group.txt`).text().catch(() => "")).trim();
-Bun.spawnSync(["bun", `${dir}/tools/mkans.ts`]); // (re)writes the ANSI files, to dist/ when there is a group name
-const ansDir = GROUP ? `${dir}/dist` : dir;
+Bun.spawnSync(["bun", `${dir}/tools/mkans.ts`]); // (re)writes the ANSI files the launcher prints at exit
 
-/** ANSI -> the compact stream the page reads: every character is one cell, and "\x01" + fg (hex) + bg (digit) starts a colour run. */
-function compact(src: string) {
-  let fg = 7, bg = 0, bold = 0, out = "", cur = "";
-  for (let i = 0; i < src.length; i++) {
-    const ch = src[i];
-    if (ch == "\x1b") { const j = src.indexOf("m", i); for (const p of src.slice(i + 2, j).split(";")) { const n = +p; if (!n) fg = 7, bg = 0, bold = 0; else if (n == 1) bold = 1; else if (n < 38) fg = n - 30; else bg = n - 40; } i = j; }
-    else if (ch != "\r" && ch != "\n") { const c = "\x01" + (fg | bold * 8).toString(16) + bg; if (c != cur) out += cur = c; out += ch; }
-  }
-  return out;
+const KEEP = new Set(`float int bool void vec2 vec3 vec4 mat2 sampler2D const uniform attribute precision highp mediump lowp if else for return break continue discard out in inout true false
+  abs sign sqrt pow exp log sin cos acos floor fract mod min max clamp mix smoothstep length dot cross normalize reflect texture2D step main gl_FragCoord gl_FragColor gl_Position`.split(/\s+/));
+/** Shorten every GLSL name that is not a keyword, a built-in, a swizzle or a uniform (the page sets those by name). */
+function rename(src: string) {
+  const keep = new Set(KEEP);
+  for (const m of src.matchAll(/uniform[^;]*;/g)) for (const n of m[0].match(/[A-Za-z_]\w*/g)!) keep.add(n);
+  keep.add("p"); // the vertex attribute
+  const count = new Map<string, number>();
+  for (const m of src.matchAll(/(?<![\w.])[A-Za-z_]\w*/g)) if (!keep.has(m[0])) count.set(m[0], (count.get(m[0]) ?? 0) + 1);
+  const used = new Set(keep), map = new Map<string, string>();
+  const gen = function* () { for (const n of "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") yield n; for (const a of "abcdefghijklmnopqrstuvwxyz") for (const b of "abcdefghijklmnopqrstuvwxyz") yield a + b; }();
+  for (const [n] of [...count].sort((a, b) => b[1] * b[0].length - a[1] * a[0].length)) { let g; do g = gen.next().value!; while (used.has(g) || count.has(g) && !map.has(g) && false); used.add(g); map.set(n, g); }
+  return src.replace(/(?<![\w.])[A-Za-z_]\w*/g, n => map.get(n) ?? n);
 }
 
 /** GLSL: drop comments, collapse whitespace, trim number spellings (0.5 -> .5, 1.0 -> 1.). */
@@ -32,16 +36,31 @@ const glsl = (src: string) => src
   .replace(/(\d)\.0(?!\d)/g, "$1.")
   .replace(/(^|[^\w.])0\.(\d)/g, "$1.$2")
   .trim();
+const glslMin = (src: string) => rename(glsl(src));
 
 async function bundle(debug: boolean) {
   const r = await Bun.build({
     entrypoints: [`${dir}/src/main.ts`], minify: true, target: "browser", format: "iife",
     define: { DEBUG: String(debug) },
     plugins: [{ name: "demo", setup(b) {
-      b.onLoad({ filter: /\.glsl$/ }, async a => ({ contents: glsl(await Bun.file(a.path).text()), loader: "text" }));
+      // Knob names (S.count, S.flow...) are one-letter properties in the release: the sources stay readable.
+      b.onLoad({ filter: /src\/(sim|synth|main|score)\.ts$/ }, async a => {
+        let t = await Bun.file(a.path).text();
+        const keys = [...(/S: \{([^}]*)\}/.exec(await Bun.file(`${dir}/src/score.ts`).text())![1].matchAll(/(\w+):/g))].map(m => m[1]);
+        const short = new Map(keys.map((k, i) => [k, "abcdefghijklmnopqrsuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"[i]])); // (no "t": S.t is the clock)
+        t = t.replace(/\bS\.(\w+)/g, (m, k) => short.has(k) ? "S." + short.get(k) : m);
+        if (a.path.endsWith("score.ts")) t = t.replace(/S: \{([^}]*)\}/, (_, inner) => "S: {" + inner.replace(/(\w+):/g, (_m, k) => short.get(k) + ":") + "}").replace(/\[(\d+),"(\w+)"/g, (m, n, k) => `[${n},"${short.get(k) ?? k}"`);
+        // The engine's own field names (SEQ.stepN, AUD.bands...) likewise, in sim.ts only.
+        if (a.path.endsWith("sim.ts") && !process.env.NOSEQ) {
+          const names = "acc stepN bassHits kickT0 bassT0 bassDeg keyFrom keyTo keyDur bassKeyT0 keysOffT keysOffVel keysNote prevK prevC pend flashes ripples lastKick lowAvg lowPrev loud high bands raw".split(" ");
+          const sh = (i: number) => "$" + i.toString(36);
+          names.forEach((n, i) => { t = t.replace(new RegExp("(\\.|\\b)" + n + "(?=\\b)(?!\\()", "g"), (m, dot, off) => (dot == "." || /^\s*[:,}]|^: /.test(t.slice(off + m.length, off + m.length + 2)) ? dot + sh(i) : m)); });
+        }
+        return { contents: t, loader: "ts" };
+      });
+      b.onLoad({ filter: /\.glsl$/ }, async a => ({ contents: glslMin(await Bun.file(a.path).text()), loader: "text" }));
       for (const [ns, load] of Object.entries({
         group: async () => JSON.stringify(GROUP),
-        ans: async (n: string) => JSON.stringify(compact(await Bun.file(`${ansDir}/${n}.utf8.ans`).text())),
         font: async () => JSON.stringify(await font()),
       })) {
         b.onResolve({ filter: new RegExp(`^${ns}:`) }, a => ({ path: a.path.slice(ns.length + 1), namespace: ns }));
@@ -53,21 +72,17 @@ async function bundle(debug: boolean) {
   return (await r.outputs[0].text()).replace(/;\s*$/, "").replace(/<\/script/gi, "<\\/script");
 }
 
-/** Only the glyphs the page can print (every character in the sources and the art), packed as base64: 16 row bytes each. */
+/** Only the glyphs the page prints (the characters inside string literals of the screens), rows 2-14 only, as hex. */
 async function font() {
   const vga: Record<string, number[]> = await Bun.file(`${dir}/src/vga.json`).json();
-  let used = GROUP + (await Array.fromAsync(new Bun.Glob("src/*.ts").scan({ cwd: dir }), async p => Bun.file(`${dir}/${p}`).text())).join("");
-  for (const n of ["credits", "intro"]) used += await Bun.file(`${ansDir}/${n}.utf8.ans`).text();
-  const cs = [...new Set(used)].filter(c => c in vga).sort().join("");
-  return { c: cs, d: Buffer.from([...cs].flatMap(c => vga[c])).toString("base64") };
+  let used = GROUP + "0123456789%";
+  for (const f of ["art", "show", "main"]) for (const m of (await Bun.file(`${dir}/src/${f}.ts`).text()).matchAll(/"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)) used += m[1] ?? m[2];
+  const cs = [...new Set(used)].filter(c => c in vga && c.charCodeAt(0) < 127).sort().join("");
+  return { c: cs, d: [...cs].map(c => vga[c].slice(2, 15).map(b => b.toString(16).padStart(2, "0")).join("")).join("") };
 }
 
 const page = (js: string) =>
-  `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Orb Lab - Track 01</title>` +
-  `<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}` +
-  `canvas{position:fixed;inset:0;margin:auto;width:min(100vw,100vh);height:min(100vw,100vh)}` +
-  `#k{width:min(100vw,133.33vh);height:min(75vw,100vh);image-rendering:pixelated}</style>` +
-  `<canvas id=c width=480 height=480 hidden></canvas><canvas id=k width=720 height=400></canvas><script>${js}</script>`;
+  `<meta charset=utf-8><title>Track 01</title><style>body{margin:0;background:#000;overflow:hidden}canvas{position:fixed;inset:0;margin:auto;width:min(100vw,100vh);height:min(100vw,100vh)}#k{width:min(100vw,133vh);height:min(75vw,100vh);image-rendering:pixelated}</style><canvas id=c width=480 height=480 hidden></canvas><canvas id=k width=720 height=400></canvas><script>${js}</script>`;
 
 const kb = (n: number) => (n / 1024).toFixed(2) + " KB";
 function sizes(name: string, html: string) {
@@ -77,28 +92,25 @@ function sizes(name: string, html: string) {
 }
 
 await mkdir(`${dir}/dist`, { recursive: true });
-const js = await bundle(false), html = page(js);
-await Bun.write(`${dir}/dist/track01.html`, html);
-const gz = sizes("track01.html", html);
-console.log(`  limit ${kb(LIMIT)} gzip: ${gz <= LIMIT ? "ok" : "OVER THE LIMIT"}`);
-
+const js = await bundle(false), plain = page(js);
+await Bun.write(`${dir}/dist/track01.plain.html`, plain);
+sizes("track01.plain.html", plain);
 if (Bun.argv.includes("--debug")) {
   const dbg = page(await bundle(true));
   await Bun.write(`${dir}/dist/track01.debug.html`, dbg);
   sizes("track01.debug.html", dbg);
 }
 
-if (Bun.argv.includes("--pack")) {
-  // Roadroller: context-mixing packer for the JS; the page then unpacks itself at load.
+// Roadroller: a context-mixing packer for the JS; the page then unpacks itself at load.
+let release = plain;
+if (!Bun.argv.includes("--no-pack")) {
   const tmp = `${dir}/dist/.packme.js`;
   await Bun.write(tmp, js);
-  const p = Bun.spawnSync(["bunx", "roadroller", "-O2", tmp, "-o", `${tmp}.rr`], { stderr: "pipe", stdout: "pipe" });
-  if (p.exitCode) console.log("roadroller failed:", p.stderr.toString().slice(-500));
-  else {
-    const packed = page(await Bun.file(`${tmp}.rr`).text());
-    await Bun.write(`${dir}/dist/track01.packed.html`, packed);
-    sizes("track01.packed.html", packed);
-  }
+  const p = Bun.spawnSync(["bunx", "roadroller", "-O2", "-D", tmp, "-o", `${tmp}.rr`], { stderr: "pipe", stdout: "pipe" });
+  if (p.exitCode) { console.error("roadroller failed:", p.stderr.toString().slice(-500)); process.exit(1); }
+  release = page(await Bun.file(`${tmp}.rr`).text());
 }
-
-if (gz > LIMIT) { console.error(`FAIL: ${kb(gz)} gzip is over the ${kb(LIMIT)} limit`); process.exit(1); }
+await Bun.write(`${dir}/dist/track01.html`, release);
+const gz = sizes("track01.html (release)", release), disk = Buffer.byteLength(release);
+console.log(`  limit ${LIMIT} bytes on disk: ${disk <= LIMIT ? "ok, " + (LIMIT - disk) + " to spare" : "OVER BY " + (disk - LIMIT)}`);
+if (disk > LIMIT) { console.error(`FAIL: ${disk} bytes on disk is over the ${LIMIT} limit`); process.exit(1); }

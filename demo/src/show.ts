@@ -1,8 +1,7 @@
 // The text-mode parts of the demo, like a 90s PC demo: setup screen, loading, title card, BBS-style credits, exit to DOS.
 // Each stage is a promise that resolves when it is over; `h.key` is the current stage's input handler (keys and clicks).
-import { k, put, text, clear, screen, view, ansi, COLS } from "./textmode";
-import CREDITS from "ans:credits";
-import INTRO from "ans:intro";
+import { k, put, text, clear, screen, view, COLS } from "./textmode";
+import { credits as creditsArt, intro as introArt, SLOGAN, type Cell } from "./art";
 import GROUP from "group:name";
 
 export const h: { key?: (e: KeyboardEvent | MouseEvent) => void } = {};
@@ -27,15 +26,14 @@ export function setup() {
     screen(25);
     for (let y = 1; y < 24; y++) for (let x = 0; x < COLS; x++) put(x, y, "░", 9, 1);
     text(0, 0, " ".repeat(COLS), 0, 7); text(1, 0, TITLE, 0, 7); text(COLS - 6, 0, "Setup", 0, 7);
-    text(0, 24, " ".repeat(COLS), 0, 7); text(1, 24, "Up/Down: choose   Left/Right: next   Enter: start   Esc: quit to DOS", 0, 7);
+    text(0, 24, " ".repeat(COLS), 0, 7); text(1, 24, "Arrows: choose   Enter: start   Esc: quit", 0, 7);
     const X = 12, Y = 3, w = 56, hh = 16;
     for (let y = 0; y <= hh; y++) for (let x = 0; x <= w; x++) put(X + x, Y + y, " ", 0, 7);
     for (let y = 1; y <= hh + 1; y++) for (let x = 0; x < 2; x++) put(X + w + 1 + x, Y + y, " ", 7, 0); // shadow
     for (let x = 2; x <= w + 2; x++) put(X + x, Y + hh + 1, " ", 7, 0);
-    for (let x = 1; x < w; x++) { put(X + x, Y, "═", 15, 7); put(X + x, Y + hh, "═", 15, 7); }
-    for (let y = 1; y < hh; y++) { put(X, Y + y, "║", 15, 7); put(X + w, Y + y, "║", 15, 7); }
-    put(X, Y, "╔", 15, 7); put(X + w, Y, "╗", 15, 7); put(X, Y + hh, "╚", 15, 7); put(X + w, Y + hh, "╝", 15, 7);
-    text(X + 24, Y, " Setup ", 14, 7);
+    for (let x = 0; x <= w; x++) { put(X + x, Y, "▄", 7, 1); put(X + x, Y + hh, "▀", 7, 1); }
+    for (let y = 1; y < hh; y++) { put(X, Y + y, "▐", 7, 1); put(X + w, Y + y, "▌", 7, 1); }
+    text(X + 24, Y + 1, " Setup ", 14, 7);
     LISTS.forEach((list, g) => {
       const [x, y, hx, hy, name] = POS[g];
       text(hx, hy, name, 4, 7);
@@ -67,7 +65,7 @@ export function loading() {
   screen(25); clear();
   let y = 0;
   const line = (s: string, fg = 7) => { text(0, y++, s, fg); view(); return y - 1; };
-  line(TITLE, 15); line("-".repeat(TITLE.length), 8); y++;
+  line(TITLE, 15); y++;
   /** A bar on row `r`: p from 0 to 1, the leading edge shaded ░▒▓ into the solid part. */
   const bar = (r: number, p: number) => {
     const n = 32, f = p * n;
@@ -78,17 +76,17 @@ export function loading() {
 }
 
 // ---------- title card ----------
-const art = (src: string) => { const c = ansi(src); screen(c.length / COLS); c.forEach(([ch, f, b], i) => put(i % COLS, i / COLS | 0, ch, f, b)); return c.length / COLS; };
+const art = (c: Cell[]) => { screen(c.length / COLS); c.forEach(([ch, f, b], i) => put(i % COLS, i / COLS | 0, ch, f, b)); return c.length / COLS; };
 /** The title card: any key, a click, or six seconds. */
 export function intro() {
-  art(INTRO); view();
+  art(introArt(GROUP)); view();
   return new Promise<void>(res => { h.key = () => res(); setTimeout(res, 6000); });
 }
 
 // ---------- credits: the BBS way, 2400 baud ----------
 /** Characters arrive left to right, top to bottom at 240 a second, the screen scrolling with the cursor. */
 export function credits() {
-  const c = ansi(CREDITS), rows = c.length / COLS;
+  const c = creditsArt(GROUP), rows = c.length / COLS;
   screen(rows);
   let n = 0;
   return new Promise<void>(res => {
@@ -109,7 +107,7 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 /** Back at the prompt, the way a demo quit. Esc (or after a few seconds) calls `quit`; any other key runs it again. */
 export function dos(quit: () => void) {
   screen(25); clear();
-  const lines = ["", "Track 01 by Jonathan Hart", ...(GROUP ? [`${GROUP}: code, music and graphics`] : []), "watch from your ears, listen from your eyes", ""];
+  const lines = ["", "Track 01 by Jonathan Hart", ...(GROUP ? [`${GROUP}: code, music and graphics`] : []), SLOGAN, ""];
   lines.forEach((s, y) => text(0, y, s, 7));
   const py = lines.length;
   text(0, py, PROMPT, 7);

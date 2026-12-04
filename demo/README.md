@@ -1,11 +1,11 @@
 # Track 01 intro
 
-A size-coded demo of Track 01 that behaves like a 90s PC demo: a text-mode setup screen, a loading bar, a title card, the 90-second piece (sound and graphics generated in the browser), BBS-style ANSI credits, and an exit to a DOS prompt. One HTML file, under 16 KB gzipped, no network requests.
+A size-coded demo of Track 01 that behaves like a 90s PC demo: a text-mode setup screen, a loading bar, a title card, the 90-second piece (sound and graphics generated in the browser), BBS-style ANSI credits, and an exit to a DOS prompt. One HTML file of at most 16384 bytes on disk (a 16K intro: the JS is packed with Roadroller and unpacks itself), no network requests. `bun demo/build.ts` fails if the release is over.
 
 ## Run it
 
 ```sh
-bun demo/build.ts          # writes demo/dist/track01.html and fails if it is over 16 KB gzipped
+bun demo/build.ts          # writes demo/dist/track01.html (the packed release) and fails if it is over 16384 bytes
 demo/track01               # serve it, open it fullscreen in its own Chrome, quit back to the shell like a demo
 ```
 
@@ -22,9 +22,10 @@ Keys: Enter or click starts from the setup screen; arrows pick options; Esc quit
 
 ## Layout
 
+- `src/art.ts` draws the title card and the credits (frame, shade gradients, the big letters from a bitmap font) at runtime; `tools/mkans.ts` writes the same cells out as `.ans` files for the terminal.
 - `src/score.ts` is the whole piece (seed, start state, knob moves); `sim.ts` is the engine cut down to what Track 01 uses; `synth.ts` the stand-in synth; `hex.glsl` the field and the final composite.
 - `src/textmode.ts` and `show.ts` are the VGA text-mode renderer (9x16 cells, 16 colours, the IBM font for the glyphs used, block characters as exact patterns) and the screens. `src/vga.json` is the font (see `tools/mkfont.ts`).
-- `credits.ans` / `intro.ans` are real ANSI files (CP437, SGR, SAUCE); `*.utf8.ans` are the same in UTF-8 for `cat`. `bun demo/tools/mkans.ts` writes them. The words are in `CREDITS.md`.
+- `credits.ans` / `intro.ans` are real ANSI files (CP437, SGR, SAUCE) generated from `src/art.ts`; `*.utf8.ans` are the same in UTF-8 for `cat`. They are not shipped in the page.
 - The release's group name is kept out of tracked files: put it in `demo/group.txt` (gitignored) and the build adds it to the setup screen, title card, credits and exit text (the ANSI files then go to `demo/dist/`).
 
 ## Checks

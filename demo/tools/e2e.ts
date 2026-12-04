@@ -3,10 +3,10 @@
 // End to end through the real launcher and the real dist/track01.html, in a headless Chrome (so nothing takes over your
 // screen), driven over the DevTools protocol: setup > Enter > loading > title card > playback > Esc > credits > DOS > quit.
 // Screenshots go to demo/verify/shot-*.png; prints the launcher's exit code, whether Chrome is gone, and what it printed.
-const dir = import.meta.dir + "/..", out = `${dir}/verify`, PORT = 9333, natural = Bun.argv[2] == "natural";
+const dir = import.meta.dir + "/..", out = `${dir}/verify`, PORT = 9557, natural = Bun.argv[2] == "natural";
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const t0 = Date.now(), log = (s: string) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1).padStart(5)}s] ${s}`);
-const launcher = Bun.spawn([`${dir}/track01`], { env: { ...process.env, TRACK01_CHROME_FLAGS: `--headless=new --remote-debugging-port=${PORT} --window-size=1280,960` }, stdout: "pipe", stderr: "pipe" });
+const launcher = Bun.spawn([`${dir}/track01`], { env: { ...process.env, TRACK01_CHROME_FLAGS: `--remote-debugging-port=${PORT}` }, stdout: "pipe", stderr: "pipe" });
 const printed = new Response(launcher.stdout).text();
 
 let target: any;
@@ -23,7 +23,11 @@ const ev = async (expr: string) => (await cdp("Runtime.evaluate", { expression: 
 const playing = () => ev("!document.getElementById('c').hidden");
 
 await sleep(1500); await shot("1-setup");
-await key("Enter", 13); log("Enter");
+{ // click START (cell 38,15 of the 80x25 text screen) with a real mouse event
+  const r = await ev("(() => { const b = document.getElementById('k').getBoundingClientRect(); return [b.left + 38.5 / 80 * b.width, b.top + 15.5 / 25 * b.height]; })()");
+  for (const type of ["mousePressed", "mouseReleased"]) await cdp("Input.dispatchMouseEvent", { type, x: r[0], y: r[1], button: "left", clickCount: 1 });
+  log("clicked START at " + r.map(Math.round));
+}
 const tEnter = Date.now();
 await sleep(2000); await shot("2-loading");
 while (Date.now() - tEnter < 6500) await sleep(200);
@@ -41,7 +45,7 @@ log("waiting for the launcher to quit");
 const code = await launcher.exited;
 log(`launcher exited ${code}`);
 await sleep(3000);
-const alive = Bun.spawnSync(["pgrep", "-f", "track01-test-"]).stdout.toString().trim();
+const alive = Bun.spawnSync(["pgrep", "-f", "user-data-dir=.*track01-test-"]).stdout.toString().trim();
 console.log(`chrome processes left from the launcher's profile: ${alive ? alive.split("\n").length : 0}`);
 const text = await printed;
 await Bun.write(`${out}/launcher-stdout.ans`, text);
