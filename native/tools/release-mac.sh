@@ -5,9 +5,9 @@ out=${1:-$(dirname "$0")/../dist/TRACK01-native}; root=$(cd "$(dirname "$0")/.."
 CAP=; [ -n "$T1CAP" ] && CAP=-DT1CAP # the headless captures (--frame, --notes ...) are for tools/verify.sh only, never shipped
 w=/tmp/track01-test-release; rm -rf "$w"; mkdir -p "$w"
 bun tools/mkdata.ts >/dev/null || exit 1
-CF="${T1TEST:+-DT1TEST} $CAP -Oz -ffp-contract=off -std=gnu99 -Wno-deprecated-declarations -Ibuild -Icore -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-stack-protector -fvisibility=hidden -ffunction-sections -fdata-sections"
+CF="${T1TEST:+-DT1TEST} $CAP -Oz -ffp-contract=off -std=gnu99 -Wno-deprecated-declarations -Ibuild -Icore -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-stack-protector -fvisibility=hidden -ffunction-sections -fdata-sections -flto"
 /usr/bin/clang $CF -arch arm64 -o "$w/t" mac/mac.c core/demo.c core/tm.c core/art.c core/raster.c core/sim.c core/synth.c core/fdlibm.c \
-  -framework Cocoa -framework OpenGL -framework AudioToolbox -lm -Wl,-dead_strip -Wl,-x 2>&1 | grep -v "alignment"
+  -framework Cocoa -framework OpenGL -framework AudioToolbox -lm -Wl,-dead_strip -Wl,-x -Wl,-no_function_starts -Wl,-no_adhoc_codesign 2>&1 | grep -v "alignment"
 /usr/bin/strip -x "$w/t" && /usr/bin/codesign -s - -f "$w/t" 2>/dev/null || { echo "strip/sign failed"; exit 1; }
 echo "binary (stripped, signed): $(wc -c < "$w/t") B   gzip -9: $(gzip -9 -c "$w/t" | wc -c) B"
 [ -n "$BINONLY" ] && { cp "$w/t" "$out"; exit 0; } # BINONLY=1: stop after the signed binary (tools/verify.sh)
