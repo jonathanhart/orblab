@@ -13,12 +13,12 @@ echo "binary (stripped, signed): $(wc -c < "$w/t") B   gzip -9: $(gzip -9 -c "$w
 [ -n "$BINONLY" ] && { cp "$w/t" "$out"; exit 0; } # BINONLY=1: stop after the signed binary (tools/verify.sh)
 cat > "$w/head" <<'H'
 #!/bin/sh
-t=`mktemp -d "${TMPDIR:-/tmp}/track01-${TRACK01_TEST:+test-}XXXX"`||exit 1
-trap 'rm -rf "$t"' EXIT
-tail -n +@N@ "$0"|tar -xJf - -C "$t"||exit 1
-"$t/t"&c=$!
+t=`mktemp -d`||exit
+trap 'rm -rf $t' EXIT
+tail -n +8 "$0"|tar -xJf - -C $t||exit
+$t/t&c=$!
 trap 'kill $c;wait $c;exit 130' INT TERM HUP
-wait $c;exit $?
+wait $c;exit
 H
-n=$(( $(wc -l < "$w/head") + 1 )); sed "s/@N@/$n/" "$w/head" > "$out"; tar -cf - -C "$w" t | xz --arm64 --lzma2=preset=9e,lc=1,lp=2,pb=2 -c --format=xz --check=none >> "$out"; chmod 755 "$out"
+cp "$w/head" "$out"; tar -cf - -C "$w" t | xz --arm64 --lzma2=preset=9e,lc=1,lp=2,pb=2 -c --format=xz --check=none >> "$out"; chmod 755 "$out"
 echo "release $out: $(wc -c < "$out") bytes (limit 16384)"
