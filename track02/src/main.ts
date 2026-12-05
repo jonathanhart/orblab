@@ -37,7 +37,7 @@ for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXT
 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ZW, ZH, 0, gl.RGBA, gl.FLOAT, null);
 gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, zt, 0);
 const loc = (pr: WebGLProgram, n: string) => gl.getUniformLocation(pr, n);
-const fC = loc(field, "uC"), fS = loc(field, "uS"), vR = loc(view, "uRes"), vA = loc(view, "uA"), vH = loc(view, "uH"), vJ = loc(view, "uJ"), vQ = loc(view, "uQ");
+const fC = loc(field, "uC"), fS = loc(field, "uS"), vR = loc(view, "uRes"), vA = loc(view, "uA"), vH = loc(view, "uH"), vJ = loc(view, "uJ"), vQ = loc(view, "uQ"), vM = loc(view, "uM");
 gl.useProgram(view); gl.uniform1i(loc(view, "uZ"), 0); gl.uniform1i(loc(view, "uE"), 1); gl.uniform1i(loc(view, "uF"), 2);
 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
 // ---------- the equations: text drawn with Canvas2D into two small canvases, uploaded only when the line changes (never per frame) ----------
@@ -68,9 +68,13 @@ const EQ: [number, [string, number, number, number][]][] = [
   [16, [["−Σ cos(γ ln x) ≈ Λ(x)/√x", 20, 110, 90], ["Λ(p^{k}) = ln p", 20, 225, 80]]],
   [28, [["Z(t) = e^{iθ(t)} ζ(½ + it)", 20, 110, 90], ["Z(γ) = 0", 20, 225, 90]]],
   [40, [["x = 2 + 4·bar + step", 20, 110, 90], ["a hit where −Σ cos(γ ln x) > ½", 20, 225, 80]]],
-  [52, [["ζ(½ + iγ) = 0", 20, 150, 110]]],
+  [44, [["ζ(½ + iγ) = 0", 20, 150, 110]]],
+  [52, [["ζ(s) = Σ n^{−s}", 20, 150, 110]]],
 ];
-let ci = -1, tk = 0;
+// The look, by bar: [bar, look] with 0 mono-to-hues (the palette follows the zero count), 1 the phase wheel, 2 thermal, 3 the overexposed negative.
+// Each cut flickers between the old look and the new for 0.4 s and spikes the tearing and colour split, and lands on a bar line.
+const MODES = [[0, 0], [6, 1], [9, 2], [20, 1], [28, 0], [34, 2], [40, 1], [44, 3], [52, 0]];
+let ci = -1, tk = 0, mi = 0;
 
 // ---------- the piece's data, built at load ----------
 let P: Plan, hT: Float32Array, hV: Float32Array, hN: Float32Array, hi = 0, ji = 0;
@@ -88,19 +92,21 @@ function draw(T: number, n: number, fade = 1) {
   if (ci + 1 < EQ.length && EQ[ci + 1][0] * 16 * ST <= T) { while (ci + 1 < EQ.length && EQ[ci + 1][0] * 16 * ST <= T) ci++; eqs(EQ[ci][1]); }
   if (ji != tk && ji) { tk = ji; rho(ji, P.G[ji - 1]); }
   const Kc = P.kf[Math.min(NS * 4, T / ST * 4 | 0)];
+  while (mi + 1 < MODES.length && MODES[mi + 1][0] * 16 * ST <= T) mi++;
+  const ma = T - MODES[mi][0] * 16 * ST, look = ma < .4 && (ma * 18 | 0) & 1 ? MODES[Math.max(0, mi - 1)][1] : MODES[mi][1];
   const kick = bar >= 8 && bar < 52 && !(bar >= 40 && bar < 44);
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, ZW, ZH); gl.useProgram(field);
   gl.uniform3f(fC, tc, Math.ceil((tc + 24) / 4) + 14, 0); gl.uniform2f(fS, ZW, ZH); gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, n, n); gl.useProgram(view);
   gl.uniform2f(vR, n, n);
   gl.uniform4f(vA, T, tc, fade, kick ? T % beat : -1);
-  gl.uniform4f(vH, hage, hV[hi] || 0, hN[hi] || 0, bar >= 52 ? .5 : bar >= 44 || bar >= 32 && bar < 40 ? .25 : 0);
+  gl.uniform4f(vH, hage, hV[hi] || 0, hN[hi] || 0, Math.max(mi ? .9 * Math.exp(-ma / .25) : 0, bar >= 52 ? .5 : bar >= 44 || bar >= 32 && bar < 40 ? .25 : 0)); gl.uniform4f(vM, look, 0, 0, 0);
   gl.uniform4f(vQ, ci < 0 ? 0 : T - EQ[ci][0] * 16 * ST, ji ? jage : 99, Kc < 8 ? Math.max(1, Math.floor(Kc)) : 0, Math.min(1, Math.max(0, (bar - 43.5) * .5)) * Math.min(1, Math.max(0, (52.5 - bar) * .5)));
-  gl.uniform4f(vJ, jage, ji ? P.G[ji - 1] - tc : 0, Kc * .011, Math.min(1, Kc / 8)); // (the palette follows the zero count the music uses: hues join one per zero, drain as they leave)
+  gl.uniform4f(vJ, jage, ji ? P.G[ji - 1] - tc : 0, Kc * .011, Math.min(1, Kc / 8) * Math.min(1, Math.max(0, 1 - (bar - 52) / 3.5))); // (the palette follows the zero count the music uses: hues join one per zero, drain as they leave)
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 let size = 1080;
-const reset = () => { hi = ji = tk = 0; ci = -1; };
+const reset = () => { hi = ji = tk = mi = 0; ci = -1; };
 
 // ---------- the show ----------
 const pause = () => new Promise<void>(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });

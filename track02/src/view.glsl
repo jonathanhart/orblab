@@ -7,6 +7,7 @@ uniform vec4 uA; // time, camera t, fade, time since the last beat (-1: no kick 
 uniform vec4 uH; // time since the last prime hit, its strength, its number, the section's glitch floor
 uniform sampler2D uE,uF; // the equation lines, and the live rho ticker: Canvas2D text, uploaded when they change
 uniform vec4 uQ; // time since the equation changed, since the ticker changed
+//X uniform vec4 uM; // the look now (0 mono-to-hues, 1 phase wheel, 2 thermal, 3 negative)
 uniform vec4 uJ; // time since the last zero joined, its height above the camera, number of zeros, 0
 float hs(float n){return fract(sin(n*127.1)*43758.5);}
 vec4 Z(vec2 w){return texture2D(uZ,vec2((w.x+1.5)/3.,(w.y+4.)/28.));}
@@ -35,6 +36,7 @@ float H(vec2 w){return clamp(Z(w).x,-3.,3.)*.2;}
 //F }
 void main(){
   vec2 uv=(gl_FragCoord.xy-.5*uRes)/uRes.y;
+  //X float M=uM.x;
   float T=uA.x,g=max(uH.y*exp(-uH.x/.16),uH.w),bk=uA.w<0.?0.:exp(-uA.w/.14);
   float row=floor(uv.y*18.),blk=step(.55,hs(row*3.+uH.z+floor(T*3.)));
   uv.x+=(hs(row+uH.z*7.)-.5)*.4*g*blk;
@@ -54,14 +56,12 @@ void main(){
     float ph=atan(q.w,q.z)/3.14159*3.,dl=.015+.14*g;
     //P vec3 b=vec3(step(.5,fract(ph+dl)),step(.5,fract(ph)),step(.5,fract(ph-dl)));
     //P c=mix(vec3(.01,0,.04),mix(vec3(1,.04,.5),C1,step(.5,fract(ph*.5))),b)*l; // magenta and C1 take turns band by band: the phase's winding shows as two hues
-    //D c=mD(q.x,ph,l,dl,g,p.xz);
-    //E c=mE(q.x,ph,l,dl,1.,0.,0.);
-    //F c=mF(q.x,l,dl,g);
-    //G c=mE(q.x,ph,l,dl,uJ.w,uQ.z,uJ.z);if(uQ.w>0.)c=mix(c,mD(q.x,ph,l,dl,g,p.xz),uQ.w);
+    //DEFG c=SHADE;
+    //G if(uQ.w>0.&&MG)c=mix(c,mD(q.x,ph,l,dl,g,p.xz),uQ.w);
     //P c+=mix(vec3(1),C2,min(1.,g*2.))*(1.-smoothstep(.0,.05+.01*tt,abs(fract(q.x*.8+.5)-.5)))*.35; // contour lines turn C2 on a prime hit
     //P c*=smoothstep(-2.9,-2.3,q.x);
     //P c+=(C2+.25)*smoothstep(.2,0.,abs(q.x+2.5))*1.5; // the rings round the zeros
-    //E c+=vec3(1)*smoothstep(.2,0.,abs(q.x+2.5))*1.2;
+    //E if(RING)c+=vec3(1)*smoothstep(.2,0.,abs(q.x+2.5))*1.2;
     c+=vec3(1)*smoothstep(.02+.004*tt,0.,abs(p.x))*.9;
     float dz=uJ.y-0.0,f=exp(-uJ.x*4.)*exp(-(p.x*p.x*7.+(p.z-dz)*(p.z-dz)*.9));
     c+=mix(vec3(1),FL,.5)*f*2.;

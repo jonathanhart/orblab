@@ -28,15 +28,19 @@ const glsl = (src: string) => src
   .replace(/ ?([+-]) ?/g, (m, op, i, s) => (s[i - 1] === op || s[i + m.length] === op || /[a-z_\d.]e$/i.test(s.slice(0, i))) ? m : op)
   .replace(/(\d)\.0(?!\d)/g, "$1.").replace(/(^|[^\w.])0\.(\d)/g, "$1.$2").trim();
 
-// The landscape's colour. PAL picks it (default G):
-//   A B C  the magenta look with two more hues (C1: phase bands, C2: zero rings and prime-hit flashes): cyan+gold, violet-blue+lime, teal+coral
-//   D  the happy accident: an overexposed negative, black ink     E  the full phase wheel: domain colouring
-//   F  a heat camera, zeros ice-cold                              G  it evolves with the zeros: mono, then hues join one per zero, E at full, D at the climax, then it drains
-const HUES = ({ A: ["vec3(0,.85,1)", "vec3(1,.7,.1)"], B: ["vec3(.25,.15,1)", "vec3(.6,1,0)"], C: ["vec3(0,.8,.7)", "vec3(1,.4,.2)"] } as Record<string, string[]>)[process.env.PAL ?? "G"];
-const PAL = process.env.PAL ?? "G", WHITE = "vec3(.85,.93,1)", MAG = "vec3(1,.02,.42)";
-const KEEPS = HUES ? "P" : PAL == "G" ? "EDG" : PAL;
+// The landscape's colour. PAL picks it (default MIX):
+//   MIX  all of D E F G in one release, switched by the equation cues (the MODES table in main.ts), tears and flicker at each cut
+//   D the happy accident, an overexposed negative with black ink   E the full phase wheel   F a heat camera, zeros ice-cold
+//   G evolves with the zero count: mono, hues joining one per zero, then draining as they leave
+//   A B C  the magenta look with two more hues (C1: phase bands, C2: rings and hit flashes): cyan+gold, violet-blue+lime, teal+coral
+const HUES = ({ A: ["vec3(0,.85,1)", "vec3(1,.7,.1)"], B: ["vec3(.25,.15,1)", "vec3(.6,1,0)"], C: ["vec3(0,.8,.7)", "vec3(1,.4,.2)"] } as Record<string, string[]>)[process.env.PAL ?? ""];
+const PAL = process.env.PAL ?? "MIX", WHITE = "vec3(.85,.93,1)", MAG = "vec3(1,.02,.42)", MIX = PAL == "MIX";
+const KEEPS = HUES ? "P" : MIX ? "EDFGX" : PAL == "G" ? "EDG" : PAL;
+const SHADE: Record<string, string> = { G: "mE(q.x,ph,l,dl,uJ.w,uQ.z,uJ.z)", E: "mE(q.x,ph,l,dl,1.,0.,0.)", F: "mF(q.x,l,dl,g)", D: "mD(q.x,ph,l,dl,g,p.xz)" };
 const SUBS: [string, string][] = HUES ? [["C1", HUES[0]], ["C2", HUES[1]], ["FL", HUES[1]], ["FOG", "vec3(0)"], ["SKY", MAG]]
-  : [["FL", "vec3(1)"], ["FOG", PAL == "D" ? WHITE : PAL == "G" ? `mix(vec3(0),${WHITE},uQ.w)` : "vec3(0)"], ["SKY", PAL == "D" ? WHITE : PAL == "G" ? `mix(${MAG},${WHITE},uQ.w)` : PAL == "E" ? "hv(rd.y+T*.1)" : PAL == "F" ? "vec3(.5,.05,.2)" : MAG]];
+  : [["FL", "vec3(1)"], ["SHADE", MIX ? `M<.5?${SHADE.G}:M<1.5?${SHADE.E}:M<2.5?${SHADE.F}:${SHADE.D}` : SHADE[PAL]], ["RING", MIX ? "M<1.5" : "true"], ["MG", MIX ? "M<.5" : "true"],
+    ["FOG", MIX ? `mix(vec3(0),${WHITE},M>2.5?1.:uQ.w)` : PAL == "D" ? WHITE : PAL == "G" ? `mix(vec3(0),${WHITE},uQ.w)` : "vec3(0)"],
+    ["SKY", MIX ? `mix(${MAG},${WHITE},M>2.5?1.:uQ.w)` : PAL == "D" ? WHITE : PAL == "G" ? `mix(${MAG},${WHITE},uQ.w)` : PAL == "E" ? "hv(rd.y+T*.1)" : PAL == "F" ? "vec3(.5,.05,.2)" : MAG]];
 /** //XY lines of the shader belong to the palettes X and Y: kept (marker stripped) if one of them is in use, else dropped. */
 const pick = (s: string) => SUBS.reduce((t, [k, v]) => t.replace(new RegExp("\\b" + k + "\\b", "g"), v), s.replace(/^[ \t]*\/\/([A-Z]+) (.*)$/gm, (_, ks, l) => [...ks].some(k => KEEPS.includes(k)) ? l : ""));
 async function bundle(debug: boolean) {
