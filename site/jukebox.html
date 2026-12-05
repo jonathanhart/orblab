@@ -20,14 +20,14 @@ pre{margin:0;white-space:pre;font:inherit}
 ║</span>  <span class=t>▓▓▒▒░░ S Y N J A ░░▒▒▓▓</span>  <span class=d>jukebox v1.0</span>  <span class=c>║
 ╠═════════════════════════════════════════╣</span>
 <span id=list></span><span class=c>╚═════════════════════════════════════════╝</span>
- <span class=d>↑↓ pick   ENTER play   or type a command</span>
+ <span class=d>↑↓ pick   ENTER play   or type: load track 01</span>
 
 <span id=out></span><span id=p>C:\SYNJA&gt; <span id=typed></span><span id=cur>_</span></span></pre></div>
 <script>
 // The tracks. Add a line per new track; its page lives at /NN/.
 const T = [
-  ["01", "orb lattice", "16K", "1:30"],
-  ["02", "zeta zeros", "16K", "1:45"],
+  ["01", "orb lattice", "16K", "1:30", "orb lattice beads amber hex field rhodes first one"],
+  ["02", "zeta zeros", "16K", "1:45", "zeta zeros riemann hypothesis primes prime critical line math second two"],
   [null, "--- coming soon ---", "", ""],
 ];
 const list = document.getElementById("list"), typed = document.getElementById("typed"), out = document.getElementById("out");
@@ -47,16 +47,36 @@ function draw() {
 const say = s => { out.textContent = s + "\n"; };
 // The prompt is real (the series' easter egg, like the DOS screen at the end of each track): DIR, VER, CLS, HELP, a track number,
 // or anything else for the classic answer.
+// Intent, not just syntax: "load track 01", "play the zeta one", "run TRACK02.EXE", "start riemann", "surprise me" all work.
+const NUM = { ONE: 1, FIRST: 1, TWO: 2, SECOND: 2, THREE: 3, THIRD: 3 };
+const VERB = /^(LOAD|PLAY|RUN|START|OPEN|LAUNCH|GO|SHOW|WATCH|LISTEN|PUT|SPIN|CD|EXEC|BOOT)$/;
+const FILL = /^(UP|ON|ME|TO|THE|A|AN|PLEASE|PLZ|TRACK|TRACKS|SONG|TUNE|DEMO|INTRO|ONE|THAT|IT|LETS|LET|S|I|WANT|WANNA|HEAR|SEE|COULD|YOU|CAN|EXE|COM|BAT|NUMBER|NO)$/;
+const live = () => T.filter(t => t[0]);
+function intent(u) {
+  const w = u.replace(/[^A-Z0-9 ]/g, " ").replace(/TRACK(\d+)/g, "TRACK $1").split(/\s+/).filter(Boolean);
+  if (!w.length) return null;
+  if (w.some(x => /^(RANDOM|SURPRISE|SHUFFLE|ANY|WHATEVER)$/.test(x))) return live()[Math.floor(Math.random() * live().length)];
+  if (w.some(x => /^(LATEST|NEWEST|NEW|LAST)$/.test(x))) return live()[live().length - 1];
+  const pick = n => live().find(t => +t[0] === n);
+  for (const x of w) if (/^\d+$/.test(x) && pick(+x)) return pick(+x);        // digits win: "01", "track 2"
+  const words = w.filter(x => !VERB.test(x) && !FILL.test(x));
+  let best = null, score = 0;                                                    // then names: "zeta", "the orb one"
+  for (const t of live()) { const k = (t[4] || t[1]).toUpperCase().split(" "); const sc = words.filter(x => x.length > 2 && k.some(y => y.startsWith(x))).length; if (sc > score) { best = t; score = sc; } }
+  if (best) return best;
+  for (const x of w) if (NUM[x] && pick(NUM[x])) return pick(NUM[x]);           // then number words: "play two"
+  return null;
+}
 function run(c) {
   const u = c.trim().toUpperCase();
   if (!u) return;
-  const hit = T.find(t => t[0] && (u === t[0] || u === "TRACK" + t[0] || u === String(+t[0])));
-  if (hit) return play(hit[0]);
-  if (u === "DIR") return say(T.filter(t => t[0]).map(t => "TRACK" + t[0] + "    EXE   " + t[2] + "   " + t[1]).join("\n") + "\n        " + T.filter(t => t[0]).length + " file(s)");
+  if (u === "DIR" || u === "LS" || u === "LIST") return say(live().map(t => "TRACK" + t[0] + "    EXE   " + t[2] + "   " + t[1]).join("\n") + "\n        " + live().length + " file(s)");
   if (u === "VER") return say("SYNJA-DOS Version 1.0   (c) synja");
-  if (u === "CLS") return say("");
-  if (u === "HELP") return say("01, 02 ... play a track    DIR  list    VER  version    CLS  clear");
+  if (u === "CLS" || u === "CLEAR") return say("");
+  if (u === "HELP" || u === "?") return say("type what you want: \"load track 01\", \"play zeta\", \"run TRACK02\", \"surprise me\"\nDIR  list    VER  version    CLS  clear");
   if (u === "SYNJA") return say("watch from your ears, listen from your eyes");
+  if (u === "EXIT" || u === "QUIT") return say("there is no escape from the jukebox. pick a track.");
+  const hit = intent(u);
+  if (hit) { say("Loading TRACK" + hit[0] + ".EXE  (" + hit[1] + ") ..."); return setTimeout(() => play(hit[0]), 450); }
   say("Bad command or file name");
 }
 addEventListener("keydown", e => {
