@@ -8,7 +8,7 @@ await mkdir(`${dir}/takes`, { recursive: true });
 
 const server = Bun.serve({
   hostname: "127.0.0.1",
-  port: 4321,
+  port: +(process.env.PORT ?? 4321), // PORT=4331 bun serve.ts: a second checkout can run beside the first
   async fetch(req) {
     const path = new URL(req.url).pathname;
     if (req.method === "POST") {

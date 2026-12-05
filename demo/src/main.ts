@@ -6,6 +6,7 @@ import FS from "./hex.glsl";
 import ORB from "./orb.glsl";
 import { h, opts, setup, loading, intro, credits, dos } from "./show";
 import { k } from "./textmode";
+//#site import { eqInit, eqUp } from "./eq";
 
 declare const DEBUG: boolean;
 
@@ -48,6 +49,7 @@ const fboA = target(0), fboFL = target(1), fboL = target(3), fboC = target(4, 25
 tex(2, TW, 4, gl.FLOAT, gl.NEAREST);
 use(field); [0, 1].forEach(i => gl.uniform1i(gl.getUniformLocation(field, i ? "uFL" : "uOrb"), i));
 const cells = (i: number) => gl.uniform1i(gl.getUniformLocation(field, "uCell"), i); // the cell map (unit 4); while it is the render target the sampler points elsewhere
+//#site use(field); eqInit(gl, field); // the equation overlay (eq.ts): its texture on unit 5
 use(orb); gl.uniform1i(gl.getUniformLocation(orb, "uD"), 2);
 const layer = (i: number) => gl.uniform1i(gl.getUniformLocation(orb, "uL"), i); // the threads' layer (unit 3); while it is the render target the sampler points elsewhere
 layer(3);
@@ -98,6 +100,7 @@ function show(fade = 1) {
   u("uRes", W2, W2); u("uT", t); u("uHitT", hitT()); u("uAA", AA); u("uKey", fieldKeyDeg());
   u("uVoices", ...keysGlow(t)); u("uRibY", ...rib.y); u("uRibK", ...rib.k); u("uBeat", rib.beat); u("uPluck", ...plucks()); u("uKick", kickT());
   u("uBright", 0.75 * S.bass); u("uSpin", fieldSpin(t)/*s+ dr[0]*/); u("uPitch", fieldPitch(t)/*s+ dr[1]*/); u("uRoll", roll(t)); u("uCam", ...fieldCam(t)); u("uFade", fade); u("uRay", rayZoom(), S.rayGain);
+  //#site eqUp(gl, tickNow() / 60);
   cells(0); u("uCp", 1); gl.bindFramebuffer(gl.FRAMEBUFFER, fboC); gl.viewport(0, 0, 256, 128); gl.drawArrays(gl.TRIANGLES, 0, 3);
   cells(4); u("uCp", 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W2, W2); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
@@ -250,7 +253,7 @@ if (!DEBUG || !location.hash) main();
 
 // ---------- checks, only in the debug build ----------
 if (DEBUG) {
-  const LISTEN = "http://127.0.0.1:4322", h = location.hash;
+  const LISTEN = "http://127.0.0.1:" + (new URLSearchParams(location.search).get("lp") ?? 4322), h = location.hash;
   const post = (path: string, body: BodyInit) => fetch(LISTEN + path, { method: "POST", body });
   const ms = (t: number) => Math.round((performance.now() - t) * 10) / 10;
   if (h === "#check") (async () => {

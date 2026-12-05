@@ -6,6 +6,7 @@ uniform sampler2D uOrb, uFL; // the orb's trail buffer (grey, before the palette
 uniform vec2 uRay;   // the rays: zoom per pass, gain
 uniform float uFade, uCp; uniform sampler2D uCell;   // uCp: this pass fills the cell cache instead of drawing
 uniform vec4 uPluck; uniform float uKick;   // when each chord voice was struck, when the kick hit
+//#site uniform sampler2D uEq; uniform float uE[9];   // the equation overlay (site build only, see eq.ts): its texture, and each row's opacity
 vec2 gPivot;   // the field point under the centre of the screen: the field turns about it
 // A field of solid hexagonal prisms, each tilted as one rigid body, ray traced exactly.
 // Every prism tilts to follow one smooth surface, so the field moves like a fabric.
@@ -247,4 +248,8 @@ void main() {
   vec4 f = texture2D(uFL, q);
   float r = step(f.g * 2.0, f.r); // the red boxes add light; the green ones lie over the top
   gl_FragColor = vec4(mix(col * (1.0 - f.a) + f.rgb, col + f.rgb * 1.6, r) * uFade, 1.0);
+  // The equations (site build): nine rows of 16 px in the top left of a 480 px picture, premultiplied, over everything; row i has opacity uE[i].
+  //#site vec2 eq = vec2(gl_FragCoord.x / uRes.x * 480.0 - 10.0, (1.0 - gl_FragCoord.y / uRes.y) * 480.0 - 12.0) / vec2(480.0, 144.0); float ea = 0.0;
+  //#site for (int i = 0; i < 9; i++) if (floor(eq.y * 9.0) == float(i)) ea = uE[i];
+  //#site if (eq.x >= 0.0 && eq.x < 1.0 && eq.y >= 0.0 && eq.y < 1.0) gl_FragColor.rgb = gl_FragColor.rgb * (1.0 - texture2D(uEq, eq).a * ea * uFade) + texture2D(uEq, eq).rgb * ea * uFade;
 }

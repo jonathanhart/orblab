@@ -43,3 +43,11 @@ and on release it eases back to the scripted camera in about a second. The field
 Only during the piece; keys still skip, clicks still start. The 16K release has none of this: `main.ts` marks the site-only code (`//#site-begin`
 .. `//#site-end`, `//#site <code>`, `/*s<code>*/`) and `build.ts` leaves it out of the release bundle, which is byte-for-byte the same JS as before.
 `bun demo/tools/dragtest.ts` drives the drag with real input events from a headless Chrome (needs `--site --debug` and `bun serve.ts`).
+
+## The equations
+
+`EQUATIONS.md` derives what the piece computes (the clock, the bead lattice and its motion, the plane-crossing rule, the hex field, the bass, the chords, the kick), each tied to the code. `bun demo/tools/eqcheck.ts` (about 20 s, no browser) proves it:
+it writes every equation out again from the document, runs the sim for the whole 90 s and compares. The site build also typesets them on the picture as each becomes audible (`src/eq.ts`, drawn with Canvas2D into a small texture once per change,
+composited in `hex.glsl`'s last pass; the `//#site` marks now also work in `sim.ts` and `hex.glsl`). The 16K release does not carry them: even one static line costs about 260 bytes against the ~40 free, the whole overlay about 1.5 KB.
+
+To run `verify.ts` beside another checkout: `PORT=4331 bun serve.ts`, then `SERVE_PORT=4331 LISTEN_PORT=4332 bun demo/verify.ts ...`.
