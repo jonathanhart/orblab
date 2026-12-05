@@ -37,10 +37,9 @@ const HUES = ({ A: ["vec3(0,.85,1)", "vec3(1,.7,.1)"], B: ["vec3(.25,.15,1)", "v
 const PAL = process.env.PAL ?? "MIX", WHITE = "vec3(.85,.93,1)", MAG = "vec3(1,.02,.42)", MIX = PAL == "MIX";
 const KEEPS = HUES ? "P" : MIX ? "EDFGX" : PAL == "G" ? "EDG" : PAL;
 const SHADE: Record<string, string> = { G: "mE(q.x,ph,l,dl,uJ.w,uQ.z,uJ.z)", E: "mE(q.x,ph,l,dl,1.,0.,0.)", F: "mF(q.x,l,dl,g)", D: "mD(q.x,ph,l,dl,g,p.xz)" };
-const SUBS: [string, string][] = HUES ? [["C1", HUES[0]], ["C2", HUES[1]], ["FL", HUES[1]], ["FOG", "vec3(0)"], ["SKY", MAG]]
+const SUBS: [string, string][] = HUES ? [["C1", HUES[0]], ["C2", HUES[1]], ["FL", HUES[1]], ["WH", "0."], ["SA", "1."]]
   : [["FL", "vec3(1)"], ["SHADE", MIX ? `M<.5?${SHADE.G}:M<1.5?${SHADE.E}:M<2.5?${SHADE.F}:${SHADE.D}` : SHADE[PAL]], ["RING", MIX ? "M<1.5" : "true"], ["MG", MIX ? "M<.5" : "true"],
-    ["FOG", MIX ? `mix(vec3(0),${WHITE},M>2.5?1.:uQ.w)` : PAL == "D" ? WHITE : PAL == "G" ? `mix(vec3(0),${WHITE},uQ.w)` : "vec3(0)"],
-    ["SKY", MIX ? `mix(${MAG},${WHITE},M>2.5?1.:uQ.w)` : PAL == "D" ? WHITE : PAL == "G" ? `mix(${MAG},${WHITE},uQ.w)` : PAL == "E" ? "hv(rd.y+T*.1)" : PAL == "F" ? "vec3(.5,.05,.2)" : MAG]];
+    ["WH", MIX ? "(M>2.5?1.:uQ.w)" : PAL == "D" ? "1." : PAL == "G" ? "uQ.w" : "0."], ["SA", MIX ? "(M<.5?.4+.6*uJ.w:1.)" : PAL == "G" ? ".4+.6*uJ.w" : "1."]];
 /** //XY lines of the shader belong to the palettes X and Y: kept (marker stripped) if one of them is in use, else dropped. */
 const pick = (s: string) => SUBS.reduce((t, [k, v]) => t.replace(new RegExp("\\b" + k + "\\b", "g"), v), s.replace(/^[ \t]*\/\/([A-Z]+) (.*)$/gm, (_, ks, l) => [...ks].some(k => KEEPS.includes(k)) ? l : ""));
 async function bundle(debug: boolean) {

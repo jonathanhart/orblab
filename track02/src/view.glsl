@@ -34,6 +34,21 @@ float H(vec2 w){return clamp(Z(w).x,-3.,3.)*.2;}
 //F   float x=clamp((h+2.2)/4.4,0.,1.)+.3*g;x=mix(x,floor(x*8.)/8.,.5)*(.7+.5*l);
 //F   return mix(vec3(ht(x+dl).x,ht(x).y,ht(x-dl).z),vec3(0,.9,1)*(.4+l),smoothstep(-1.9,-2.5,h))+vec3(g)*.4;
 //F }
+// The sky: cobalt overhead to a pale glowing cyan-white at the horizon, nebula wisps (three octaves of warped sines), sparse twinkling stars and an
+// aurora band that pulses with the kick and the zero joins. A prime hit brightens and shifts its hue; wh blows it toward white; sa desaturates it.
+vec3 sk(vec3 d,float T,float g,float p,float wh,float sa){
+  float y=clamp(d.y*2.2+.2,0.,1.);
+  vec3 c=mix(vec3(.8,.97,1),vec3(.03,.2,1),pow(y,.55));
+  vec2 q=d.xy/(d.z+.7)*2.+vec2(T*.02,0);float n=0.,a=.5;
+  for(int i=0;i<3;i++){q=vec2(q.x*1.6-q.y*1.2,q.x*1.2+q.y*1.6)+1.3;n+=a*sin(q.x+sin(q.y+T*.1));a*=.5;}
+  c+=vec3(.5,.25,1)*smoothstep(0.,.7,n)*.3*y;
+  c+=vec3(.2,1,.8)*exp(-pow((y-.55-.06*sin(d.x*6.+T*.6))*8.,2.))*(.2+.5*p);
+  vec2 s=floor(d.xy/(d.z+.8)*70.);float h=hs(s.x*13.+s.y*57.);
+  c+=step(.985,h)*(.5+.5*sin(T*7.+h*60.))*y*y;
+  c=mix(c,c.zyx*vec3(1,.8,1),.35*g)*(1.+.5*g);
+  c=mix(c,vec3(.9,.97,1),wh*.65);
+  return mix(vec3(dot(c,vec3(.33))),c,sa);
+}
 void main(){
   vec2 uv=(gl_FragCoord.xy-.5*uRes)/uRes.y;
   //X float M=uM.x;
@@ -43,12 +58,12 @@ void main(){
   float roll=.06*sin(T*.37)+(hs(uH.z)-.5)*.3*g*g,cr=cos(roll),sr=sin(roll);
   uv=vec2(uv.x*cr-uv.y*sr,uv.x*sr+uv.y*cr);
   vec3 ro=vec3(.55*sin(T*.21)+(hs(uH.z+2.)-.5)*.3*g,1.15-.22*bk,-3.2),rd=normalize(vec3(uv,1.15+.5*g*g));
-  float cp=cos(.34),sp=sin(.34);rd=vec3(rd.x,rd.y*cp-rd.z*sp,rd.y*sp+rd.z*cp);
+  float cp=cos(.2),sp=sin(.2);rd=vec3(rd.x,rd.y*cp-rd.z*sp,rd.y*sp+rd.z*cp);
   float tt=.2;vec3 p;
   for(int i=0;i<72;i++){p=ro+rd*tt;float d=p.y-H(p.xz);if(d<.003*tt||tt>24.)break;tt+=max(.02,d*.5);}
-  vec3 c;
+  vec3 c,S=sk(rd,T,g,bk*.7+exp(-uJ.x*3.)*.6,WH,SA);
   if(tt>=24.){
-    c=SKY*exp(-pow(rd.y*9.+.3,2.))*.7;
+    c=S;
   }else{
     float e=.035;vec4 q=Z(p.xz);
     vec3 n=normalize(vec3(H(p.xz-vec2(e,0))-H(p.xz+vec2(e,0)),2.*e,H(p.xz-vec2(0,e))-H(p.xz+vec2(0,e))));
@@ -65,15 +80,15 @@ void main(){
     c+=vec3(1)*smoothstep(.02+.004*tt,0.,abs(p.x))*.9;
     float dz=uJ.y-0.0,f=exp(-uJ.x*4.)*exp(-(p.x*p.x*7.+(p.z-dz)*(p.z-dz)*.9));
     c+=mix(vec3(1),FL,.5)*f*2.;
-    c=mix(FOG,c,exp(-tt*.11))*smoothstep(1.7,1.2,abs(p.x));
+    c=mix(S,c,exp(-tt*.11)*smoothstep(1.7,1.2,abs(p.x)));
   }
   if(uA.w>=0.&&hs(uH.z)>.8&&g>.8&&uH.x<.07)c=1.-c;
-  c*=1.-.5*dot(uv,uv)*2.;
+  c*=1.-.3*dot(uv,uv);
   vec2 sc=gl_FragCoord.xy/uRes;
   // the equations: a dark terminal panel over the top of the picture, the text typed on with a block cursor, split in colour and torn in rows on every hit
   vec2 e=vec2((sc.x-.05)/.9,(sc.y-.74)/.225),f=vec2((sc.x-.04)/.5,(sc.y-.03)/.0625);
-  c*=1.-.6*step(.72,sc.y)*step(sc.y,.975)*step(.03,sc.x)*step(sc.x,.97);
-  c*=1.-.6*step(.02,sc.y)*step(sc.y,.1)*step(.03,sc.x)*step(sc.x,.56);
+  c*=1.-.75*step(.72,sc.y)*step(sc.y,.975)*step(.03,sc.x)*step(sc.x,.97);
+  c*=1.-.75*step(.02,sc.y)*step(sc.y,.1)*step(.03,sc.x)*step(sc.x,.56);
   float rw=floor(e.y*14.),tr=step(.5,hs(rw+uH.z))*(hs(rw*5.+uH.z)-.5)*.1*g,rv=uQ.x*1.5,dd=.002+.02*g+.05*exp(-uQ.x*4.);
   e.x+=tr;
   vec3 te=vec3(0);
