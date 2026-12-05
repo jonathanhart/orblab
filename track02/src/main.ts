@@ -2,7 +2,7 @@
 // The picture is two GPU passes per frame and nothing else: a small float texture of zeta(s) over the window ahead of the camera (field.glsl),
 // then the landscape (view.glsl). The JS per frame sets a dozen uniforms from precomputed arrays; it allocates nothing.
 import { zeros } from "./zeta";
-import { plan, synth, camT, SR, ST, DUR, NS, type Plan } from "./music";
+import { plan, synth, camT, SR, ST, DUR, NS, LAYOUT, type Plan } from "./music";
 import FIELD from "./field.glsl";
 import VIEW from "./view.glsl";
 import { h, opts, setup, loading, intro, credits, dos } from "./show";
@@ -37,7 +37,7 @@ for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXT
 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ZW, ZH, 0, gl.RGBA, gl.FLOAT, null);
 gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, zt, 0);
 const loc = (pr: WebGLProgram, n: string) => gl.getUniformLocation(pr, n);
-const fC = loc(field, "uC"), fS = loc(field, "uS"), vR = loc(view, "uRes"), vA = loc(view, "uA"), vH = loc(view, "uH"), vJ = loc(view, "uJ"), vQ = loc(view, "uQ"), vM = loc(view, "uM");
+const fC = loc(field, "uC"), fS = loc(field, "uS"), vR = loc(view, "uRes"), vA = loc(view, "uA"), vH = loc(view, "uH"), vJ = loc(view, "uJ"), vQ = loc(view, "uQ"), vM = loc(view, "uM"), vL = loc(view, "uL"), vK = loc(view, "uK");
 gl.useProgram(view); gl.uniform1i(loc(view, "uZ"), 0); gl.uniform1i(loc(view, "uE"), 1); gl.uniform1i(loc(view, "uF"), 2);
 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
 // ---------- the equations: text drawn with Canvas2D into two small canvases, uploaded only when the line changes (never per frame) ----------
@@ -48,17 +48,19 @@ const text2d = (w: number, hh: number, unit: number) => {
   for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
   const x = c.getContext("2d")!; x.fillStyle = "#fff"; x.textBaseline = "alphabetic";
   gl.activeTexture(gl.TEXTURE0);
-  return (lines: [string, number, number, number][]) => { // [text, x, baseline y, size]; x^{sup} and x_{sub} are laid out here
+  return (lines: [string, number, number, number][], al = -1) => { // [text, x, baseline y, size]; x^{sup} and x_{sub} are laid out here; al: -1 left, 1 right, 0 centred
     x.clearRect(0, 0, w, hh);
-    for (let [s, px, py, z] of lines) for (const g of s.split(/([\^_]\{[^}]*\})/)) {
-      const u = g[1] == "{", q = u ? g.slice(2, -1) : g, sz = u ? z * .62 : z;
-      x.font = sz + "px Times,serif"; x.fillText(q, px, py + (u ? (g[0] == "^" ? -.4 : .22) * z : 0)); px += x.measureText(q).width;
+    for (let [s, px, py, z] of lines) {
+      const parts = s.split(/([\^_]\{[^}]*\})/).map(g => { const u = g[1] == "{"; return [u ? g.slice(2, -1) : g, u ? z * .62 : z, u ? (g[0] == "^" ? -.4 : .22) * z : 0] as const; });
+      let wd = 0; for (const [q, sz] of parts) { x.font = sz + "px Times,serif"; wd += x.measureText(q).width; }
+      if (al >= 0) px = al ? w - px - wd : (w - wd) / 2;
+      for (const [q, sz, dy] of parts) { x.font = sz + "px Times,serif"; x.fillText(q, px, py + dy); px += x.measureText(q).width; }
     }
     gl.activeTexture(gl.TEXTURE0 + unit); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.activeTexture(gl.TEXTURE0);
   };
 };
 const eqs = text2d(1024, 256, 1), tick = text2d(512, 64, 2);
-const rho = (k: number, g: number) => tick([[`ρ_{${k}} = ½ + ${g.toFixed(6)}i`, 8, 46, 40]]);
+const rho = (k: number, g: number, al: number) => tick([[`ρ_{${k}} = ½ + ${g.toFixed(6)}i`, 8, 46, 40]], al);
 // [bar, lines]: each equation appears when its idea is heard
 const EQ: [number, [string, number, number, number][]][] = [
   [0.7, [["ζ(s) = Σ n^{−s}", 20, 150, 110]]],
@@ -74,7 +76,7 @@ const EQ: [number, [string, number, number, number][]][] = [
 // The look, by bar: [bar, look] with 0 mono-to-hues (the palette follows the zero count), 1 the phase wheel, 2 thermal, 3 the overexposed negative.
 // Each cut flickers between the old look and the new for 0.4 s and spikes the tearing and colour split, and lands on a bar line.
 const MODES = [[0, 0], [6, 1], [9, 2], [20, 1], [28, 0], [34, 2], [40, 1], [44, 3], [52, 0]];
-let ci = -1, tk = 0, mi = 0;
+let ci = -1, tk = 0, mi = 0, li = -1;
 
 // ---------- the piece's data, built at load ----------
 let P: Plan, hT: Float32Array, hV: Float32Array, hN: Float32Array, hi = 0, ji = 0;
@@ -89,8 +91,15 @@ function draw(T: number, n: number, fade = 1) {
   while (ji < P.join.length && P.join[ji] <= T) ji++;
   const tc = camT(P, T), bar = T / (16 * ST), beat = 4 * ST;
   const hage = T >= hT[hi] ? T - hT[hi] : 99, jage = ji ? T - P.join[ji - 1] : 99;
-  if (ci + 1 < EQ.length && EQ[ci + 1][0] * 16 * ST <= T) { while (ci + 1 < EQ.length && EQ[ci + 1][0] * 16 * ST <= T) ci++; eqs(EQ[ci][1]); }
-  if (ji != tk && ji) { tk = ji; rho(ji, P.G[ji - 1]); }
+  // the equation panel hops side and row at every changeup (LAYOUT), the ticker takes the opposite corner, and the picture leans away from the panel
+  const ci0 = ci, li0 = li;
+  while (ci + 1 < EQ.length && EQ[ci + 1][0] * 16 * ST <= T) ci++;
+  while (li + 1 < LAYOUT.length && LAYOUT[li + 1][0] * 16 * ST <= T) li++;
+  const [lb, sd, row] = LAYOUT[Math.max(li, 0)], W = sd ? .74 : .98, ts = sd || -1, tl = li < 0 ? 0 : lb * 16 * ST;
+  if (ci >= 0 && (ci != ci0 || li != li0)) eqs(EQ[ci][1], sd);
+  if (ji && (ji != tk || li != li0)) { tk = ji; rho(ji, P.G[ji - 1], -ts); }
+  const lean = (li > 0 ? -LAYOUT[li - 1][1] : 0) + (-sd - (li > 0 ? -LAYOUT[li - 1][1] : 0)) * (1 - Math.exp(-(T - tl) * 4));
+  const qa = T - Math.max(tl, ci < 0 ? 0 : EQ[ci][0] * 16 * ST);
   const Kc = P.kf[Math.min(NS * 4, T / ST * 4 | 0)];
   while (mi + 1 < MODES.length && MODES[mi + 1][0] * 16 * ST <= T) mi++;
   const ma = T - MODES[mi][0] * 16 * ST, look = ma < .4 && (ma * 18 | 0) & 1 ? MODES[Math.max(0, mi - 1)][1] : MODES[mi][1];
@@ -100,13 +109,14 @@ function draw(T: number, n: number, fade = 1) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, n, n); gl.useProgram(view);
   gl.uniform2f(vR, n, n);
   gl.uniform4f(vA, T, tc, fade, kick ? T % beat : -1);
-  gl.uniform4f(vH, hage, hV[hi] || 0, hN[hi] || 0, Math.max(mi ? .9 * Math.exp(-ma / .25) : 0, bar >= 52 ? .5 : bar >= 44 || bar >= 32 && bar < 40 ? .25 : 0)); gl.uniform4f(vM, look, 0, 0, 0);
-  gl.uniform4f(vQ, ci < 0 ? 0 : T - EQ[ci][0] * 16 * ST, ji ? jage : 99, Kc < 8 ? Math.max(1, Math.floor(Kc)) : 0, Math.min(1, Math.max(0, (bar - 43.5) * .5)) * Math.min(1, Math.max(0, (52.5 - bar) * .5)));
+  gl.uniform4f(vH, hage, hV[hi] || 0, hN[hi] || 0, Math.max(mi ? .9 * Math.exp(-ma / .25) : 0, li > 0 ? .9 * Math.exp(-(T - tl) / .25) : 0, bar >= 52 ? .5 : bar >= 44 || bar >= 32 && bar < 40 ? .25 : 0)); gl.uniform4f(vM, look, lean, 0, 0);
+  gl.uniform4f(vL, sd < 0 ? .03 : sd ? .97 - W : (1 - W) / 2, row == 1 ? .965 - W / 4 : row ? .5 - W / 8 : .12, W, 0); gl.uniform4f(vK, ts > 0 ? .46 : .04, row == 1 ? .03 : .9, 0, 0);
+  gl.uniform4f(vQ, qa, ji ? jage : 99, Kc < 8 ? Math.max(1, Math.floor(Kc)) : 0, Math.min(1, Math.max(0, (bar - 43.5) * .5)) * Math.min(1, Math.max(0, (52.5 - bar) * .5)));
   gl.uniform4f(vJ, jage, ji ? P.G[ji - 1] - tc : 0, Kc * .011, Math.min(1, Kc / 8) * Math.min(1, Math.max(0, 1 - (bar - 52) / 3.5))); // (the palette follows the zero count the music uses: hues join one per zero, drain as they leave)
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 let size = 1080;
-const reset = () => { hi = ji = tk = mi = 0; ci = -1; };
+const reset = () => { hi = ji = tk = mi = 0; ci = li = -1; };
 
 // ---------- the show ----------
 const pause = () => new Promise<void>(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });

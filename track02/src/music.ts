@@ -8,6 +8,9 @@ export const SR = 44100, BPM = 128, ST = 60 / BPM / 4, BARS = 56, NS = BARS * 16
 export const HZ = 55 / 14.134725141734693; // zeros into hearing: gamma_1 is an A at 55 Hz
 export const GAMMA_MAX = 1000;
 
+/** The changeups: [bar, side, row]. The equation panel moves to the side (-1 left, 1 right, 0 centre) and row (1 top, 0 bottom, .5 middle) at each; the sound pans to the same side. */
+export const LAYOUT: number[][] = [[.7, -1, 1], [3, 1, 1], [6, -1, 0], [9, 1, 0], [16, -1, 1], [20, 1, 1], [28, -1, 0], [34, 1, 1], [40, -1, 1], [44, 0, .5], [52, 1, 0]];
+export const sideAt = (bar: number) => { let s = -1; for (const [b, sd] of LAYOUT) if (b <= bar) s = sd; return s; };
 export interface Hit { s: number; n: number; a: number } // step, the integer x, the wave's height there (about ln p / sqrt(p) for a prime p)
 export interface Plan { G: number[]; kf: number[]; hits: Hit[]; join: number[]; leave: number[] }
 
@@ -51,7 +54,7 @@ export function* synth(p: Plan): Generator<number, Float32Array[]> {
   // ---- the drums that come from the zeros
   const gate = (s: number) => Math.min(1, Math.max(0, (s / 16 - 3) / 5)); // fade the hits in over bars 3-8
   for (const { s, n, a } of p.hits) {
-    const t = s * ST, v = Math.min(1, a * 1.4) * gate(s), pan = Math.sin(n * 2.4) * 0.7, o = n * 977;
+    const t = s * ST, v = Math.min(1, a * 1.4) * gate(s), sd = sideAt(s / 16), pan = sd * .6 + Math.sin(n * 2.4) * (sd ? .35 : .95), o = n * 977;
     if (a > 0.5) { zap(t, 0.16 * v, 330 + (n % 7) * 40, pan); hat(t, 0.16 * v, 0.03, -pan, o); if (s >> 4 > 8) kick(t, 0.5 * v, 40); }
     else if (a > 0.3) click(t, 0.34 * v, pan, o);
     else hat(t, 0.2 * v, n % 4 == 3 ? 0.12 : 0.025, pan, o); // primes 3 mod 4 ring open, 1 mod 4 stay closed
@@ -67,14 +70,16 @@ export function* synth(p: Plan): Generator<number, Float32Array[]> {
   }
   yield 0.3;
   // ---- each zero joining rings once, at its own pitch (the first 24 also stay as the drone)
-  for (let k = 0; k < p.join.length; k++) { const f = Math.min(5000, p.G[k] * HZ); let ph = 0; add(p.join[k], at(0.25), u => { ph += f / SR; return Math.sin(TAU * ph) * Math.exp(-u / 0.07) * Math.min(1, u / 0.002) * 0.07 / (1 + k / 30); }, Math.sin(k * 1.7)); }
+  for (let k = 0; k < p.join.length; k++) { const f = Math.min(5000, p.G[k] * HZ); let ph = 0; add(p.join[k], at(0.25), u => { ph += f / SR; return Math.sin(TAU * ph) * Math.exp(-u / 0.07) * Math.min(1, u / 0.002) * 0.07 / (1 + k / 30); }, sideAt(p.join[k] / (16 * ST)) * .7 + Math.sin(k * 1.7) * (sideAt(p.join[k] / (16 * ST)) ? .3 : .95)); }
   yield 0.4;
   const KD = 24;
   for (let k = 0; k < KD; k++) {
     const w = TAU * p.G[k] * HZ / SR, cr = Math.cos(w), ci = Math.sin(w), lw = TAU * (0.07 + 0.045 * (k % 5)) / SR, lr = Math.cos(lw), li = Math.sin(lw);
     let zr = Math.cos(k * 2.1), zi = Math.sin(k * 2.1), mr = 1, mi = 0;
-    const j0 = p.join[k] ?? DUR, l0 = p.leave[k + 1] ?? DUR, g = 0.16 / (1 + k * 0.5), pan = Math.sin(k * 1.3), gl = Math.cos((pan + 1) * Math.PI / 4), gr = Math.sin((pan + 1) * Math.PI / 4);
+    const j0 = p.join[k] ?? DUR, l0 = p.leave[k + 1] ?? DUR, g = 0.16 / (1 + k * 0.5), low = p.G[k] * HZ < 120;
+    let gl = Math.SQRT1_2, gr = gl;
     for (let i = 0; i < N; i++) {
+      if (!low && !(i & 255)) { const pn = 0.9 * Math.sin(k * 1.3 + i / SR * (0.06 + 0.015 * (k % 4))); gl = Math.cos((pn + 1) * Math.PI / 4); gr = Math.sin((pn + 1) * Math.PI / 4); }
       let r = zr * cr - zi * ci; zi = zr * ci + zi * cr; zr = r; r = mr * lr - mi * li; mi = mr * li + mi * lr; mr = r;
       const T = i / SR, e = Math.min(1, Math.max(0, (T - j0) / 1.5)) * Math.min(1, Math.max(0, (l0 + 2 - T) / 2));
       if (e > 0) { const y = zi * e * g * (0.65 + 0.35 * mr); DL[i] += y * gl; DR[i] += y * gr; }
