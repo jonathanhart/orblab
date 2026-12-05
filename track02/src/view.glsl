@@ -12,7 +12,9 @@ uniform vec3 uD,uW; // the camera's forward and up (a free frame: no horizon)
 uniform vec4 uN[8],uTg[2]; // recent zero snaps (height above the camera, age, strength) and the two tags (screen x, y, age, strength)
 uniform sampler2D uG,uI; // the tags' text
 //S uniform vec4 uB,uB2,uTr; // uB: build-up as |zeta| -> 0 (0..1), the celebration's age (-1 none), the rare zero's age (-1 none); uB2: the nearest zero's and the rare zero's height above the camera; uTr: the rare tag
-//S uniform sampler2D uZl,uTx; // the |zeta| readout, the rare tag's text
+//S uniform vec4 uSp[12]; // drifting numerals (screen x, y, height, atlas cell + alpha)
+//S uniform vec2 uAt; // the atlas: columns, rows
+//S uniform sampler2D uZl,uTx,uNm; // the |zeta| readout, the rare tag's text
 uniform vec4 uL,uK,uR,uP; // the equation panel and the ticker: left, bottom, width, height (screen units); uR: the panel's crop of its texture (u1, v0, v1); uP: the camera (x, height, -, pitch)
 uniform vec4 uJ; // time since the last zero joined, its height above the camera, number of zeros, 0
 float hs(float n){return fract(sin(n*127.1)*43758.5);}
@@ -43,7 +45,7 @@ float H(vec2 w){return clamp(Z(w).x,-3.,3.)*.2;}
 // The sky: cobalt overhead to a pale glowing cyan-white at the horizon, nebula wisps (three octaves of warped sines), sparse twinkling stars and an
 // aurora band that pulses with the kick and the zero joins. A prime hit brightens and shifts its hue; wh blows it toward white; sa desaturates it.
 vec3 sk(vec3 d,float T,float g,float p,float wh,float sa){
-  float y=clamp(d.y*2.2+.2,0.,1.);
+  float y=clamp(.55+.55*sin(d.x*2.3+sin(d.z*1.9+T*.02)*1.3)*cos(d.y*1.7+d.z*.8+d.x*.6),0.,1.); // (no horizon: bright and dark swirl through every direction alike)
   vec3 c=mix(vec3(.8,.97,1),vec3(.03,.2,1),pow(y,.55));
   c+=vec3(.5,.25,1)*smoothstep(0.,.7,sin(d.x*5.+sin(d.z*4.+T*.1)*2.)*sin(d.z*3.+T*.05))*.25*y;
   c+=vec3(.2,1,.8)*exp(-pow((y-.55-.06*sin(d.x*6.+T*.6))*8.,2.))*(.2+.5*p);
@@ -60,6 +62,44 @@ vec3 tg(vec3 c,sampler2D s,vec4 t,vec2 sc){
     c*=1.-.65*v;c+=v*vec3(texture2D(s,g+vec2(dx,0)).a,texture2D(s,g).a,texture2D(s,g-vec2(dx,0)).a);}
   return c;
 }
+// one sheet of the complex plane, a plane y = h + sl x + st z seen from the camera at ro: the zeta texture read where the ray meets it, drawn as thin lines only
+vec3 fxp(vec2 w){ // the zero snaps' shockwave rings (up to 8 recent: pit position, age, strength), and on the site the celebration and the rare zeros' shimmer
+  vec3 rg=vec3(0);
+  for(int i=0;i<8;i++){vec4 n=uN[i];float dd=length(w-vec2(-uP.x,n.x)),r=n.y*7.,k=n.z*step(0.,n.y);
+    rg+=vec3(exp(-pow((dd-r)*3.,2.)),exp(-pow((dd-r*.96)*3.,2.)),exp(-pow((dd-r*.92)*3.,2.)))*k*exp(-n.y*2.2)+k*exp(-n.y*7.-dd*dd*1.5)*1.6;}
+  vec3 c=mix(vec3(1),FL,.4)*rg;
+//S { float zd=length(w-vec2(-uP.x,uB2.x)),zb=uB.x,zr=mix(1.6,.12,zb),za=uB.y,zk=step(0.,za)*exp(-za*1.5);
+//S   c+=zb*(vec3(exp(-pow((zd-zr)*5.,2.)),exp(-pow((zd-zr*1.12)*5.,2.)),exp(-pow((zd-zr*1.24)*5.,2.)))*.9+mix(vec3(1,.85,.4),FL,.5)*exp(-zd*zd*(1.5+16.*zb))*1.8);
+//S   c+=vec3(1,.95,.8)*zk*(exp(-zd*zd*.7)*3.+exp(-pow((zd-za*5.)*2.5,2.))*1.5);
+//S   float zn=atan(w.y-uB2.x,w.x+uP.x)*3.8197,zh=hs(floor(zn)+7.);
+//S   c+=(.5+.5*cos(6.28*(zh+vec3(0,.33,.67))))*step(0.,za)*exp(-pow((zd-za*(1.2+3.*zh))*9.,2.)-pow((fract(zn)-.5)*zd*3.5,2.))*exp(-za*1.1)*2.2;
+//S   float yd=length(w-vec2(-uP.x,uB2.y)),ya=uB.z,yk=step(0.,ya)*exp(-ya*.7);
+//S   c=mix(c,c.gbr,.25*yk);
+//S   c+=(.5+.5*cos(6.28*(yd*.8+ya*.3+vec3(0,.33,.67))))*exp(-pow((yd-.6-ya*.25)*4.,2.))*(.5+.5*sin(yd*30.-ya*8.))*yk*.9; }
+  return c;
+}
+vec3 sh(vec3 ro,vec3 rd,float h,float sl,float st,float fi){
+  float den=rd.y-sl*rd.x-st*rd.z;
+  if(abs(den)<.03)return vec3(0);
+  float t=(h+sl*ro.x+st*ro.z-ro.y)/den;
+  if(t<.25||t>34.)return vec3(0);
+  vec2 w=ro.xz+rd.xz*t;
+//S { vec2 dv=w-vec2(-uP.x,uB2.x);w+=dv*(.55+.6*uB.x)*exp(-dot(dv,dv)*.35); } // the nearest zero is a lens: the line-work behind it bends round it
+  float xa=w.x+uP.x,mr=step(xa,0.); // Re(s) = 1/2 is a mirror: the functional equation, zeta(s) <-> zeta(1-s); the far side is the reflection, a little wrong (its hue turned)
+  vec4 q=Z(vec2(w.x-2.*xa*mr,w.y));float ph=atan(q.w,q.z)+mr*2.1,lw=.05+.007*t;
+  float sa=uM.x<.5?.4+.6*uJ.w:1.;
+  vec3 hu=.5+.5*cos(6.2832*(ph/6.2832+vec3(0,.33,.67)));
+  if(uM.x>1.5&&uM.x<2.5)hu=vec3(1,.5+.4*cos(ph),.2+.2*sin(ph));
+  hu=mix(vec3(dot(hu,vec3(.33))),hu,sa);
+  float sp=1.-smoothstep(0.,lw*1.4,abs(fract(ph*1.9099+.5)-.5));
+  float io=1.-smoothstep(0.,lw,abs(fract(q.x*1.5+.5)-.5));
+  float ax=exp(-pow(xa*7.,2.)),gr=(1.-smoothstep(0.,lw*.6,abs(fract(xa+.5)-.5)))+(1.-smoothstep(0.,lw*.6,abs(fract(w.y*.5+.5)-.5)));
+  float zc=smoothstep(-1.4,-3.,q.x);
+  vec3 L=hu*sp*.85+vec3(.65,.9,1)*io*.4+vec3(1,.9,.7)*ax*.9+vec3(.5,.6,.9)*gr*.1+vec3(1,.95,.9)*zc*2.4+fxp(w);
+  float fd=exp(-t*.06)*(1.-smoothstep(9.,13.,max(abs(w.x),abs(w.y))))*smoothstep(4.6,4.,abs(xa))*(.6+.4*sin(fi*1.7+uA.x*.3));
+  L*=fd*1.5;
+  return uM.x>2.5?-L*.9:L; // the climax's negative: the lines are ink on the white sky
+}
 void main(){
   vec2 uv=(gl_FragCoord.xy-.5*uRes)/uRes.y;
   //X float M=uM.x;
@@ -68,45 +108,17 @@ void main(){
   float gt=uH.y*exp(-uH.x/.08),row=floor(uv.y*60.),blk=step(.7,hs(row*3.+uH.z));
   uv.x+=(hs(row+uH.z*7.)-.5)*.06*gt*blk;
   vec3 fw=uD,up=uW,ro=vec3(0,uP.y,0),rd=normalize(uv.x*cross(up,fw)+uv.y*up+1.15*fw); // any orientation: upside down, sideways
-  float tt=.2;vec3 p;
-  for(int i=0;i<72;i++){p=ro+rd*tt;float d=p.y-H(p.xz);if(d<.003*tt||tt>24.)break;tt+=max(.02,d*.5);}
   vec3 c,S=sk(rd,T,g,bk*.7+exp(-uJ.x*3.)*.6,WH,SA);
 //S S=mix(S,vec3(1,.9,.6),uB.x*.3);
-  if(tt>=24.){
-    c=S;
-  }else{
-    float e=.035;vec4 q=Z(p.xz);
-    vec3 n=normalize(vec3(H(p.xz-vec2(e,0))-H(p.xz+vec2(e,0)),2.*e,H(p.xz-vec2(0,e))-H(p.xz+vec2(0,e))));
-    float l=floor((.2+.9*max(dot(n,normalize(vec3(-.5,.8,-.3))),0.))*4.)/4.;
-    float ph=atan(q.w,q.z)/3.14159*3.,dl=.015+.14*g;
-    //P vec3 b=vec3(step(.5,fract(ph+dl)),step(.5,fract(ph)),step(.5,fract(ph-dl)));
-    //P c=mix(vec3(.01,0,.04),mix(vec3(1,.04,.5),C1,step(.5,fract(ph*.5))),b)*l; // magenta and C1 take turns band by band: the phase's winding shows as two hues
-    //DEFG c=SHADE;
-    //G if(uQ.w>0.&&MG)c=mix(c,mD(q.x,ph,l,dl,g,p.xz),uQ.w);
-    //P c+=mix(vec3(1),C2,min(1.,g*2.))*(1.-smoothstep(.0,.05+.01*tt,abs(fract(q.x*.8+.5)-.5)))*.35; // contour lines turn C2 on a prime hit
-    //P c*=smoothstep(-2.9,-2.3,q.x);
-    //P c+=(C2+.25)*smoothstep(.2,0.,abs(q.x+2.5))*1.5; // the rings round the zeros
-    //E if(RING)c+=vec3(1)*smoothstep(.2,0.,abs(q.x+2.5))*1.2;
-    float xa=p.x+uP.x; // sigma - 1/2, absolute
-    c+=vec3(1)*smoothstep(.02+.004*tt,0.,abs(xa))*.9;
-    // zero snaps: a shockwave ring bursts out of the pit (split in colour), and a flash; up to 8 recent ones, each from (pit position, age, strength)
-    vec3 rg=vec3(0);
-    for(int i=0;i<8;i++){vec4 n=uN[i];float dd=length(p.xz-vec2(-uP.x,n.x)),r=n.y*7.,k=n.z*step(0.,n.y);
-      rg+=vec3(exp(-pow((dd-r)*3.,2.)),exp(-pow((dd-r*.96)*3.,2.)),exp(-pow((dd-r*.92)*3.,2.)))*k*exp(-n.y*2.2)+k*exp(-n.y*7.-dd*dd*1.5)*1.6;}
-    c+=mix(vec3(1),FL,.4)*rg;
-//S { float zd=length(p.xz-vec2(-uP.x,uB2.x)),zb=uB.x,zr=mix(1.6,.12,zb),za=uB.y,zk=step(0.,za)*exp(-za*1.5);
-//S   c+=zb*(vec3(exp(-pow((zd-zr)*5.,2.)),exp(-pow((zd-zr*1.12)*5.,2.)),exp(-pow((zd-zr*1.24)*5.,2.)))*.9+mix(vec3(1,.85,.4),FL,.5)*exp(-zd*zd*(1.5+16.*zb))*1.8);
-//S   c+=vec3(1,.95,.8)*zk*(exp(-zd*zd*.7)*3.+exp(-pow((zd-za*5.)*2.5,2.))*1.5);
-//S   float zn=atan(p.z-uB2.x,p.x+uP.x)*3.8197,zh=hs(floor(zn)+7.);
-//S   c+=(.5+.5*cos(6.28*(zh+vec3(0,.33,.67))))*step(0.,za)*exp(-pow((zd-za*(1.2+3.*zh))*9.,2.)-pow((fract(zn)-.5)*zd*3.5,2.))*exp(-za*1.1)*2.2;
-//S   float yd=length(p.xz-vec2(-uP.x,uB2.y)),ya=uB.z,yk=step(0.,ya)*exp(-ya*.7);
-//S   c=mix(c,c.gbr,.25*yk);
-//S   c+=(.5+.5*cos(6.28*(yd*.8+ya*.3+vec3(0,.33,.67))))*exp(-pow((yd-.6-ya*.25)*4.,2.))*(.5+.5*sin(yd*30.-ya*8.))*yk*.9; }
-    c=mix(S,c,exp(-tt*.11)*(1.-smoothstep(9.,13.,max(abs(p.x),abs(p.z))))*smoothstep(4.6,4.0,abs(xa)));
-  }
+  // No ground: the picture is open space with the complex plane's structure floating in it as line-work. Five translucent sheets hang at different heights and tilts, each carrying
+  // log|zeta| contour lines, the phase isolines (they run into every zero like spokes into a hub, the zero's signature), a faint sigma-t grid and the critical line as a glowing axis;
+  // every zero is a bright point where the colours meet. Distance fades them into the sky. (The sheets are drawn from the same zeta texture the ground used to be.)
+  c=S*.62;
+  for(int i=0;i<5;i++){float fi=float(i);c+=sh(ro,rd,-2.+2.7*fi,.16*sin(fi*2.3+1.),.14*cos(fi*1.7),fi);}
   if(uA.w>=0.&&hs(uH.z)>.8&&g>.8&&uH.x<.07)c=1.-c;
   c*=1.-.3*dot(uv,uv);
   vec2 sc=gl_FragCoord.xy/uRes;
+//S for(int i=0;i<12;i++){vec4 s=uSp[i];if(s.z>0.){vec2 d=(sc-s.xy)/vec2(s.z*2.67,s.z)+.5;if(d.x>0.&&d.x<1.&&d.y>0.&&d.y<1.){float cl=floor(s.w),al=s.w-cl;c+=vec3(.75,1,.95)*texture2D(uNm,vec2((mod(cl,uAt.x)+d.x)/uAt.x,1.-(floor(cl/uAt.x)+1.-d.y)/uAt.y)).a*al*1.4;}}}
   // the equations: a dark terminal panel over the top of the picture, the text typed on with a block cursor, split in colour and torn in rows on every hit
   // the equations: a dark glass panel just the size of the text, the text typed on with a block cursor, split in colour and torn in rows on every hit
   // (the splits and tears keep their size in pixels whatever the panel's size: kq turns old panel widths into new ones)

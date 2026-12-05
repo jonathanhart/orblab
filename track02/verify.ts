@@ -21,7 +21,8 @@ const listen = Bun.serve({ hostname: "127.0.0.1", port: 4322, async fetch(req) {
 } });
 const web = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => new Response(Bun.file(`${dir}/dist${new URL(req.url).pathname}`)) });
 const page = `http://127.0.0.1:${web.port}/track02.${process.env.PAGE == "site" ? "site." : ""}debug.html?r=${stamp}${process.env.QS ? "&" + process.env.QS : ""}#${mode === "frames" ? "frames=" + args : mode === "run" ? "run=" + args : mode}`;
-const chrome = Bun.spawn(["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--headless=new", `--user-data-dir=/private/tmp/orblab-t02-profile-${stamp}`, "--autoplay-policy=no-user-gesture-required", "--enable-gpu", page], { stdout: "ignore", stderr: "ignore" });
+const prof = `/private/tmp/orblab-t02-profile-${stamp}`;
+const chrome = Bun.spawn(["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--headless=new", `--user-data-dir=${prof}`, "--autoplay-policy=no-user-gesture-required", "--enable-gpu", page], { stdout: "ignore", stderr: "ignore" });
 const timer = setTimeout(() => { console.error("timed out"); finish("timeout"); }, +(process.env.TIMEOUT ?? 240) * 1000);
-const result = await done; clearTimeout(timer); listen.stop(true); web.stop(true); chrome.kill();
+let result = "error"; try { result = await done; } finally { clearTimeout(timer); listen.stop(true); web.stop(true); chrome.kill(); await chrome.exited; await Bun.sleep(300); Bun.spawnSync(["rm", "-rf", prof]); }
 console.log(JSON.stringify(got, null, 2)); if (result !== "ok") { console.log("result:", result); process.exit(1); }

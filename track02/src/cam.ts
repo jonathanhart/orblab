@@ -40,6 +40,7 @@ export function buildPath(P: Plan) {
     let ws = [0, 0, 0];
     const turn = (d: number[], w: number) => { const c = cross(F, norm(d)); ws = [ws[0] + w * c[0], ws[1] + w * c[1], ws[2] + w * c[2]]; };
     if (pl > .02) turn([-X, 1.4 - Y, gz - t], pl * .9);
+    { const r2 = X * X + (1.8 - Y) ** 2 + (gz - t) ** 2; if (r2 < 40) turn([-X, 1.8 - Y, gz - t], 1.1 / (1 + r2)); } // each zero is a small gravity well: passing near one bends the flight round it (a toy: it never pins you)
     //#site { const hm = homing(T); if (hm > .02) turn([-X, 1.4 - Y, gz - t], hm * 1.4); } // twice a run in the groove it dives for a zero, so the celebration happens by itself
     //#site if (pl > .02) { const q = nearRare(P.rg, t, 60); if (q > 0) turn([-X, 1.4 - Y, q - t], pl * 1.6); } // rare zeros near the path are worth a visit
     const tr = tref(T), sX = Math.min(1, Math.max(0, (Math.abs(X) - 1.9) / 1.2)), sT = Math.min(1, Math.max(0, (Math.abs(t - tr) - 60) / 30)), sb = Math.max(sX, sT, Math.min(1, Math.max(0, (Y - 6) / 2)), Math.min(1, Math.max(0, (2.2 - Y) / 1.2)));

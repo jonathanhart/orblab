@@ -29,7 +29,7 @@ export function makeLive(P: Plan) {
     lv[3] = fx; lv[4] = fy; lv[5] = fz; lv[6] = ux; lv[7] = uy; lv[8] = uz;
   }
   /** One step of the live flight. auto: the autopilot's level 0..1; held: a drag is in progress (then nothing turns the camera but the hand, and the walls do not lean on it). */
-  function step(lv: Float64Array, T: number, dt: number, auto: number, held: boolean) {
+  function step(lv: Float64Array, T: number, dt: number, auto: number, held: boolean, dive = false) {
     let X = lv[0], Y = lv[1], t = lv[2], fx = lv[3], fy = lv[4], fz = lv[5], ux = lv[6], uy = lv[7], uz = lv[8];
     if (!held) {
       const S = t < 10 ? 0 : nz(t) - theta(t) / Math.PI - 1;
@@ -41,6 +41,9 @@ export function makeLive(P: Plan) {
       wv[0] = wv[1] = wv[2] = 0;
       const hm = ((): number => { let h = 0; for (const b of [88, 100, 108]) { const x = (T - (b * B + 3)) / 4; h = Math.max(h, Math.exp(-x * x)); } return h; })() * auto;
       if (hm > .02) { const idx = nz(t), gz = idx == 0 ? G[0] : idx >= G.length ? G[G.length - 1] : (t - G[idx - 1] < G[idx] - t ? G[idx - 1] : G[idx]); turn(fx, fy, fz, -X, 1.4 - Y, gz - t, hm * 1.4); }
+      { const idx = nz(t), gz = idx == 0 ? G[0] : idx >= G.length ? G[G.length - 1] : (t - G[idx - 1] < G[idx] - t ? G[idx - 1] : G[idx]), r2 = X * X + (1.8 - Y) ** 2 + (gz - t) ** 2;
+        if (r2 < 40) turn(fx, fy, fz, -X, 1.8 - Y, gz - t, 1.1 / (1 + r2)); // the well (as in cam.ts)
+        if (dive) { turn(fx, fy, fz, -X, 1.8 - Y, gz - t, 1.8); if (r2 < 9) { const k = 2.4 * dt; X -= X * k; t += (gz - t) * k; } } } // the explorer holds G or space: fall into the vortex
       const pl = pullAt(T) * auto;
       if (pl > .02) { const idx = nz(t), gz = idx == 0 ? G[0] : idx >= G.length ? G[G.length - 1] : (t - G[idx - 1] < G[idx] - t ? G[idx - 1] : G[idx]); turn(fx, fy, fz, -X, 1.4 - Y, gz - t, pl * .9); const q = nearRare(P.rg, t, 60); if (q > 0) turn(fx, fy, fz, -X, 1.4 - Y, q - t, pl * 1.6); }
       const tr = tref(T), sX = cl((Math.abs(X) - 1.9) / 1.2), sT = cl((Math.abs(t - tr) - 60) / 30), sb = Math.max(sX, sT, cl((Y - 6) / 2), cl((2.2 - Y) / 1.2)), wl = Math.max(auto, .6 * Math.max(cl((Math.abs(X) - 12) / 8), cl((Math.abs(t - tr) - 250) / 150), cl((Y - 25) / 15))); // while steering, and for 12 s after, the walls lean only on a visitor who is truly far out (then gently)

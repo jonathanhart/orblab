@@ -6,7 +6,7 @@ import { buildPath, R30, PIT } from "./cam";
 //#site import { makeLive, AUTO_AFTER, AUTO_FADE } from "./live";
 //#site import { rareZeros, type Rare } from "./rare";
 //#site import { zeta } from "./zeta";
-import { plan, synth, camT, gate, SR, ST, DUR, NS, SEC, EQB, MODES, LAYOUT, type Plan } from "./music";
+import { plan, synth, camT, gate, SR, ST, DUR, NS, SEC, EQB, MODES, LAYOUT, GAMMA_MAX, type Plan } from "./music";
 import FIELD from "./field.glsl";
 import VIEW from "./view.glsl";
 import { h, opts, setup, loading, intro, credits, dos } from "./show";
@@ -84,10 +84,10 @@ const EQ: [number, Ln[]][] = ([
   [["N(t) = θ(t)/π + 1 + S(t)", 0, 110, 78], ["heading ∝ S(t) = (1/π) arg ζ(½ + it)", 0, 225, 48]],
   [["x = 2 + 4·bar + step", 0, 110, 90], ["a hit where −Σ cos(γ ln x) > ½", 0, 225, 80]],
   [["Z(t) = e^{iθ(t)} ζ(½ + it)", 0, 110, 90], ["Z(γ) = 0", 0, 225, 90]],
-  [["π(x) = Li(x) − Σ_{ρ} Li(x^{ρ}) − …", 0, 110, 72]],
+  [["1 − (sin πu / πu)²", 0, 110, 90], ["zeros repel, like heavy nuclei (Montgomery, Dyson 1973)", 0, 225, 56]],
   [["ζ(s) = 2^{s} π^{s−1} sin(πs/2) Γ(1−s) ζ(1−s)", 0, 110, 58], ["Re(s) = ½ is its own mirror", 0, 225, 58]],
   [["ζ(½ + iγ) = 0", 0, 150, 110]],
-  [["Re(ρ) = ½ ?", 0, 110, 100], ["still unproved", 0, 225, 80]],
+  [["ρ = ½ + iλ, H = H† ⇒ Re(ρ) = ½", 0, 110, 70], ["zeros = eigenvalues of ? (Hilbert–Pólya): still missing", 0, 225, 54]],
   [["ζ(s) = Σ n^{−s}", 0, 150, 110]],
 ] as Ln[][]).map((l, i) => [EQB[i], l]);
 // The look, by bar (MODES in music.ts): each cut flickers between the old look and the new for 0.4 s and spikes the tearing and colour split, and lands on a bar line.
@@ -110,15 +110,25 @@ function prepareEq() {
   }
   gl.activeTexture(gl.TEXTURE0);
 }
-function prepare() {
+/** The load work as a generator that yields its progress (0..1), so the loading bar moves honestly and the page stays alive between the pieces: the equation textures, the zeros by height
+ *  (in slices of 200), the plan (the explicit formula's hits), the rare zeros, the camera's flight, the arrays. */
+function* prepareG(): Generator<number> {
   if (!eqT.length) prepareEq();
-  P = plan();
+  yield .02;
+  const zs: number[] = [], SL = 200, n = Math.ceil((GAMMA_MAX - 10) / SL);
+  for (let s = 0; s < n; s++) { const a = 10 + s * SL, b = Math.min(GAMMA_MAX, a + SL); zs.push(...zeros(b, .1, a).filter(g => g > a && g <= b)); yield .02 + .6 * (s + 1) / n; }
+  P = plan(zs);
+  yield .66;
   //#site RZ = rareZeros(P.G); P.rg = RZ.t;
+  yield .72;
   // the camera's flight and the zero snaps, worked out once (cam.ts)
   { const f = buildPath(P); CP = f.CP; NP = f.n; SN = f.EV; }
   //#site lvf = makeLive(P);
+  yield .95;
   hT = Float32Array.from(P.hits, x => x.s * ST); hV = Float32Array.from(P.hits, x => Math.min(1, x.a * 1.4) * gate(x.s / 16)); hN = Float32Array.from(P.hits, x => x.n);
+  //#site buildAtlas();
 }
+const prepare = () => { const g = prepareG(); while (!g.next().done); };
 /** Draw the frame for audio time T (seconds). */
 function draw(T: number, n: number, fade = 1) {
   while (hi + 1 < hT.length && hT[hi + 1] <= T) hi++;
@@ -188,8 +198,9 @@ async function compose() {
   const ui = loading(), beat = async (ms: number) => { await sleep(ms); return !esc; };
   ui.line("initializing..."); if (!await beat(1500)) return false;
   ui.line(`sound: ${SR} Hz stereo, software mixing`); if (!await beat(1200)) return false;
-  await pause(); ui.bar(ui.line("finding the zeros of zeta..."), 0.5); await pause();
-  const t0 = performance.now(); prepare(); ui.line(`${P.G.length} zeros found, ${P.hits.length} hits summed`, 7); await pause();
+  const t0 = performance.now(), fz = ui.line("finding the zeros of zeta..."), pg = prepareG();
+  for (let q; !(q = pg.next()).done;) { ui.bar(fz, q.value); await pause(); if (esc) return false; }
+  ui.bar(fz, 1); ui.line(`${P.G.length} zeros found, ${P.hits.length} hits summed`, 7); await pause();
   const r = ui.line("rendering..."), g = synth(P);
   let o; while (!(o = g.next()).done) { ui.bar(r, o.value); await pause(); if (esc) return false; }
   ui.bar(r, 1);
@@ -205,7 +216,7 @@ function piece() {
   const src = ctx.createBufferSource(), t0 = ctx.currentTime + 0.2;
   src.buffer = buf!; if (opts.snd < 2) src.connect(ctx.destination);
   src.start(t0);
-  h.key = e => { if ("key" in e) esc = true; }; esc = false;
+  h.key = e => { if ("key" in e/*s && e.key != "g" && e.key != " "*/) esc = true; }; esc = false;
   return new Promise<boolean>(res => {
     let n = 0;
     const loop = () => {
@@ -256,7 +267,8 @@ async function main() {
     if (!lv[15]) return;
     const held = lv[17] >= 0; if (held) lv[16] = T;
     const x = Math.min(1, Math.max(0, (T - lv[16] - AUTO_AFTER) / AUTO_FADE)), auto = held ? 0 : x * x * (3 - 2 * x);
-    lv[21] = auto; lvf.step(lv, T, dt, auto, held);
+    if (dive) lv[16] = T;
+    lv[21] = auto; lvf.step(lv, T, dt, auto, held, dive > 0);
   };
   var wave = (T: number) => { // for #run=1080wave: a visitor who steers hard for the first 150 s, then leaves it to the autopilot
     if (T < 150) { touch(); lv[17] = 99; lvf.rot(lv, .004 * Math.cos(T * 1.3), .003 * Math.sin(T * .9), .002 * Math.sin(T * .7)); } else lv[17] = -1;
@@ -274,6 +286,20 @@ async function main() {
   for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.LINEAR);
   for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
   gl.activeTexture(gl.TEXTURE0);
+  // ---- numerals: the numbers the music's hits land on, drifting past in the open (an atlas of the distinct ones, drawn once at load; at most 12 on show)
+  var NM = new Map<number, number>(), nmTex = gl.createTexture()!, spA = new Float64Array(96), spU = new Float32Array(48), spN = 0, spT = -9, lastHi = -1;
+  const vSp = loc(view, "uSp"), vAt = loc(view, "uAt");
+  var buildAtlas = () => {
+    [...new Set(hN)].sort((a, b) => a - b).forEach((n, i) => NM.set(n, i));
+    const rows = Math.ceil(NM.size / 16), cvs = document.createElement("canvas"); cvs.width = 1024; cvs.height = 24 * rows;
+    const x = cvs.getContext("2d")!; x.fillStyle = "#fff"; x.font = "19px Times,serif"; x.textBaseline = "alphabetic";
+    NM.forEach((i, n) => x.fillText(String(n), (i % 16) * 64 + 5, (i >> 4) * 24 + 18));
+    gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, nmTex);
+    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.LINEAR);
+    for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cvs); gl.activeTexture(gl.TEXTURE0);
+    gl.useProgram(view); gl.uniform1i(loc(view, "uNm"), 7); gl.uniform2f(vAt, 16, rows);
+  };
   var cel = -9, celC = [1024, 0, 256], celOn = 0, armC = 1, armR = 1, rT = -9, rIdx = -1, zT = -9, zv = 1, lastT = 0;
   /** kind 1: the celebration, a bright arpeggio in A (the track's key) from the zero's number, ending in a swell; kind 0: a soft airy shimmer pitched from gamma. */
   var ding = (kind: number, k: number, g: number) => {
@@ -294,7 +320,7 @@ async function main() {
     const s = ctx.createBufferSource(), gn = ctx.createGain(); gn.gain.value = kind ? .8 : .5; s.buffer = b; s.connect(gn); gn.connect(ctx.destination); s.start();
   };
   var siteFx = (T: number, X: number, ct: number, fx: number, fy: number, fz: number, ux: number, uy: number, uz: number, rx: number, ry: number, rz: number) => {
-    if (T < lastT - .5) { cel = rT = zT = -9; armC = armR = 1; rIdx = -1; celOn = 0; }
+    if (T < lastT - .5) { cel = rT = zT = -9; armC = armR = 1; rIdx = -1; celOn = 0; lastHi = -1; spA.fill(0); spU.fill(0); }
     lastT = T;
     const G = P.G; let a = 0, b = G.length; while (a < b) { const m = (a + b) >> 1; if (G[m] <= ct) a = m + 1; else b = m; }
     const j = a > 0 && (a >= G.length || ct - G[a - 1] < G[a] - ct) ? a - 1 : Math.min(a, G.length - 1), gz = G[j], d = Math.hypot(X, ct - gz), near = d < 1.5;
@@ -325,7 +351,24 @@ async function main() {
       let sx = zz > .05 ? 1.15 * xx / zz : xx * 99, sy = zz > .05 ? 1.15 * yy / zz : yy * 99; const mm = Math.max(Math.abs(sx) / .3, Math.abs(sy) / .34, 1); sx /= mm; sy /= mm; tx = .5 + sx; ty = .5 + sy; tz = ra;
     }
     gl.uniform4f(vTr, tx, ty, tz, 0);
+    // a prime hit sets a numeral drifting in open space ahead of the camera; they slide past as it moves
+    if (hi != lastHi) { if (hi > lastHi && lastHi >= 0 && hV[hi] > .3 && T - hT[hi] < .25 && T - spT > .3) {
+      const n = hN[hi], q = (spN++ % 12) * 8, h1 = Math.abs(Math.sin(n * 12.9898)) % 1, h2 = Math.abs(Math.sin(n * 78.233 + 1)) % 1, h3 = Math.abs(Math.sin(n * 39.346 + 2)) % 1, a1 = 3 + 3 * h1, a2 = (h2 - .5) * 7, a3 = (h3 - .5) * 5;
+      spA[q] = X + fx * a1 + rx * a2 + ux * a3; spA[q + 1] = cYv + fy * a1 + ry * a2 + uy * a3; spA[q + 2] = ct + fz * a1 + rz * a2 + uz * a3; spA[q + 3] = (h2 - .5) * .5; spA[q + 4] = (h3 - .5) * .5; spA[q + 5] = (h1 - .5) * .5; spA[q + 6] = T; spA[q + 7] = (NM.get(n) ?? 0) + 1; spT = T; }
+      lastHi = hi; }
+    for (let i = 0; i < 12; i++) {
+      const q = i * 8, age = T - spA[q + 6]; let sz = 0, sx = 0, sy = 0, wv = 0;
+      if (spA[q + 7] > 0 && age >= 0 && age < 7) {
+        const dx = spA[q] + spA[q + 3] * age - X, dy = spA[q + 1] + spA[q + 4] * age - cYv, dz = spA[q + 2] + spA[q + 5] * age - ct, xx = dx * rx + dy * ry + dz * rz, yy = dx * ux + dy * uy + dz * uz, zz = dx * fx + dy * fy + dz * fz;
+        if (zz > .6) { sx = .5 + 1.15 * xx / zz; sy = .5 + 1.15 * yy / zz; sz = .8 * 1.15 / zz; wv = spA[q + 7] - 1 + Math.min(1, age * 3) * Math.max(0, 1 - age / 7) * .99; }
+      }
+      spU[i * 4] = sx; spU[i * 4 + 1] = sy; spU[i * 4 + 2] = sz; spU[i * 4 + 3] = wv;
+    }
+    gl.uniform4fv(vSp, spU);
   };
+  var dive = 0; // G or space held: fall toward the nearest zero (these keys do not skip to the credits)
+  addEventListener("keydown", e => { if (onPic && (e.key == "g" || e.key == " ")) { if (!dive) touch(); dive = 1; e.preventDefault(); } });
+  addEventListener("keyup", e => { if (e.key == "g" || e.key == " ") dive = 0; });
   const lose = (e: PointerEvent) => { if (e.pointerId == lv[17]) { lv[17] = -1; lv[16] = lv[22]; document.body.style.cursor = "grab"; } };
   cv.addEventListener("pointerdown", e => {
     if (!onPic) return; // (a drag already held by a stale pointer is simply taken over: the newest press always wins)

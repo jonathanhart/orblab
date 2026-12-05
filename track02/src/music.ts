@@ -134,11 +134,13 @@ export function* synth(p: Plan): Generator<number, Float32Array[]> {
     for (let i = at(a * B); i < at(b * B) && i < N; i++) { const h = i - i % hold; L[i] = Math.round(L[h] * q) / q; R[i] = Math.round(R[h] * q) / q; }
   };
   crush(60, 64, 4, 7); crush(96, 100, 3, 7); crush(SEC.brk, SEC.climax, 4, 6); crush(134, 148, 3, 7); crush(156, 160, 8, 5);
+  yield 0.86;
   const stutter = (s0: number, beats: number, slice: number) => { // repeat the first `slice` sixteenths of the section
     const a = at(s0 * ST), n = at(slice * ST), e = Math.min(N, a + at(beats * 4 * ST));
     for (let i = a + n; i < e; i++) { L[i] = L[a + (i - a) % n]; R[i] = R[a + (i - a) % n]; }
   };
   for (const [b, bt, sl] of [[47.5, 2, 2], [79.5, 2, 2], [95.5, 2, 1], [111, 4, 1], [119.5, 2, 2], [127.5, 2, 1], [139.5, 2, 2], [149.5, 2, 1], [155, 1, 1]]) stutter(Math.round(b * 16), bt, sl);
+  yield 0.93;
   let pk = 0;
   for (let i = 0; i < N; i++) { L[i] = tanh(1.3 * L[i]); R[i] = tanh(1.3 * R[i]); pk = Math.max(pk, Math.abs(L[i]), Math.abs(R[i])); }
   const F = at(2.5), gk = 0.95 / pk; // normalise, fade out

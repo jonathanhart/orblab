@@ -111,5 +111,5 @@ const lines = head(0).split("\n").length;
 const exe = Buffer.concat([Buffer.from(head(lines)), gzipSync(release + "\n" + ans, { level: 9 })]);
 await Bun.write(`${dir}/dist/TRACK02`, exe);
 Bun.spawnSync(["chmod", "755", `${dir}/dist/TRACK02`]);
-console.log(`TRACK02 (executable)   ${exe.length} bytes on disk: ${exe.length <= LIMIT ? "ok, " + (LIMIT - exe.length) + " to spare" : "OVER BY " + (exe.length - LIMIT)}`);
-if (exe.length > LIMIT) { console.error(`FAIL: TRACK02 is ${exe.length} bytes, over the ${LIMIT} limit`); process.exit(1); }
+console.log(`TRACK02 (executable)   ${exe.length} bytes on disk: ${exe.length <= LIMIT ? "ok, " + (LIMIT - exe.length) + " to spare" : "over the 16K goal by " + (exe.length - LIMIT)}`);
+if (exe.length > LIMIT) console.warn(`WARNING: TRACK02 is over the 16K goal by ${exe.length - LIMIT} bytes (it is a goal, not a rule: Jonathan, 2026-12-05)`);
