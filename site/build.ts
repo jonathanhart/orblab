@@ -1,7 +1,8 @@
-// bun site/build.ts: copies the release page (demo/dist/track01.html, built by `bun demo/build.ts`) to site/public/index.html.
+// bun site/build.ts: copies the site page (demo/dist/track01.site.html, built by `bun demo/build.ts --site`: the release plus drag-to-orbit) to site/public/index.html.
+// The 16K release (demo/dist/TRACK01 and track01.html) is not what the site serves any more.
 // Deploy with `bunx wrangler deploy` from site/.
-const root = import.meta.dir + "/..", page = Bun.file(`${root}/demo/dist/track01.html`);
-if (!(await page.exists())) throw new Error("no demo/dist/track01.html: run `bun demo/build.ts` first");
+const root = import.meta.dir + "/..", page = Bun.file(`${root}/demo/dist/track01.site.html`);
+if (!(await page.exists())) throw new Error("no demo/dist/track01.site.html: run `bun demo/build.ts --site` first");
 // The share tags live only on the site copy, never in the 16K release.
 const og = `<meta name=description content="watch from your ears, listen from your eyes"><meta property=og:title content="synja · Track 01"><meta property=og:description content="watch from your ears, listen from your eyes. A 16K intro: the music and the picture come from one set of equations."><meta property=og:url content="https://synja.com/"><meta property=og:type content=website><meta property=og:image content="https://synja.com/og.jpg"><meta property=og:image:width content=1200><meta property=og:image:height content=630><meta name=twitter:card content=summary_large_image><meta name=twitter:image content="https://synja.com/og.jpg">`;
 const html = await page.text();
