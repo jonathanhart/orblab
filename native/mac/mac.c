@@ -199,7 +199,7 @@ int plat_poll(Ev *e) {
     if (type == 10 || type == 1) continue; // real input is ignored in test builds
 #endif
     if (type == 10) { // key down
-      if (M0(unsigned long, ev, "modifierFlags") & ((1UL << 20) | (1UL << 18) | (1UL << 19))) continue; // Cmd, Ctrl or Alt held: never "press any key" (Cmd-Tab away)
+      if (M0(unsigned long, ev, "modifierFlags") & ((1UL << 20) | (1UL << 18) | (1UL << 19)) || M0(BOOL, ev, "isARepeat")) continue; // Cmd, Ctrl or Alt held (Cmd-Tab away), or a key held down: never "press any key"
       unsigned short kc = M0(unsigned short, ev, "keyCode"); e->type = EV_KEY; e->key = kc == 53 ? K_ESC : kc == 36 || kc == 76 ? K_ENTER : kc == 126 ? K_UP : kc == 125 ? K_DOWN : kc == 123 ? K_LEFT : kc == 124 ? K_RIGHT : kc == 48 ? K_TAB : kc == 51 ? K_BACK : K_OTHER;
       e->ch = 0; { id s = M0(id, ev, "characters"); if (s) { const char *u = ((const char *(*)(id, SEL))objc_msgSend)(s, SEL("UTF8String")); if (u && u[0] && !u[1]) e->ch = (unsigned char)u[0]; } }
       return 1;

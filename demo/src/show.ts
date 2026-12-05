@@ -77,10 +77,10 @@ export function loading() {
 
 // ---------- title card ----------
 const art = (c: Cell[]) => { screen(c.length / COLS); c.forEach(([ch, f, b], i) => put(i % COLS, i / COLS | 0, ch, f, b)); return c.length / COLS; };
-/** The title card: any key, a click, or six seconds. */
+/** The title card waits for a key or a click (no timeout: a key pressed as it timed out landed in the piece and skipped it). */
 export function intro() {
   art(introArt(GROUP)); view();
-  return new Promise<void>(res => { h.key = () => res(); setTimeout(res, 6000); });
+  return new Promise<void>(res => { h.key = () => res(); });
 }
 
 // ---------- credits: the BBS way, 2400 baud ----------

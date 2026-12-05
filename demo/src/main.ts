@@ -238,7 +238,7 @@ async function main() {
 //#site-end
 const fs = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
 addEventListener("keydown", e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || /^(Meta|Shift|Alt|Control|CapsLock)$/.test(e.key)) return; // Cmd-Tab away is not "press any key"
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || /^(Meta|Shift|Alt|Control|CapsLock)$/.test(e.key)) return; // Cmd-Tab away, or a key held down, is not "press any key"
   if (e.key == "Escape") esc = true; if (e.key == "f") fs(); else h.key?.(e); });
 addEventListener("click", e => h.key?.(e));
 addEventListener("dblclick", fs);

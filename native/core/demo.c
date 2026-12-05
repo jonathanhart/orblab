@@ -147,8 +147,8 @@ static int compose(void) {
 static int art_draw(int rows) { tm_screen(rows); for (int i = 0; i < rows * COLS; i++) tm_put(i % COLS, i / COLS, art_cells[i].ch, art_cells[i].fg, art_cells[i].bg); return rows; }
 static void intro(void) {
   LOG("title card");
-  art_intro(GROUP); art_draw(25); double t0 = plat_now(); Ev e;
-  for (;;) { int t = pump(&e, 0, -1, 0); if (t == EV_CLOSE || t == EV_KEY || t == EV_CLICK) return; if (plat_now() - t0 > 6) return; }
+  art_intro(GROUP); art_draw(25); Ev e;
+  for (;;) { int t = pump(&e, 0, -1, 0); if (t == EV_CLOSE || t == EV_KEY || t == EV_CLICK) return; } // waits for a key: no timeout
 }
 
 // ---------- the piece ----------
