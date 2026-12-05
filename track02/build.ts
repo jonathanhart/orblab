@@ -28,11 +28,13 @@ const glsl = (src: string) => src
   .replace(/ ?([+-]) ?/g, (m, op, i, s) => (s[i - 1] === op || s[i + m.length] === op || /[a-z_\d.]e$/i.test(s.slice(0, i))) ? m : op)
   .replace(/(\d)\.0(?!\d)/g, "$1.").replace(/(^|[^\w.])0\.(\d)/g, "$1.$2").trim();
 
+// The landscape's two hues besides magenta: C1 for the phase bands, C2 for the zero rings and the prime-hit flashes. PAL=A|B|C picks (default A).
+const PAL = ({ A: ["vec3(0,.85,1)", "vec3(1,.7,.1)"], B: ["vec3(.25,.15,1)", "vec3(.6,1,0)"], C: ["vec3(0,.8,.7)", "vec3(1,.4,.2)"] } as Record<string, string[]>)[process.env.PAL ?? "A"];
 async function bundle(debug: boolean) {
   const r = await Bun.build({
     entrypoints: [`${dir}/src/main.ts`], minify: true, target: "browser", format: "iife", define: { DEBUG: String(debug) },
     plugins: [{ name: "demo", setup(b) {
-      b.onLoad({ filter: /\.glsl$/ }, async a => ({ contents: rename(glsl(await Bun.file(a.path).text())), loader: "text" }));
+      b.onLoad({ filter: /\.glsl$/ }, async a => ({ contents: rename(glsl((await Bun.file(a.path).text()).replace(/\bC1\b/g, PAL[0]).replace(/\bC2\b/g, PAL[1]))), loader: "text" }));
       for (const [ns, load] of Object.entries({ group: async () => JSON.stringify(GROUP), font: async () => JSON.stringify(await font()) })) {
         b.onResolve({ filter: new RegExp(`^${ns}:`) }, a => ({ path: a.path.slice(ns.length + 1), namespace: ns }));
         b.onLoad({ filter: /.*/, namespace: ns }, async a => ({ contents: `export default ${await load(a.path)}`, loader: "js" }));

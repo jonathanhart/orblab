@@ -31,14 +31,14 @@ void main(){
     float l=floor((.2+.9*max(dot(n,normalize(vec3(-.5,.8,-.3))),0.))*4.)/4.;
     float ph=atan(q.w,q.z)/3.14159*3.,dl=.015+.14*g;
     vec3 b=vec3(step(.5,fract(ph+dl)),step(.5,fract(ph)),step(.5,fract(ph-dl)));
-    c=mix(vec3(.01,0,.04),vec3(1,.04,.5),b*vec3(1,.25,.8))*l;
+    c=mix(vec3(.01,0,.04),mix(vec3(1,.04,.5),C1,step(.5,fract(ph*.5))),b)*l; // magenta and C1 take turns band by band: the phase's winding shows as two hues
     c+=vec3(.9)*(1.-smoothstep(0.,.1,abs(fract(q.x*1.2)-.5)*.2*tt+.0))*step(.5,l)*.0;
-    c+=vec3(1)*(1.-smoothstep(.0,.05+.01*tt,abs(fract(q.x*.8+.5)-.5)))*.35;
+    c+=mix(vec3(1),C2,min(1.,g*2.))*(1.-smoothstep(.0,.05+.01*tt,abs(fract(q.x*.8+.5)-.5)))*.35; // contour lines turn C2 on a prime hit
     c*=smoothstep(-2.9,-2.3,q.x);
-    c+=vec3(1.,.9,.9)*smoothstep(.2,0.,abs(q.x+2.5))*1.4;
+    c+=(C2+.25)*smoothstep(.2,0.,abs(q.x+2.5))*1.5; // the rings round the zeros
     c+=vec3(1)*smoothstep(.02+.004*tt,0.,abs(p.x))*.9;
     float dz=uJ.y-0.0,f=exp(-uJ.x*4.)*exp(-(p.x*p.x*7.+(p.z-dz)*(p.z-dz)*.9));
-    c+=vec3(1,.8,.9)*f*2.;
+    c+=mix(vec3(1),C2,.5)*f*2.;
     c*=exp(-tt*.11)*smoothstep(1.7,1.2,abs(p.x));
   }
   if(uA.w>=0.&&hs(uH.z)>.8&&g>.8&&uH.x<.07)c=1.-c;
