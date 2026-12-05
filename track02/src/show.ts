@@ -7,7 +7,7 @@ import { zeta } from "./zeta";
 
 export const h: { key?: (e: KeyboardEvent | MouseEvent) => void } = {};
 export const TITLE = GROUP ? `${GROUP} - Track 02` : "Track 02";
-export const opts = { snd: 1, hi: /low/.test(location.hash) ? 1 : 0, loop: 1 }; // indexes into the setup lists
+export const opts = { snd: 1, hi: /low/.test(location.hash) ? 1 : 0, loop: 0 }; // loop 0 = "Yes": it runs forever until the viewer keys out // indexes into the setup lists
 const frames = (f: (t: number) => boolean | void) => { const t0 = performance.now(), step = () => { if (!f(performance.now() - t0)) requestAnimationFrame(step); }; step(); };
 const cell = (e: MouseEvent): [number, number] => { const r = k.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * COLS | 0, (e.clientY - r.top) / r.height * 25 | 0]; };
 
