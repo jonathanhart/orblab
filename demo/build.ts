@@ -1,8 +1,11 @@
-// bun demo/build.ts [--debug] [--no-pack]
+// bun demo/build.ts [--debug] [--site] [--no-pack]
 // Writes demo/dist/track01.html: the release, one self-contained file (no network requests), the JS packed with
 // Roadroller so it unpacks itself at load. The release is dist/TRACK01 (written at the end); the build FAILS if it is over 16384 bytes (a 16K intro).
 //   dist/track01.plain.html   the same page unpacked, for comparison
 //   dist/track01.debug.html   (--debug) adds the #check / #frames / #perf modes, see demo/verify.ts
+//   dist/track01.site.html    (--site) the page synja.com serves: the release plus drag-to-orbit (SITE is true; in the release it is false and the
+//                             drag code is not in the bundle at all). Packed like the release but with no size limit.
+//   dist/track01.site.debug.html  (--site --debug) the same with the debug modes, for verify.ts with PAGE=site
 import { brotliCompressSync, gzipSync } from "node:zlib";
 import { mkdir } from "node:fs/promises";
 
@@ -39,7 +42,11 @@ const glsl = (src: string) => src
   .trim();
 const glslMin = (src: string) => rename(glsl(src));
 
-async function bundle(debug: boolean) {
+/** main.ts has site-only code (the synja.com drag). Release: the marked regions go; site: the marks go and the code stays. See main.ts. */
+const siteMarks = (t: string, site: boolean) => site
+  ? t.replace(/^[ \t]*\/\/#site-(?:begin|end)\n/gm, "").replace(/^([ \t]*)\/\/#site /gm, "$1").replace(/\/\*s([^]*?)\*\//g, "$1")
+  : t.replace(/^[ \t]*\/\/#site-begin\n[^]*?^[ \t]*\/\/#site-end\n/gm, "").replace(/^[ \t]*\/\/#site .*\n/gm, "").replace(/\/\*s[^]*?\*\//g, "");
+async function bundle(debug: boolean, site = false) {
   const r = await Bun.build({
     entrypoints: [`${dir}/src/main.ts`], minify: true, target: "browser", format: "iife",
     define: { DEBUG: String(debug) },
@@ -47,6 +54,7 @@ async function bundle(debug: boolean) {
       // Knob names (S.count, S.flow...) are one-letter properties in the release: the sources stay readable.
       b.onLoad({ filter: /src\/(sim|synth|main|score)\.ts$/ }, async a => {
         let t = await Bun.file(a.path).text();
+        if (a.path.endsWith("main.ts")) t = siteMarks(t, site);
         const keys = [...(/S: \{([^}]*)\}/.exec(await Bun.file(`${dir}/src/score.ts`).text())![1].matchAll(/(\w+):/g))].map(m => m[1]);
         const short = new Map(keys.map((k, i) => [k, "abcdefghijklmnopqrsuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"[i]])); // (no "t": S.t is the clock)
         t = t.replace(/\bS\.(\w+)/g, (m, k) => short.has(k) ? "S." + short.get(k) : m);
@@ -82,8 +90,8 @@ async function font() {
   return { c: cs, d: [...cs].map(c => vga[c].slice(2, 15).map(b => b.toString(16).padStart(2, "0")).join("")).join("") };
 }
 
-const page = (js: string) =>
-  `<meta charset=utf-8><title>Track 01</title><style>body{margin:0;background:#000;overflow:hidden}canvas{position:fixed;inset:0;margin:auto;width:min(100vw,100vh);height:min(100vw,100vh)}#k{width:min(100vw,133vh);height:min(75vw,100vh);image-rendering:pixelated}</style><canvas id=c width=480 height=480 hidden></canvas><canvas id=k width=720 height=400></canvas><script>${js}</script>`;
+const page = (js: string, site = false) =>
+  `<meta charset=utf-8><title>Track 01</title><style>body{margin:0;background:#000;overflow:hidden}canvas{position:fixed;inset:0;margin:auto;${site ? "touch-action:none;" : ""}width:min(100vw,100vh);height:min(100vw,100vh)}#k{width:min(100vw,133vh);height:min(75vw,100vh);image-rendering:pixelated}</style><canvas id=c width=480 height=480 hidden></canvas><canvas id=k width=720 height=400></canvas><script>${js}</script>`;
 
 const kb = (n: number) => (n / 1024).toFixed(2) + " KB";
 function sizes(name: string, html: string) {
@@ -102,14 +110,25 @@ if (Bun.argv.includes("--debug")) {
   sizes("track01.debug.html", dbg);
 }
 
-// Roadroller: a context-mixing packer for the JS; the page then unpacks itself at load.
+/** Roadroller: a context-mixing packer for the JS; the page then unpacks itself at load. */
+function roadroller(src: string) {
+  const tmp = `${dir}/dist/.packme.js`;
+  return Bun.write(tmp, src).then(async () => {
+    const p = Bun.spawnSync(["bunx", "roadroller", process.env.RR ?? "-O2", "-D", tmp, "-o", `${tmp}.rr`], { stderr: "pipe", stdout: "pipe" });
+    if (p.exitCode) { console.error("roadroller failed:", p.stderr.toString().slice(-500)); process.exit(1); }
+    return Bun.file(`${tmp}.rr`).text();
+  });
+}
+// The site page: the same, plus drag to orbit (the release is built from main.ts without the site-marked code).
+if (Bun.argv.includes("--site")) {
+  const sj = await bundle(false, true), sp = await roadroller(sj);
+  await Bun.write(`${dir}/dist/track01.site.html`, page(Bun.argv.includes("--no-pack") ? sj : sp, true));
+  sizes("track01.site.html", page(sp, true));
+  if (Bun.argv.includes("--debug")) await Bun.write(`${dir}/dist/track01.site.debug.html`, page(await bundle(true, true), true));
+}
 let release = plain;
 if (!Bun.argv.includes("--no-pack")) {
-  const tmp = `${dir}/dist/.packme.js`;
-  await Bun.write(tmp, js);
-  const p = Bun.spawnSync(["bunx", "roadroller", process.env.RR ?? "-O2", "-D", tmp, "-o", `${tmp}.rr`], { stderr: "pipe", stdout: "pipe" });
-  if (p.exitCode) { console.error("roadroller failed:", p.stderr.toString().slice(-500)); process.exit(1); }
-  release = page(await Bun.file(`${tmp}.rr`).text());
+  release = page(await roadroller(js));
 }
 await Bun.write(`${dir}/dist/track01.html`, release);
 const gz = sizes("track01.html (release)", release), disk = Buffer.byteLength(release);

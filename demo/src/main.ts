@@ -71,7 +71,7 @@ hook.paint = (level, nf) => {
   if (nb != beads()) geometry(nb = beads());
   gl.viewport(0, 0, W, W);
   use(orb); gl.activeTexture(gl.TEXTURE2); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TW, 4, gl.RGBA, gl.FLOAT, DATA);
-  u("uP", Math.cos(a), Math.sin(a), Math.cos(S.tilt), Math.sin(S.tilt)); u("uQ", S.dist, F, 1 - S.trails, S.lines); u("uR", S.curl, S.lineGlow, S.glow, S.glowGain); u("uT", S.t);
+  u("uP", Math.cos(a/*s- dr[0]*/), Math.sin(a/*s- dr[0]*/), Math.cos(S.tilt/*s+ 0.6 * dr[1]*/), Math.sin(S.tilt/*s+ 0.6 * dr[1]*/)); u("uQ", S.dist, F, 1 - S.trails, S.lines); u("uR", S.curl, S.lineGlow, S.glow, S.glowGain); u("uT", S.t);
   gl.enable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, fboA);
   gl.bindBuffer(gl.ARRAY_BUFFER, tri); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   u("uM", 0); gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -97,7 +97,7 @@ function show(fade = 1) {
   const t = S.t, rib = ribbons(t);
   u("uRes", W2, W2); u("uT", t); u("uHitT", hitT()); u("uAA", AA); u("uKey", fieldKeyDeg());
   u("uVoices", ...keysGlow(t)); u("uRibY", ...rib.y); u("uRibK", ...rib.k); u("uBeat", rib.beat); u("uPluck", ...plucks()); u("uKick", kickT());
-  u("uBright", 0.75 * S.bass); u("uSpin", fieldSpin(t)); u("uPitch", fieldPitch(t)); u("uRoll", roll(t)); u("uCam", ...fieldCam(t)); u("uFade", fade); u("uRay", rayZoom(), S.rayGain);
+  u("uBright", 0.75 * S.bass); u("uSpin", fieldSpin(t)/*s+ dr[0]*/); u("uPitch", fieldPitch(t)/*s+ dr[1]*/); u("uRoll", roll(t)); u("uCam", ...fieldCam(t)); u("uFade", fade); u("uRay", rayZoom(), S.rayGain);
   cells(0); u("uCp", 1); gl.bindFramebuffer(gl.FRAMEBUFFER, fboC); gl.viewport(0, 0, 256, 128); gl.drawArrays(gl.TRIANGLES, 0, 3);
   cells(4); u("uCp", 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W2, W2); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
@@ -113,7 +113,10 @@ const pause = () => new Promise<void>(r => { const c = new MessageChannel(); c.p
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const drain = <T>(g: Generator<number, T>) => { let r; while (!(r = g.next()).done); return r.value; };
 /** Which screen is up: the orb (WebGL) or text mode. */
-const screenOf = (c: HTMLCanvasElement) => { cv.hidden = c != cv; k.hidden = c != k; document.body.style.cursor = c == cv ? "none" : ""; };
+const screenOf = (c: HTMLCanvasElement) => { cv.hidden = c != cv; k.hidden = c != k; document.body.style.cursor = c == cv ? "none" : "";
+  //#site if (c == cv) document.body.style.cursor = "grab";
+  //#site dr.fill(0); dr[4] = -1; dr[8] = +(c == cv); // a new screen starts from the scripted camera, and only the orb screen takes drags
+};
 const quit = () => { console.log("T1QUIT"); if (/^http/.test(location.protocol)) fetch("/quit").catch(() => {}); }; // the launcher (demo/track01) listens; the executable (dist/TRACK01) watches Chrome's log for T1QUIT
 let buf: AudioBuffer | undefined, ctx: AudioContext, esc = false;
 
@@ -168,6 +171,7 @@ function piece() {
     const loop = () => {
       const T = ctx.currentTime - t0 - (ctx.outputLatency || 0), now = performance.now();
       if (esc) { esc = false; src.stop(); return res(false); }
+      //#site ease(Math.min(0.05, (now - prev) / 1000));
       slow = 0.95 * slow + 0.05 * (now - prev); prev = now;
       if (slow > 24 && AA > 1) { AA >>= 1; slow = 16; }
       // The piece is 90 s; the picture fades out with the sound over the last 1.5 s.
@@ -199,6 +203,39 @@ async function main() {
     await dos(quit);
   }
 }
+//#site-begin
+// (Site-only code is marked, and demo/build.ts keeps it only for `--site`: `//#site-begin` .. `//#site-end` lines go with everything between them in the
+// release, `//#site <code>` is a line of code on the site and gone from the release, `/*s<code>*/` likewise inline. The release is built from this
+// file with all of that removed, which leaves exactly the text it had before the site code existed.)
+{
+  // ---------- synja.com only: drag to orbit the camera around the orb, and it glides back when you let go ----------
+  // dr: 0 yaw, 1 pitch (radians off the scripted camera), 2 and 3 their velocities, 4 the pointer that holds the drag (-1 none), 5 and 6 its last
+  // position, 8 whether the orb screen is up. Yaw turns the field about its pivot (uSpin) and the orb the opposite way (uP), pitch tips the field's
+  // view (uPitch) and the orb a little with it, so the two stay locked. The ribbons are the music's, flat on the glass: they stay put.
+  // Released, each eases home like a critically damped spring (about a second). Pointer events with capture, so mouse and touch are the same;
+  // touch-action:none on the canvas (build.ts) keeps a phone from scrolling. Nothing here allocates per frame.
+  var dr = new Float64Array(9);
+  const lose = (e: PointerEvent) => { if (e.pointerId == dr[4]) { dr[4] = -1; document.body.style.cursor = "grab"; } };
+  cv.addEventListener("pointerdown", e => {
+    if (!dr[8] || dr[4] >= 0) return;
+    dr[4] = e.pointerId; dr[5] = e.clientX; dr[6] = e.clientY; dr[2] = dr[3] = 0;
+    cv.setPointerCapture(e.pointerId); document.body.style.cursor = "grabbing";
+  });
+  cv.addEventListener("pointermove", e => {
+    if (e.pointerId != dr[4]) return;
+    const q = 3 / cv.clientWidth; // a drag across the picture is three radians
+    dr[0] = Math.max(-1.3, Math.min(1.3, dr[0] - (e.clientX - dr[5]) * q)); // dragging right takes the near ground with it (a positive yaw swings it left)
+    dr[1] = Math.max(-0.5, Math.min(0.4, dr[1] - (e.clientY - dr[6]) * q)); // the lower limit keeps the camera above the field; the upper keeps the pivot ahead of it
+    dr[5] = e.clientX; dr[6] = e.clientY;
+  });
+  cv.addEventListener("pointerup", lose); cv.addEventListener("pointercancel", lose);
+  var ease = (dt: number) => {
+    if (dr[4] >= 0) return;
+    const e = Math.exp(-6 * dt);
+    for (let i = 0; i < 2; i++) { const x = dr[i], v = dr[i + 2], j = v + 6 * x; dr[i] = (x + j * dt) * e; dr[i + 2] = (v - 6 * j * dt) * e; }
+  };
+}
+//#site-end
 const fs = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
 addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey || /^(Meta|Shift|Alt|Control|CapsLock)$/.test(e.key)) return; // Cmd-Tab away is not "press any key"
@@ -234,6 +271,7 @@ if (DEBUG) {
     const [list, px] = h.slice(8).split("@");
     if (px) { cv.width = cv.height = +px; W2 = +px; }
     screenOf(cv);
+    //#site { const d = new URLSearchParams(location.search).get("drag")?.split(",").map(Number); if (d) { dr[0] = d[0]; dr[1] = d[1]; } } // ?drag=yaw,pitch: render a dragged view
     reset(); first();
     for (const sec of list.split(",").map(Number)) {
       advance(Math.round(sec * 60));
@@ -273,6 +311,9 @@ if (DEBUG) {
     await post("/perf", JSON.stringify(out));
     document.title = "perf done";
   })();
+  // #drag: the orb screen with the site's drag code live, for demo/tools/dragtest.ts (which sends real mouse and touch events through the DevTools
+  // protocol); the title shows the drag state (yaw, pitch, velocities, pointer, ...) so the test can read it.
+  //#site if (h === "#drag") { screenOf(cv); reset(); first(); show(); let p = performance.now(); const l = () => { const n = performance.now(); ease(Math.min(0.05, (n - p) / 1000)); p = n; document.title = Array.from(dr, v => v.toFixed(3)).join(" "); requestAnimationFrame(l); }; l(); }
   // #run=<size>: the piece's picture for its full 90 s on requestAnimationFrame, the way the page plays it (default AA, the same drop
   // to one ray if the frames run slow), no audio; posts the rAF-to-rAF times. Meant for a headless Chrome (a background tab is throttled).
   if (h.startsWith("#run")) (async () => {
@@ -284,6 +325,7 @@ if (DEBUG) {
         const now = performance.now(), T = (now - t0) / 1000;
         d.push(now - prev); slow = 0.95 * slow + 0.05 * (now - prev); prev = now;
         if (slow > 24 && AA > 1) { AA >>= 1; slow = 16; drops.push(T); }
+        //#site if (location.hash.endsWith("wave")) { dr[0] = 0.9 * Math.sin(T * 1.7); dr[1] = 0.25 * Math.sin(T * 1.1) - 0.1; } // #run=480wave: a drag that never stops, for the frame times
         const k0 = tickNow(); advance(Math.min(TICKS, Math.floor(T * 60)));
         if (tickNow() > k0) { show(); shown++; }
         T < 90 ? requestAnimationFrame(loop) : res();

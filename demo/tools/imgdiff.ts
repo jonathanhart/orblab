@@ -1,11 +1,11 @@
-// bun demo/tools/imgdiff.ts [--all] [seconds,...]
+// bun demo/tools/imgdiff.ts [--all] [--base=<dir>] [--after=<dir>] [seconds,...]   (dirs relative to demo/verify; defaults before and .)
 // Compares demo/verify/before/demo-<t>.png with demo/verify/demo-<t>.png: mean absolute difference (in 1/255 units, RGB),
 // the worst 24x24 block's mean difference, and the share of pixels off by more than 8/255. For every instant whose mean
 // exceeds 1/255 (or with --all) it writes demo/verify/side-<t>.png: before | after | difference x8.
 import { inflateSync, deflateSync, crc32 } from "node:zlib";
 const dir = import.meta.dir + "/../verify";
 const T = Bun.argv.slice(2).find(a => !a.startsWith("--"))?.split(",") ?? "0.5,2,8,15,30,45,60,75,89.5".split(",");
-const all = Bun.argv.includes("--all"), crop = Bun.argv.find(a => a.startsWith("--crop="))?.slice(7).split(",").map(Number); // --crop=x,y,w,h,zoom writes crop-<t>.png (before | after, zoomed)
+const arg = (n: string, d: string) => Bun.argv.find(a => a.startsWith(n + "="))?.slice(n.length + 1) ?? d, BASE = arg("--base", "before"), AFTER = arg("--after", "."), all = Bun.argv.includes("--all"), crop = Bun.argv.find(a => a.startsWith("--crop="))?.slice(7).split(",").map(Number); // --crop=x,y,w,h,zoom writes crop-<t>.png (before | after, zoomed)
 
 function decode(buf: Uint8Array) {
   const dv = new DataView(buf.buffer, buf.byteOffset); let p = 8, w = 0, h = 0, ct = 0; const idat: Uint8Array[] = [];
@@ -36,7 +36,7 @@ function encode(w: number, h: number, d: Uint8Array) {
 }
 console.log("t        mean(/255)  worst24x24  >8/255   bias(after-before)");
 for (const t of T) {
-  const a = decode(new Uint8Array(await Bun.file(`${dir}/before/demo-${t}.png`).arrayBuffer())), b = decode(new Uint8Array(await Bun.file(`${dir}/demo-${t}.png`).arrayBuffer()));
+  const a = decode(new Uint8Array(await Bun.file(`${dir}/${BASE}/demo-${t}.png`).arrayBuffer())), b = decode(new Uint8Array(await Bun.file(`${dir}/${AFTER}/demo-${t}.png`).arrayBuffer()));
   const { w, h } = a, B = 24, blocks = new Float64Array(Math.ceil(w / B) * Math.ceil(h / B)); let sum = 0, big = 0, signed = 0;
   const diff = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {

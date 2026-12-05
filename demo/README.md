@@ -34,3 +34,12 @@ Keys: Enter or click starts from the setup screen; arrows pick options; Esc quit
 
 - `bun demo/verify.ts check|frames|perf` drives the debug build (`bun demo/build.ts --debug`) in Chrome (needs `bun serve.ts` running); `bun demo/verify-audio.ts` compares the audio with the reference synth WAV.
 - `bun demo/tools/e2e.ts` runs the launcher and the real page in headless Chrome, end to end, with screenshots in `demo/verify/`.
+
+## The site build: drag to orbit
+
+`bun demo/build.ts --site` also writes `dist/track01.site.html`, which is what synja.com serves (`bun site/build.ts` copies it). It is the release plus
+drag-to-orbit: mouse or touch drag swings the camera round the orb (sideways = yaw, up and down = pitch, limited so you cannot go under the field),
+and on release it eases back to the scripted camera in about a second. The field and the orb turn together; the ribbons are the music's and stay put.
+Only during the piece; keys still skip, clicks still start. The 16K release has none of this: `main.ts` marks the site-only code (`//#site-begin`
+.. `//#site-end`, `//#site <code>`, `/*s<code>*/`) and `build.ts` leaves it out of the release bundle, which is byte-for-byte the same JS as before.
+`bun demo/tools/dragtest.ts` drives the drag with real input events from a headless Chrome (needs `--site --debug` and `bun serve.ts`).

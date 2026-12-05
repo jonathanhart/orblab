@@ -45,7 +45,8 @@ const server = Bun.serve({
   },
 });
 
-const page = `http://127.0.0.1:4321/demo/dist/track01.debug.html?r=${stamp}#${mode === "frames" ? "frames=" + args : mode === "run" ? "run=" + (Bun.argv[3] ?? "480") : mode}`;
+// PAGE=site: the site build's debug page (demo/dist/track01.site.debug.html); QS=drag=0.6,-0.2 adds query parameters (the page reads them in debug builds only).
+const page = `http://127.0.0.1:4321/demo/dist/track01.${process.env.PAGE == "site" ? "site." : ""}debug.html?r=${stamp}${process.env.QS ? "&" + process.env.QS : ""}#${mode === "frames" ? "frames=" + args : mode === "run" ? "run=" + (Bun.argv[3] ?? "480") : mode}`;
 // HEADLESS=1: a separate headless Chrome with its own profile (never touches your windows); handy for timing, since a background tab is throttled.
 const prof = `/private/tmp/orblab-verify-profile-${Date.now()}`;
 let headless: ReturnType<typeof Bun.spawn> | undefined; // the headless Chrome, killed when the run ends
