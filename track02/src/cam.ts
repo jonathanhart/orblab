@@ -8,6 +8,8 @@
 // Also the snap events: each new zero joining (rate-limited) and each close pass over a zero pit.
 import { LAYOUT, ST, DUR, SEC, type Plan } from "./music";
 import { theta } from "./zeta";
+//#site import { nearRare } from "./rare";
+//#site const homing = (T: number) => { let h = 0; for (const b of [88, 100, 108]) { const x = (T - (b * 16 * ST + 3)) / 4; h = Math.max(h, Math.exp(-x * x)); } return h; };
 declare const DEBUG: boolean; // the flight's statistics (verify/path.ts and the debug build) are left out of the release
 export const R30 = 30;
 /** The zero reference height: the camera is steered to stay near it, and it climbs slowly through the piece. */
@@ -38,6 +40,8 @@ export function buildPath(P: Plan) {
     let ws = [0, 0, 0];
     const turn = (d: number[], w: number) => { const c = cross(F, norm(d)); ws = [ws[0] + w * c[0], ws[1] + w * c[1], ws[2] + w * c[2]]; };
     if (pl > .02) turn([-X, 1.4 - Y, gz - t], pl * .9);
+    //#site { const hm = homing(T); if (hm > .02) turn([-X, 1.4 - Y, gz - t], hm * 1.4); } // twice a run in the groove it dives for a zero, so the celebration happens by itself
+    //#site if (pl > .02) { const q = nearRare(P.rg, t, 60); if (q > 0) turn([-X, 1.4 - Y, q - t], pl * 1.6); } // rare zeros near the path are worth a visit
     const tr = tref(T), sX = Math.min(1, Math.max(0, (Math.abs(X) - 1.9) / 1.2)), sT = Math.min(1, Math.max(0, (Math.abs(t - tr) - 60) / 30)), sb = Math.max(sX, sT, Math.min(1, Math.max(0, (Y - 6) / 2)), Math.min(1, Math.max(0, (2.2 - Y) / 1.2)));
     if (sb > 0) turn([-X, 3 - Y, tr - t], sb * 1.2);
     const wl = Math.hypot(ws[0], ws[1], ws[2]); if (wl > .2) ws = ws.map(v => v * .2 / wl);
@@ -53,6 +57,7 @@ export function buildPath(P: Plan) {
     F = norm([F[0] + dF[0] * dt, F[1] + dF[1] * dt, F[2] + dF[2] * dt]); U = [U[0] + dU[0] * dt, U[1] + dU[1] * dt, U[2] + dU[2] * dt]; const k = dot(U, F); U = norm([U[0] - k * F[0], U[1] - k * F[1], U[2] - k * F[2]]);
     const v = 1.6 * (1 - .55 * pl); X += v * F[0] * dt - sX * sX * .8 * X * dt; t += sT * sT * .8 * (tr - t) * dt; // (the soft walls also lean on the position, so they hold whatever way it faces)
     Y = Math.max(1, Math.min(8, Y + v * F[1] * dt)); t += v * F[2] * dt;
+    //#site { const h2 = homing(T); if (h2 > .02 && Math.hypot(X, gz - t) < 2.5) { const k = h2 * 2.2 * dt; X -= X * k; t += (gz - t) * k; } } // a soft magnet in the dive windows: the celebration is reliable
     // a close pass over a pit: the distance to the nearest zero's pit had a minimum a step ago
     const D = Math.hypot(X, Y - PIT, t - gz);
     if (prevD < prevD2 && prevD < D && prevD < 2.2) ev.push([T - dt, gz, idx, .55]);

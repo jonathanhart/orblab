@@ -43,7 +43,7 @@ const SUBS: [string, string][] = HUES ? [["C1", HUES[0]], ["C2", HUES[1]], ["FL"
   : [["FL", "vec3(1)"], ["SHADE", MIX ? `M<.5?${SHADE.G}:M<1.5?${SHADE.E}:M<2.5?${SHADE.F}:${SHADE.D}` : SHADE[PAL]], ["RING", MIX ? "M<1.5" : "true"], ["MG", MIX ? "M<.5" : "true"],
     ["WH", MIX ? "(M>2.5?1.:uQ.w)" : PAL == "D" ? "1." : PAL == "G" ? "uQ.w" : "0."], ["SA", MIX ? "(M<.5?.4+.6*uJ.w:1.)" : PAL == "G" ? ".4+.6*uJ.w" : "1."]];
 /** //XY lines of the shader belong to the palettes X and Y: kept (marker stripped) if one of them is in use, else dropped. */
-const pick = (s: string) => SUBS.reduce((t, [k, v]) => t.replace(new RegExp("\\b" + k + "\\b", "g"), v), s.replace(/^[ \t]*\/\/([A-Z]+) (.*)$/gm, (_, ks, l) => [...ks].some(k => KEEPS.includes(k)) ? l : ""));
+const pick = (s: string, site = false) => SUBS.reduce((t, [k, v]) => t.replace(new RegExp("\\b" + k + "\\b", "g"), v), s.replace(/^[ \t]*\/\/([A-Z]+) (.*)$/gm, (_, ks, l) => [...ks].some(k => KEEPS.includes(k) || site && k == "S") ? l : ""));
 /** main.ts has site-only code (the synja.com drag). Release: the marked regions go; site: the marks go and the code stays. Same marks as demo/build.ts. */
 const siteMarks = (t: string, site: boolean) => site
   ? t.replace(/^[ \t]*\/\/#site-(?:begin|end)\n/gm, "").replace(/^([ \t]*)\/\/#site /gm, "$1").replace(/\/\*s([^]*?)\*\//g, "$1")
@@ -52,8 +52,8 @@ async function bundle(debug: boolean, site = false) {
   const r = await Bun.build({
     entrypoints: [`${dir}/src/main.ts`], minify: true, target: "browser", format: "iife", define: { DEBUG: String(debug) },
     plugins: [{ name: "demo", setup(b) {
-      b.onLoad({ filter: /src\/main\.ts$/ }, async a => ({ contents: siteMarks(await Bun.file(a.path).text(), site), loader: "ts" }));
-      b.onLoad({ filter: /\.glsl$/ }, async a => ({ contents: rename(glsl(pick(await Bun.file(a.path).text()))), loader: "text" }));
+      b.onLoad({ filter: /src\/(main|cam)\.ts$/ }, async a => ({ contents: siteMarks(await Bun.file(a.path).text(), site), loader: "ts" }));
+      b.onLoad({ filter: /\.glsl$/ }, async a => ({ contents: rename(glsl(pick(await Bun.file(a.path).text(), site))), loader: "text" }));
       for (const [ns, load] of Object.entries({ group: async () => JSON.stringify(GROUP), font: async () => JSON.stringify(await font()) })) {
         b.onResolve({ filter: new RegExp(`^${ns}:`) }, a => ({ path: a.path.slice(ns.length + 1), namespace: ns }));
         b.onLoad({ filter: /.*/, namespace: ns }, async a => ({ contents: `export default ${await load(a.path)}`, loader: "js" }));

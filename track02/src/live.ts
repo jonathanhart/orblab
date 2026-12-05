@@ -7,6 +7,7 @@
 import { LAYOUT, ST, SEC, type Plan } from "./music";
 import { theta } from "./zeta";
 import { tref, PIT } from "./cam";
+import { nearRare } from "./rare";
 export const AUTO_AFTER = 12, AUTO_FADE = 8;
 export function makeLive(P: Plan) {
   const G = P.G, B = 16 * ST, LT = LAYOUT.map(l => l[0] * B);
@@ -38,8 +39,10 @@ export function makeLive(P: Plan) {
       lv[9] = slew(lv[9], auto * (.052 * yd + .075 * Math.sin(.0105 * T + 1.3)), dt);
       lv[10] = slew(lv[10], auto * (.052 * yd2 + .07 * Math.sin(.0137 * T + .4)), dt);
       wv[0] = wv[1] = wv[2] = 0;
+      const hm = ((): number => { let h = 0; for (const b of [88, 100, 108]) { const x = (T - (b * B + 3)) / 4; h = Math.max(h, Math.exp(-x * x)); } return h; })() * auto;
+      if (hm > .02) { const idx = nz(t), gz = idx == 0 ? G[0] : idx >= G.length ? G[G.length - 1] : (t - G[idx - 1] < G[idx] - t ? G[idx - 1] : G[idx]); turn(fx, fy, fz, -X, 1.4 - Y, gz - t, hm * 1.4); }
       const pl = pullAt(T) * auto;
-      if (pl > .02) { const idx = nz(t), gz = idx == 0 ? G[0] : idx >= G.length ? G[G.length - 1] : (t - G[idx - 1] < G[idx] - t ? G[idx - 1] : G[idx]); turn(fx, fy, fz, -X, 1.4 - Y, gz - t, pl * .9); }
+      if (pl > .02) { const idx = nz(t), gz = idx == 0 ? G[0] : idx >= G.length ? G[G.length - 1] : (t - G[idx - 1] < G[idx] - t ? G[idx - 1] : G[idx]); turn(fx, fy, fz, -X, 1.4 - Y, gz - t, pl * .9); const q = nearRare(P.rg, t, 60); if (q > 0) turn(fx, fy, fz, -X, 1.4 - Y, q - t, pl * 1.6); }
       const tr = tref(T), sX = cl((Math.abs(X) - 1.9) / 1.2), sT = cl((Math.abs(t - tr) - 60) / 30), sb = Math.max(sX, sT, cl((Y - 6) / 2), cl((2.2 - Y) / 1.2)), wl = Math.max(auto, .6 * Math.max(cl((Math.abs(X) - 12) / 8), cl((Math.abs(t - tr) - 250) / 150), cl((Y - 25) / 15))); // while steering, and for 12 s after, the walls lean only on a visitor who is truly far out (then gently)
       if (sb > 0) turn(fx, fy, fz, -X, 3 - Y, tr - t, sb * 1.2 * wl);
       let wx = wv[0], wy = wv[1], wz = wv[2]; const w = Math.hypot(wx, wy, wz); if (w > .2) { wx *= .2 / w; wy *= .2 / w; wz *= .2 / w; }
@@ -53,6 +56,7 @@ export function makeLive(P: Plan) {
     }
     lv[3] = fx; lv[4] = fy; lv[5] = fz; lv[6] = ux; lv[7] = uy; lv[8] = uz;
     const v = 1.6 * (1 - .55 * pullAt(T) * auto); lv[0] = X + v * fx * dt; lv[1] = Math.max(1.05, Math.min(60, Y + v * fy * dt)); lv[2] = t + v * fz * dt;
+    if (auto > .02) { let hm = 0; for (const b of [88, 100, 108]) { const x = (T - (b * B + 3)) / 4; hm = Math.max(hm, Math.exp(-x * x)); } hm *= auto; const nzi = nz(lv[2]), gz = G[Math.min(G.length - 1, nzi > 0 && (nzi >= G.length || lv[2] - G[nzi - 1] < G[nzi] - lv[2]) ? nzi - 1 : nzi)]; if (hm > .02 && Math.hypot(lv[0], gz - lv[2]) < 2.5) { const k = hm * 2.2 * dt; lv[0] -= lv[0] * k; lv[2] += (gz - lv[2]) * k; } }
   }
   return { rot, step, PIT };
 }

@@ -20,7 +20,7 @@ export const sideAt = (bar: number) => { let s = -1; for (const [b, sd] of LAYOU
 export const gate = (bar: number) => Math.min(1, Math.max(0, (bar - SEC.emerge) / 12)); // the zero-driven hits fade in over bars 32-44
 
 export interface Hit { s: number; n: number; a: number } // step, the integer x, the wave's height there (about ln p / sqrt(p) for a prime p)
-export interface Plan { G: number[]; kf: number[]; hits: Hit[]; join: number[]; leave: number[] }
+export interface Plan { rg?: number[]; G: number[]; kf: number[]; hits: Hit[]; join: number[]; leave: number[] }
 
 /** Zeros joined, as a fractional count, at every quarter step; the hits that follow from the zeros present; when each zero joins and leaves. */
 export function plan(G = zeros(GAMMA_MAX)): Plan {

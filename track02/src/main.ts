@@ -4,6 +4,8 @@
 import { zeros, theta } from "./zeta";
 import { buildPath, R30, PIT } from "./cam";
 //#site import { makeLive, AUTO_AFTER, AUTO_FADE } from "./live";
+//#site import { rareZeros, type Rare } from "./rare";
+//#site import { zeta } from "./zeta";
 import { plan, synth, camT, gate, SR, ST, DUR, NS, SEC, EQB, MODES, LAYOUT, type Plan } from "./music";
 import FIELD from "./field.glsl";
 import VIEW from "./view.glsl";
@@ -111,6 +113,7 @@ function prepareEq() {
 function prepare() {
   if (!eqT.length) prepareEq();
   P = plan();
+  //#site RZ = rareZeros(P.G); P.rg = RZ.t;
   // the camera's flight and the zero snaps, worked out once (cam.ts)
   { const f = buildPath(P); CP = f.CP; NP = f.n; SN = f.EV; }
   //#site lvf = makeLive(P);
@@ -166,6 +169,7 @@ function draw(T: number, n: number, fade = 1) {
     gl.uniform4f(vK, sd > 0 ? .03 : .97 - tw2, row == 1 ? .035 : .965 - th, tw2, th);
   }
   gl.uniform4f(vP, cX, cY, 0, 0); gl.uniform3f(vD, fx, fy, fz); gl.uniform3f(vW, ux, uy, uz); gl.uniform4fv(vN, UN); gl.uniform4fv(vTg, UT);
+  //#site cYv = cY; siteFx(T, cX, ct, fx, fy, fz, ux, uy, uz, rx, ry, rz);
   gl.uniform4f(vQ, qa, ji ? jage : 99, Kc < 8 ? Math.max(1, Math.floor(Kc)) : 0, Math.min(1, Math.max(0, (bar - SEC.climax + .5) * .5)) * Math.min(1, Math.max(0, (SEC.outro + .5 - bar) * .5)));
   gl.uniform4f(vJ, jage, 0, Kc * .011, Math.min(1, Kc / 8) * Math.min(1, Math.max(0, 1 - (bar - SEC.outro) / 9))); // (the palette follows the zero count the music uses: hues join one per zero, drain as they leave)
   gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -258,6 +262,70 @@ async function main() {
     if (T < 150) { touch(); lv[17] = 99; lvf.rot(lv, .004 * Math.cos(T * 1.3), .003 * Math.sin(T * .9), .002 * Math.sin(T * .7)); } else lv[17] = -1;
     live(T);
   };
+  // ---------- the rare zeros and the celebration (site only) ----------
+  // Per frame: the nearest zero to the camera's s = sigma + it, |zeta(s)| there (a direct sum: no allocation unless near a zero, then one small array per frame), the build-up as it
+  // falls, and the celebration when it drops under 0.03 (once per approach; re-armed once it is above 0.4 again). A rare zero (rare.ts) within 3 of the camera gets a shimmer, a held tag
+  // and a soft chime (once per approach). Both sounds are made when they happen (the camera can be steered anywhere) and played over the music.
+  var cYv = 0, RZ: Rare, zlab = text2d(256, 32, 5), rtag = text2d(384, 64, 6), celTex = gl.createTexture()!;
+  const vB = loc(view, "uB"), vB2 = loc(view, "uB2"), vTr = loc(view, "uTr");
+  zlab([], -1); rtag([], -1);
+  gl.useProgram(view); gl.uniform1i(loc(view, "uZl"), 5); gl.uniform1i(loc(view, "uTx"), 6);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, celTex);
+  for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.LINEAR);
+  for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
+  gl.activeTexture(gl.TEXTURE0);
+  var cel = -9, celC = [1024, 0, 256], celOn = 0, armC = 1, armR = 1, rT = -9, rIdx = -1, zT = -9, zv = 1, lastT = 0;
+  /** kind 1: the celebration, a bright arpeggio in A (the track's key) from the zero's number, ending in a swell; kind 0: a soft airy shimmer pitched from gamma. */
+  var ding = (kind: number, k: number, g: number) => {
+    if (!ctx || opts.snd > 1) return;
+    const n = (kind ? 1.9 : 1.5) * SR | 0, b = ctx.createBuffer(2, n, SR), L = b.getChannelData(0), R = b.getChannelData(1), TAU = 2 * Math.PI;
+    const hz = (s: number, base: number) => base * 2 ** (s / 12);
+    if (kind) {
+      const root = hz([0, 2, 5, 7][k & 3], 220), notes = [0, 4, 7, 11, 14, 16, 19, 23], chord = [0, 4, 7, 14];
+      notes.forEach((s, i) => { const f = hz(s, root), t0 = i * .055 | 0; for (let q = (i * .055 * SR) | 0; q < n; q++) { const t = q / SR - i * .055; if (t > 1.1) break; const y = (Math.sin(TAU * f * t) + .35 * Math.sin(TAU * f * 2.76 * t) * Math.exp(-t * 6)) * Math.exp(-t * 4) * Math.min(1, t * 400) * .13, p = (i % 2 ? .35 : -.35); L[q] += y * (1 - p) * .7; R[q] += y * (1 + p) * .7; } void t0; });
+      chord.forEach((s, i) => { const f = hz(s, root * 2); for (let q = (.45 * SR) | 0; q < n; q++) { const t = q / SR - .45, y = Math.sin(TAU * f * t + i) * Math.min(1, t * 6) * Math.exp(-t * 2.2) * .09; L[q] += y; R[q] += y; } });
+    } else {
+      const f = 1100 + (g * 37 % 1700); let x = 12345 + k;
+      for (let q = 0; q < n; q++) { const t = q / SR, e = Math.min(1, t * 8) * Math.exp(-t * 2.6); x = (x * 1664525 + 1013904223) >>> 0; const w = (x / 2 ** 31 - 1) * .25;
+        let y = 0; for (let h = 0; h < 5; h++) y += Math.sin(TAU * f * [1, 1.5, 2.01, 2.7, 3.5][h] * t + h * 1.7) * (1 - h * .15) * (.6 + .4 * Math.sin(TAU * (5 + h) * t));
+        y = (y * .09 + w * .05) * e; L[q] = y * (1 + Math.sin(t * 4)) * .6; R[q] = y * (1 - Math.sin(t * 4)) * .6; }
+    }
+    for (let q = 0; q < n; q++) { L[q] = Math.tanh(L[q] * 1.5) * .7; R[q] = Math.tanh(R[q] * 1.5) * .7; }
+    const s = ctx.createBufferSource(), gn = ctx.createGain(); gn.gain.value = kind ? .8 : .5; s.buffer = b; s.connect(gn); gn.connect(ctx.destination); s.start();
+  };
+  var siteFx = (T: number, X: number, ct: number, fx: number, fy: number, fz: number, ux: number, uy: number, uz: number, rx: number, ry: number, rz: number) => {
+    if (T < lastT - .5) { cel = rT = zT = -9; armC = armR = 1; rIdx = -1; celOn = 0; }
+    lastT = T;
+    const G = P.G; let a = 0, b = G.length; while (a < b) { const m = (a + b) >> 1; if (G[m] <= ct) a = m + 1; else b = m; }
+    const j = a > 0 && (a >= G.length || ct - G[a - 1] < G[a] - ct) ? a - 1 : Math.min(a, G.length - 1), gz = G[j], d = Math.hypot(X, ct - gz), near = d < 1.5;
+    if (near || T - zT > .25) { const z = zeta(X + .5, ct); zv = Math.hypot(z[0], z[1]); }
+    if (T - zT > (near ? .1 : .25)) { zT = T; zlab([[`|ζ(s)| = ${zv < .1 ? zv.toFixed(4) : zv.toFixed(3)}`, 8, 24, 21]], -1); }
+    // the celebration
+    if (armC && near && zv < .03) {
+      armC = 0; cel = T; ding(1, j + 1, gz);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, celTex); celC = eqs([["ζ(s) ≈ 0", 0, 150, 110], [`|ζ| = ${zv.toFixed(4)}`, 0, 225, 80]], 0, true); gl.activeTexture(gl.TEXTURE0); celOn = 1;
+    } else if (!armC && zv > .4) armC = 1;
+    if (DEBUG && near && location.hash.startsWith("#frames")) fetch("http://127.0.0.1:4322/log", { method: "POST", body: `T=${T.toFixed(3)} d=${d.toFixed(3)} zv=${zv.toFixed(4)} armC=${armC} cel=${cel.toFixed(2)}` });
+    const ca = T - cel;
+    if (celOn && ca < 2.8) { // the panel says it, centred, for a while
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, celTex); gl.activeTexture(gl.TEXTURE0);
+      const sc = .59 / 1024, w = celC[0] * sc, hh = (celC[2] - celC[1]) * sc;
+      gl.uniform4f(vL, (1 - w) / 2, .5 - hh / 2, w, hh); gl.uniform4f(vCr, celC[0] / 1024, 1 - celC[2] / 256, 1 - celC[1] / 256, 0);
+    } else if (celOn) { celOn = 0; ei = -2; } // (forces the equation panel to bind its own texture again)
+    // a rare zero close by
+    let ri = -1, rb = 1e9; for (let i = 0; i < RZ.t.length; i++) { const dt = Math.abs(RZ.t[i] - ct); if (dt < rb) { const dd = Math.hypot(X, dt); if (dd < rb) { rb = dd; ri = i; } } }
+    if (ri >= 0 && armR && rb < 3.2) { armR = 0; rIdx = ri; rT = T; ding(0, RZ.k[ri], RZ.t[ri]); rtag([[`ρ_{${RZ.k[ri]}} = ½ + ${RZ.t[ri].toFixed(3)}i`, 6, 24, 19], [RZ.txt[ri], 6, 52, 19]], -1); }
+    else if (!armR && rb > 6) armR = 1;
+    const ra = rIdx >= 0 ? T - rT : -1, rOn = ra >= 0 && ra < 3.4;
+    gl.uniform4f(vB, near ? Math.min(1, Math.max(0, -Math.log10(zv) / 1.7)) : 0, ca >= 0 && ca < 4 ? ca : -1, rOn ? ra : -1, 0);
+    gl.uniform4f(vB2, gz - ct, rIdx >= 0 ? RZ.t[rIdx] - ct : 0, 0, 0);
+    let tx = 0, ty = 0, tz = -1;
+    if (rOn) { // the tag is pinned over the pit (held at the screen's edge, in its direction, if the pit is off screen)
+      const dx = -X, dy = PIT + .35 - cYv, dz = RZ.t[rIdx] - ct, xx = dx * rx + dy * ry + dz * rz, yy = dx * ux + dy * uy + dz * uz, zz = dx * fx + dy * fy + dz * fz;
+      let sx = zz > .05 ? 1.15 * xx / zz : xx * 99, sy = zz > .05 ? 1.15 * yy / zz : yy * 99; const mm = Math.max(Math.abs(sx) / .3, Math.abs(sy) / .34, 1); sx /= mm; sy /= mm; tx = .5 + sx; ty = .5 + sy; tz = ra;
+    }
+    gl.uniform4f(vTr, tx, ty, tz, 0);
+  };
   const lose = (e: PointerEvent) => { if (e.pointerId == lv[17]) { lv[17] = -1; lv[16] = lv[22]; document.body.style.cursor = "grab"; } };
   cv.addEventListener("pointerdown", e => {
     if (!onPic) return; // (a drag already held by a stale pointer is simply taken over: the newest press always wins)
@@ -292,7 +360,8 @@ if (DEBUG) {
   // #frames=15,45,75[@px]: draw those instants (seconds) and post each as a PNG
   if (hs.startsWith("#frames=")) (async () => {
     const [list, p] = hs.slice(8).split("@"); seed(+p || 540);
-    for (const sec of list.split(",").map(Number)) { reset(); draw(sec, size); await post(`/frame?t=${sec}`, cv.toDataURL("image/png").split(",")[1]); }
+    //#site const seq = new URLSearchParams(location.search).has("seq"); // ?seq: draw the instants in order without resetting, so a celebration or a snap can be seen mid-way
+    for (const sec of list.split(",").map(Number)) { /*sif (!seq) */reset(); draw(sec, size); await post(`/frame?t=${sec}`, cv.toDataURL("image/png").split(",")[1]); }
     document.title = "frames done";
   })();
   // #perf: ms per frame (both passes, waiting for the GPU) at 480, 1080 and 2160, at three moments; and the field pass alone

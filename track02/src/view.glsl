@@ -11,6 +11,8 @@ uniform vec4 uM; // the look now (0 mono-to-hues, 1 phase wheel, 2 thermal, 3 ne
 uniform vec3 uD,uW; // the camera's forward and up (a free frame: no horizon)
 uniform vec4 uN[8],uTg[2]; // recent zero snaps (height above the camera, age, strength) and the two tags (screen x, y, age, strength)
 uniform sampler2D uG,uI; // the tags' text
+//S uniform vec4 uB,uB2,uTr; // uB: build-up as |zeta| -> 0 (0..1), the celebration's age (-1 none), the rare zero's age (-1 none); uB2: the nearest zero's and the rare zero's height above the camera; uTr: the rare tag
+//S uniform sampler2D uZl,uTx; // the |zeta| readout, the rare tag's text
 uniform vec4 uL,uK,uR,uP; // the equation panel and the ticker: left, bottom, width, height (screen units); uR: the panel's crop of its texture (u1, v0, v1); uP: the camera (x, height, -, pitch)
 uniform vec4 uJ; // time since the last zero joined, its height above the camera, number of zeros, 0
 float hs(float n){return fract(sin(n*127.1)*43758.5);}
@@ -69,6 +71,7 @@ void main(){
   float tt=.2;vec3 p;
   for(int i=0;i<72;i++){p=ro+rd*tt;float d=p.y-H(p.xz);if(d<.003*tt||tt>24.)break;tt+=max(.02,d*.5);}
   vec3 c,S=sk(rd,T,g,bk*.7+exp(-uJ.x*3.)*.6,WH,SA);
+//S S=mix(S,vec3(1,.9,.6),uB.x*.3);
   if(tt>=24.){
     c=S;
   }else{
@@ -91,6 +94,14 @@ void main(){
     for(int i=0;i<8;i++){vec4 n=uN[i];float dd=length(p.xz-vec2(-uP.x,n.x)),r=n.y*7.,k=n.z*step(0.,n.y);
       rg+=vec3(exp(-pow((dd-r)*3.,2.)),exp(-pow((dd-r*.96)*3.,2.)),exp(-pow((dd-r*.92)*3.,2.)))*k*exp(-n.y*2.2)+k*exp(-n.y*7.-dd*dd*1.5)*1.6;}
     c+=mix(vec3(1),FL,.4)*rg;
+//S { float zd=length(p.xz-vec2(-uP.x,uB2.x)),zb=uB.x,zr=mix(1.6,.12,zb),za=uB.y,zk=step(0.,za)*exp(-za*1.5);
+//S   c+=zb*(vec3(exp(-pow((zd-zr)*5.,2.)),exp(-pow((zd-zr*1.12)*5.,2.)),exp(-pow((zd-zr*1.24)*5.,2.)))*.9+mix(vec3(1,.85,.4),FL,.5)*exp(-zd*zd*(1.5+16.*zb))*1.8);
+//S   c+=vec3(1,.95,.8)*zk*(exp(-zd*zd*.7)*3.+exp(-pow((zd-za*5.)*2.5,2.))*1.5);
+//S   float zn=atan(p.z-uB2.x,p.x+uP.x)*3.8197,zh=hs(floor(zn)+7.);
+//S   c+=(.5+.5*cos(6.28*(zh+vec3(0,.33,.67))))*step(0.,za)*exp(-pow((zd-za*(1.2+3.*zh))*9.,2.)-pow((fract(zn)-.5)*zd*3.5,2.))*exp(-za*1.1)*2.2;
+//S   float yd=length(p.xz-vec2(-uP.x,uB2.y)),ya=uB.z,yk=step(0.,ya)*exp(-ya*.7);
+//S   c=mix(c,c.gbr,.25*yk);
+//S   c+=(.5+.5*cos(6.28*(yd*.8+ya*.3+vec3(0,.33,.67))))*exp(-pow((yd-.6-ya*.25)*4.,2.))*(.5+.5*sin(yd*30.-ya*8.))*yk*.9; }
     c=mix(S,c,exp(-tt*.11)*(1.-smoothstep(9.,13.,max(abs(p.x),abs(p.z))))*smoothstep(4.6,4.0,abs(xa)));
   }
   if(uA.w>=0.&&hs(uH.z)>.8&&g>.8&&uH.x<.07)c=1.-c;
@@ -115,6 +126,9 @@ void main(){
   if(f.x>0.&&f.x<1.&&f.y>0.&&f.y<1.){float a=texture2D(uF,f+vec2(.004*exp(-uQ.y*6.),0)).a,b=texture2D(uF,f-vec2(.004*exp(-uQ.y*6.),0)).a;c+=vec3(a,texture2D(uF,f).a,b)*(.6+.4*step(.1,uQ.y));}
   c*=1.-.15*step(1.,mod(gl_FragCoord.y,2.))*step(uL.y-.004,sc.y)*step(sc.y,uL.y+uL.w+.004)*step(uL.x-.004,sc.x)*step(sc.x,uL.x+uL.z+.004);
   c=tg(tg(c,uG,uTg[0],sc),uI,uTg[1],sc);
+//S c+=vec3(1,.9,.7)*step(0.,uB.y)*exp(-uB.y*6.)*.4;
+//S { vec2 q=(sc-vec2(uK.x,uK.y+(uK.y<.5?.085:-.045)))/vec2(.3,.035); if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.){c*=.3;float a1=texture2D(uZl,q).a;c+=mix(vec3(a1),vec3(1,.9,.5)*a1,uB.x);} }
+//S { vec2 g=(sc-uTr.xy)/vec2(.3,.06)+.5;float v=step(0.,uTr.z)*(1.-smoothstep(2.2,3.2,uTr.z));if(g.x>0.&&g.x<1.&&g.y>0.&&g.y<1.){float dx=.02*exp(-uTr.z*5.)+.004;c*=1.-.7*v;c+=v*vec3(texture2D(uTx,g+vec2(dx,0)).a,texture2D(uTx,g).a,texture2D(uTx,g-vec2(dx,0)).a)*vec3(1,.9,1.1);} }
   c*=1.-.25*g*step(1.,mod(gl_FragCoord.y,3.));
   gl_FragColor=vec4(c*uA.z,1);
 }
