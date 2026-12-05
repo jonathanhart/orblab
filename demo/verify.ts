@@ -17,7 +17,7 @@ const run = (cmd: string[]) => Bun.spawnSync(cmd, { stdout: "pipe", stderr: "pip
 let finish!: (v: unknown) => void;
 const done = new Promise(r => (finish = r));
 const got: Record<string, unknown> = {};
-const frames = mode === "frames" ? args.split(",") : [];
+const frames = mode === "frames" ? args.split("@")[0].split(",") : [];
 
 const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
 const server = Bun.serve({

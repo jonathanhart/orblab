@@ -228,12 +228,14 @@ if (DEBUG) {
     await post("/audio", new Blob([l, r]));
     document.title = `${res.match ? "MATCH" : "MISMATCH"} ${res.got}/${res.want}`;
   })();
-  // #frames=15,45,75: draw those instants (seconds) and post each as a PNG.
+  // #frames=15,45,75[@px]: draw those instants (seconds) and post each as a PNG; @px renders a bigger backing store (share images).
   if (h.startsWith("#frames=")) (async () => {
     AA = 4; // as the reference render
+    const [list, px] = h.slice(8).split("@");
+    if (px) { cv.width = cv.height = +px; W2 = +px; }
     screenOf(cv);
     reset(); first();
-    for (const sec of h.slice(8).split(",").map(Number)) {
+    for (const sec of list.split(",").map(Number)) {
       advance(Math.round(sec * 60));
       show();
       const png = cv.toDataURL("image/png").split(",")[1];
