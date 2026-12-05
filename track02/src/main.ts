@@ -77,12 +77,25 @@ const EQ: [number, [string, number, number, number][]][] = [
 // The look, by bar: [bar, look] with 0 mono-to-hues (the palette follows the zero count), 1 the phase wheel, 2 thermal, 3 the overexposed negative.
 // Each cut flickers between the old look and the new for 0.4 s and spikes the tearing and colour split, and lands on a bar line.
 const MODES = [[0, 0], [6, 1], [9, 2], [20, 1], [28, 0], [34, 2], [40, 1], [44, 3], [52, 0]];
-let ci = -1, tk = 0, mi = 0, li = -1;
+let ci = -1, tk = 0, mi = 0, li = -1, tkT = 0, ei = -1;
+// Every state of the equation panel (each cue, each hop) is drawn and uploaded once, while loading, into its own texture; during the piece a hop only binds the next one.
+const EV = [...new Set([...EQ.map(e => e[0]), ...LAYOUT.map(l => l[0])])].sort((a, b) => a - b), eqT: WebGLTexture[] = [];
 
 // ---------- the piece's data, built at load ----------
 let P: Plan, hd: Float32Array, hT: Float32Array, hV: Float32Array, hN: Float32Array, hi = 0, ji = 0;
 const gate = (s: number) => Math.min(1, Math.max(0, (s / 16 - 3) / 5));
+function prepareEq() {
+  for (const b of EV) {
+    const t = gl.createTexture()!; eqT.push(t); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, t);
+    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.LINEAR);
+    for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
+    let c = -1, l = 0; EQ.forEach((e, i) => { if (e[0] <= b) c = i; }); LAYOUT.forEach((e, i) => { if (e[0] <= b) l = i; });
+    eqs(c < 0 ? [] : EQ[c][1], LAYOUT[l][1]);
+  }
+  gl.activeTexture(gl.TEXTURE0);
+}
 function prepare() {
+  if (!eqT.length) prepareEq();
   P = plan(zeros(1000));
   // HEADING = S(t), the zero-count wobble. N(t), the zeros up to height t, is theta(t)/pi + 1 + S(t): theta/pi is the smooth staircase, S(t) = (1/pi) arg zeta(1/2 + it) is what is left over,
   // stepping +1 at each zero and drifting down between them, always hovering about 0 (the hypothesis keeps it small). Along the camera's path S = (zeros passed) - theta(t)/pi - 1.
@@ -107,8 +120,10 @@ function draw(T: number, n: number, fade = 1) {
   while (ci + 1 < EQ.length && EQ[ci + 1][0] * 16 * ST <= T) ci++;
   while (li + 1 < LAYOUT.length && LAYOUT[li + 1][0] * 16 * ST <= T) li++;
   const [lb, sd, row] = LAYOUT[Math.max(li, 0)], W = sd ? .74 : .98, ts = sd || -1, tl = li < 0 ? 0 : lb * 16 * ST;
-  if (ci >= 0 && (ci != ci0 || li != li0)) eqs(EQ[ci][1], sd);
-  if (ji && (ji != tk || li != li0)) { tk = ji; rho(ji, P.G[ji - 1], -ts); }
+  let ee = ei; while (ee + 1 < EV.length && EV[ee + 1] * 16 * ST <= T) ee++;
+  if (ee != ei) { ei = ee; gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, eqT[ei]); gl.activeTexture(gl.TEXTURE0); }
+  if (li != li0) { tk = 0; tkT = T; } // (the ticker's upload waits a few frames after the panel's, and is at most 16 a second: no frame does both)
+  if (ji && ji != tk && T - tkT > .06) { tk = ji; tkT = T; rho(ji, P.G[ji - 1], -ts); }
   const lean = (li > 0 ? -LAYOUT[li - 1][1] : 0) + (-sd - (li > 0 ? -LAYOUT[li - 1][1] : 0)) * (1 - Math.exp(-(T - tl) * .6)); // eases over a few seconds
   const hi2 = Math.min(NS * 4 - 1, T / ST * 4), h0 = hd[hi2 | 0], yaw = h0 + (hd[(hi2 | 0) + 1] - h0) * (hi2 % 1) + .06 * lean; // heading: S(t), see prepare()
   const qa = T - Math.max(tl, ci < 0 ? 0 : EQ[ci][0] * 16 * ST);
@@ -128,7 +143,7 @@ function draw(T: number, n: number, fade = 1) {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 let size = 1080;
-const reset = () => { hi = ji = tk = mi = 0; ci = li = -1; };
+const reset = () => { hi = ji = tk = mi = tkT = 0; ci = li = ei = -1; };
 
 // ---------- the show ----------
 const pause = () => new Promise<void>(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
@@ -224,14 +239,14 @@ if (DEBUG) {
   })();
   // #run=<size>: the whole piece's picture on requestAnimationFrame, the way the page plays it (no audio): frame-time percentiles
   if (hs.startsWith("#run")) (async () => {
-    const n = +hs.slice(5) || 1080, d: number[] = []; seed(n);
+    const n = +hs.slice(5) || 1080, d: number[] = [], late: number[][] = []; seed(n);
     await new Promise<void>(res => {
       const t0 = performance.now(); let prev = t0;
-      const loop = () => { const now = performance.now(), T = (now - t0) / 1000; d.push(now - prev); prev = now; draw(T, n); T < DUR ? requestAnimationFrame(loop) : res(); };
+      const loop = () => { const now = performance.now(), T = (now - t0) / 1000; d.push(now - prev); if (now - prev > 20) late.push([Math.round(T * 100) / 100, Math.round(now - prev)]); prev = now; draw(T, n); T < DUR ? requestAnimationFrame(loop) : res(); };
       loop();
     });
     const v = d.slice(30).sort((a, b) => a - b), q = (p: number) => Math.round(v[Math.floor(p * (v.length - 1))] * 100) / 100;
-    await post("/perf", JSON.stringify({ size: n, frames: d.length, p50: q(0.5), p95: q(0.95), p99: q(0.99), max: q(1), over16_7: v.filter(x => x > 16.7).length, over20: v.filter(x => x > 20).length, over33: v.filter(x => x > 33.4).length }));
+    await post("/perf", JSON.stringify({ size: n, frames: d.length, p50: q(0.5), p95: q(0.95), p99: q(0.99), max: q(1), over16_7: v.filter(x => x > 16.7).length, over20: v.filter(x => x > 20).length, over33: v.filter(x => x > 33.4).length, late }));
     document.title = "run done";
   })();
   addEventListener("error", e => post("/error", String(e.error?.stack || e.message)));
