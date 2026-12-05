@@ -71,7 +71,7 @@ async function font() {
   const cs = [...new Set(used)].filter(c => c in vga && c.charCodeAt(0) < 127).sort().join("");
   return { c: cs, d: [...cs].map(c => vga[c].slice(2, 15).map(b => b.toString(16).padStart(2, "0")).join("")).join("") };
 }
-const page = (js: string, site = false) => `<meta charset=utf-8><title>Track 02</title><style>body{margin:0;background:#000;overflow:hidden}canvas{position:fixed;inset:0;margin:auto;${site ? "touch-action:none;" : ""}width:min(100vw,100vh);height:min(100vw,100vh)}#k{width:min(100vw,133vh);height:min(75vw,100vh);image-rendering:pixelated}</style><canvas id=c width=1080 height=1080 hidden></canvas><canvas id=k width=720 height=400></canvas><script>${js}</script>`;
+const page = (js: string, site = false) => `<meta charset=utf-8><title>Zeta Seeking Zero</title><style>body{margin:0;background:#000;overflow:hidden}canvas{position:fixed;inset:0;margin:auto;${site ? "touch-action:none;" : ""}width:min(100vw,100vh);height:min(100vw,100vh)}#k{width:min(100vw,133vh);height:min(75vw,100vh);image-rendering:pixelated}</style><canvas id=c width=1080 height=1080 hidden></canvas><canvas id=k width=720 height=400></canvas><script>${js}</script>`;
 const sizes = (name: string, html: string) => { const raw = Buffer.byteLength(html); console.log(`${name.padEnd(24)} raw ${raw}  gzip ${gzipSync(html, { level: 9 }).length}  brotli ${brotliCompressSync(html).length}`); };
 
 await mkdir(`${dir}/dist`, { recursive: true });

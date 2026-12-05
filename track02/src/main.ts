@@ -130,13 +130,14 @@ function* prepareG(): Generator<number> {
 }
 const prepare = () => { const g = prepareG(); while (!g.next().done); };
 // Palette cuts: every changeup (MODES, EQB), the first zero joins, and every 4-8 bars between; each cut picks a hue rotation and a family that differs from the last one's.
-let PC: number[] = [], PV: number[] = [], pk = 0, gG = .3, gT = 0, spinA = 0, rotB = 0;
+let PC: number[] = [], PV: number[] = [], pk = 0, gG = .3, gT = 0, spinA = 0, rotB = 0, rotA = 0;
 const jh = (n: number) => Math.abs(Math.sin(n * 12.9898 + 4.1)) % 1;
 function buildPal() {
   const raw: number[] = [...MODES.map(q => q[0] * B16), ...EQB.map(b => b * B16), ...P.join.slice(0, 14).filter(t => t < 32 * B16)];
-  for (let b = 4, i = 0; b < DUR / B16; i++) { b += 4 + Math.floor(jh(i) * 5); raw.push(b * B16); }
+  // between the changeups: every 1-2 bars in the groove and the climax, 2-3 in the break, 4 in the drone and the dissolve
+  for (let b = 4, i = 0; b < DUR / B16; i++) { b += b < 32 || b >= SEC.outro ? 4 : b < SEC.groove ? 3 : b >= SEC.brk && b < SEC.climax ? 2 + (jh(i) > .5 ? 1 : 0) : 1 + (jh(i) > .5 ? 1 : 0); raw.push(b * B16); }
   raw.sort((a, b) => a - b); PC = []; for (const t of raw) if (t > 0 && (!PC.length || t - PC[PC.length - 1] > .7)) PC.push(t);
-  let pf = 0; PV = []; PC.forEach((_, i) => { const f = (pf + 1 + Math.floor(jh(i * 3 + 1) * 3)) % 4; pf = f; PV.push(jh(i * 5 + 2), f); });
+  let pf = 0; PV = []; PC.forEach((_, i) => { const f = (pf + 1 + Math.floor(jh(i * 3 + 1) * 3)) % 4; pf = f; PV.push(jh(i * 5 + 2) + (jh(i * 7 + 3) > .7 ? 1 : 0), f); }); // (a hue above 1 marks a cut that sweeps through a full turn of hue in half a second)
 }
 /** Draw the frame for audio time T (seconds). */
 function draw(T: number, n: number, fade = 1) {
@@ -179,11 +180,11 @@ function draw(T: number, n: number, fade = 1) {
   // the dance: groove by section (gentle drone, full in the groove and climax, settling in the dissolve), eased; kick envelope; the low zeros' waves; spin and rotation that hits drive
   if (!PC.length) buildPal();
   while (pk > 0 && PC[pk - 1] > T) pk--; while (pk < PC.length && PC[pk] <= T) pk++;
-  const pa = pk ? T - PC[pk - 1] : 99, pi = pk && pa < .3 && ((pa * 18 | 0) & 1) ? pk - 1 : pk, hr = pi ? PV[2 * pi - 2] : 0, fam = pi ? PV[2 * pi - 1] : 0, cuw = pa;
+  const pa = pk ? T - PC[pk - 1] : 99, pi = pk && pa < .3 && ((pa * 18 | 0) & 1) ? pk - 1 : pk, hr = pi ? PV[2 * pi - 2] % 1 + (PV[2 * pi - 2] >= 1 ? Math.min(1, pa * 2) : 0) : 0, fam = pi ? PV[2 * pi - 1] : 0, cuw = pa;
   const gTar = bar < 32 ? .3 : bar < 80 ? .6 : bar < SEC.brk ? 1 : bar < SEC.climax ? .55 : bar < SEC.outro ? 1 : .3, ddt = T - gT >= 0 && T - gT < .2 ? T - gT : 0; gT = T;
   gG += (gTar - gG) * Math.min(1, ddt * 1.5); if (ddt == 0 && T < 1) gG = gTar;
   const kk = kick ? Math.exp(-(T % beat) / .14) : 0, he = (hV[hi] || 0) * Math.exp(-hage / .25), zq = Math.min(1, Kc / 2);
-  spinA += ddt * (2.5 + 14 * he); rotB += ddt * he * 7;
+  spinA += ddt * (2.5 + 3 * gG + 14 * he); rotB += ddt * (.35 + .7 * gG + he * 7); rotA -= ddt * (.25 + .5 * gG + he * 5);
   const w1 = zq * Math.sin(T * 14.1347 * .25), w2 = zq * Math.sin(T * 21.022 * .25 + 1.3), nud = .004 * gG * kk;
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, ZW, ZH); gl.useProgram(field);
   gl.uniform3f(fC, ct, Math.ceil((Math.abs(ct) + 14) / 4) + 14, cX + .5); gl.uniform2f(fS, ZW, ZH); gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -191,7 +192,7 @@ function draw(T: number, n: number, fade = 1) {
   gl.uniform2f(vR, n, n);
   gl.uniform4f(vA, T, tc, fade, kick ? T % beat : -1);
   gl.uniform4f(vH, hage, hV[hi] || 0, hN[hi] || 0, Math.max(mi ? .9 * Math.exp(-ma / .25) : 0, li > 0 ? .9 * Math.exp(-(T - tl) / .25) : 0, bar >= SEC.outro ? .5 : bar >= SEC.climax || bar >= SEC.brk && bar < SEC.climax - 4 ? .25 : 0)); gl.uniform4f(vM, look, hr, fam, 0);
-  gl.uniform4f(vY, w1, w2, gG, spinA); gl.uniform4f(vX, kk, 0, cuw, rotB);
+  gl.uniform4f(vY, w1, w2, gG, spinA); gl.uniform4f(vX, kk, rotA, cuw, rotB);
   { // the panel's size is the text's: crop [cw, y0, y1] px of its 1024x256 canvas, scaled so the type is half what it was (the centred one 60%); the ticker opposite
     const [cw, y0, y1] = eqC[Math.max(ei, 0)] || [1024, 0, 256], sc = (sd ? .37 : .59) / 1024, w = cw * sc, hh = (y1 - y0) * sc, tw2 = .3, th = .075;
     gl.uniform4f(vL, sd < 0 ? .03 : sd ? .97 - w : (1 - w) / 2, (row == 1 ? .965 - hh : row ? .5 - hh / 2 : .035) + nud, w, hh); gl.uniform4f(vCr, cw / 1024, 1 - y1 / 256, 1 - y0 / 256, 0);

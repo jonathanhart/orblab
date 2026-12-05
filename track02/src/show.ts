@@ -6,7 +6,7 @@ import GROUP from "group:name";
 import { zeta } from "./zeta";
 
 export const h: { key?: (e: KeyboardEvent | MouseEvent) => void } = {};
-export const TITLE = GROUP ? `${GROUP} - Track 02` : "Track 02";
+export const TITLE = (GROUP ? `${GROUP} - ` : "") + "Track 02: Zeta Seeking Zero";
 export const opts = { snd: 1, hi: /low/.test(location.hash) ? 1 : 0, loop: 0 }; // loop 0 = "Yes": it runs forever until the viewer keys out // indexes into the setup lists
 const frames = (f: (t: number) => boolean | void) => { const t0 = performance.now(), step = () => { if (!f(performance.now() - t0)) requestAnimationFrame(step); }; step(); };
 const cell = (e: MouseEvent): [number, number] => { const r = k.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * COLS | 0, (e.clientY - r.top) / r.height * 25 | 0]; };
@@ -109,7 +109,7 @@ const PROMPT = "C:\\DEMOS\\TRACK02>";
  *  EXIT (or Esc) quits; it waits for you as long as it takes; DIR, CLS, VER, HELP and anything else answer like DOS. */
 export function dos(quit: () => void) {
   screen(25);
-  const out = ["", "Track 02", ...(GROUP ? [`${GROUP}: code, music and graphics`] : []), SLOGAN, ""];
+  const out = ["", "Track 02: Zeta Seeking Zero", ...(GROUP ? [`${GROUP}: code, music and graphics`] : []), SLOGAN, ""];
   let cmd = "", cur: [number, number] = [0, 0], live = true;
   const draw = () => {
     clear();
@@ -125,12 +125,12 @@ export function dos(quit: () => void) {
       else if (e.key == "Enter") {
         const c = cmd.trim().toLowerCase();
         out.push(PROMPT + cmd); cmd = "";
-        if (c == "track02" || c == "track02.exe") { live = false; return res(); }
+        if (c == "track02" || c == "track02.exe" || c == "zetaseek" || c == "zetaseek.exe") { live = false; return res(); }
         if (c == "exit" || c == "quit") return quit();
         if (c == "cls") out.length = 0;
-        else if (c == "dir") out.push("", ` Volume in drive C is ${(GROUP || "TRACK02").toUpperCase()}`, " Directory of C:\\DEMOS\\TRACK02", "", "TRACK02  EXE      <16K  12-05-26", "        1 file(s)", "");
-        else if (c == "ver") out.push("", `${GROUP || "demo"} DOS 1.0`, "");
-        else if (c == "help") out.push("TRACK02  run it again", "RIEMANN  the hypothesis", "ZETA     zeta s, e.g. ZETA 0.5+14.1347I", "DIR      list files", "CLS      clear the screen", "VER      version", "EXIT     quit");
+        else if (c == "dir") out.push("", ` Volume in drive C is ${(GROUP || "TRACK02").toUpperCase()}`, " Directory of C:\\DEMOS\\TRACK02", "", "ZETASEEK EXE      <16K  12-05-26", "        1 file(s)", "");
+        else if (c == "ver") out.push("", `${GROUP || "demo"} DOS 1.0 (Zeta Seeking Zero)`, "");
+        else if (c == "help") out.push("ZETASEEK run it again", "RIEMANN  the hypothesis", "ZETA     zeta s, e.g. ZETA 0.5+14.1347I", "DIR      list files", "CLS      clear the screen", "VER      version", "EXIT     quit");
         else if (c == "why") out.push("", "Why do the zeros clump? They do not: they repel. Montgomery (1973) found their pair", "correlation is 1 - (sin pi u / pi u)^2, and Dyson, over tea, knew it: it is the law for", "the energy levels of heavy atomic nuclei. Odlyzko checked it on billions of zeros.", "Hilbert and Polya guessed the zeros are eigenvalues of a quantum operator.", "Nobody has found it. The operator is still missing.", "");
         else if (c == "riemann") out.push("", "Every nontrivial zero of zeta has real part 1/2.", "Checked for the first 10^13. Proved for none.", "Clay Mathematics Institute, 2000: $1,000,000, unclaimed.", "");
         else if (/^zeta/.test(c)) { const m = /^zeta\s*(-?[\d.]+)?\s*(?:([+-])\s*([\d.]*)\s*i)?$/.exec(c); const a = +(m?.[1] ?? NaN), b = m?.[2] ? (m[2] == "-" ? -1 : 1) * +(m[3] || 1) : 0;

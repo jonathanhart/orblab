@@ -61,7 +61,7 @@ export const SLOGAN = "watch from your ears, listen from your eyes";
 export function credits(group: string): Cell[] {
   const a = new Art(37);
   a.frame();
-  a.mid(2, "the primes are a drum pattern made of the zeta zeros", 11);
+  a.mid(2, "zeta seeking zero: the primes are a drum pattern made of the zeta zeros", 11);
   a.fade(3, 4);
   a.logo("RIEMANN", 4);
   a.fade(11, 6, 56);
@@ -83,6 +83,7 @@ export function intro(group: string): Cell[] {
   a.frame();
   if (group) a.mid(4, `${group} presents`, 11);
   a.logo("TRACK 02", 6);
+  a.mid(13, "zeta seeking zero", 15);
   a.fade(14, 6, 56);
   a.mid(17, "the primes are a drum pattern", 11);
   a.mid(18, "made of the zeta zeros", 11);
