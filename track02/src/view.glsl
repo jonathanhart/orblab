@@ -62,8 +62,9 @@ void main(){
   vec2 uv=(gl_FragCoord.xy-.5*uRes)/uRes.y;
   //X float M=uM.x;
   float T=uA.x,g=max(uH.y*exp(-uH.x/.16),uH.w),bk=uA.w<0.?0.:exp(-uA.w/.14);
-  float row=floor(uv.y*18.),blk=step(.55,hs(row*3.+uH.z+floor(T*3.)));
-  uv.x+=(hs(row+uH.z*7.)-.5)*.4*g*blk;
+  // the picture tears only for a moment on a hit (no section floor: that left it chopped into slabs), in thin rows and small shifts
+  float gt=uH.y*exp(-uH.x/.08),row=floor(uv.y*60.),blk=step(.7,hs(row*3.+uH.z));
+  uv.x+=(hs(row+uH.z*7.)-.5)*.06*gt*blk;
   vec3 fw=uD,up=uW,ro=vec3(0,uP.y,0),rd=normalize(uv.x*cross(up,fw)+uv.y*up+1.15*fw); // any orientation: upside down, sideways
   float tt=.2;vec3 p;
   for(int i=0;i<72;i++){p=ro+rd*tt;float d=p.y-H(p.xz);if(d<.003*tt||tt>24.)break;tt+=max(.02,d*.5);}
