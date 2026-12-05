@@ -43,12 +43,14 @@ const tex = (i: number, w: number, hh: number, type: number, filter: number) => 
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, hh, 0, gl.RGBA, type, null);
   return t;
 };
-const target = (i: number) => { const f = gl.createFramebuffer(); tex(i, W, W, gl.UNSIGNED_BYTE, gl.LINEAR); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gl.getParameter(gl.TEXTURE_BINDING_2D), 0); return f; };
-const fboA = target(0), fboFL = target(1), fboL = target(3), TW = 1536, MAXF = 64, data = new Float32Array(TW * 16);
+const target = (i: number, w = W, hh = W, filter = gl.LINEAR) => { const f = gl.createFramebuffer(); tex(i, w, hh, gl.UNSIGNED_BYTE, filter); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gl.getParameter(gl.TEXTURE_BINDING_2D), 0); return f; };
+const fboA = target(0), fboFL = target(1), fboL = target(3), fboC = target(4, 256, 128, gl.NEAREST), TW = 1536, MAXF = 64, data = new Float32Array(TW * 16);
 tex(2, TW, 4, gl.FLOAT, gl.NEAREST);
 use(field); [0, 1].forEach(i => gl.uniform1i(gl.getUniformLocation(field, i ? "uFL" : "uOrb"), i));
+const cells = (i: number) => gl.uniform1i(gl.getUniformLocation(field, "uCell"), i); // the cell map (unit 4); while it is the render target the sampler points elsewhere
 use(orb); gl.uniform1i(gl.getUniformLocation(orb, "uD"), 2);
 const layer = (i: number) => gl.uniform1i(gl.getUniformLocation(orb, "uL"), i); // the threads' layer (unit 3); while it is the render target the sampler points elsewhere
+layer(3);
 const clear = (f: WebGLFramebuffer, a: number) => { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.clearColor(0, 0, 0, a); gl.clear(gl.COLOR_BUFFER_BIT); };
 let vbo: WebGLBuffer | null, nIdx = [0, 0]; // the static vertices: every thread (10 vertices), every dot (4), every note box slot (4); their triangles
 function geometry(nb: number) {
@@ -70,7 +72,7 @@ hook.paint = (items, level) => {
   for (let i = 0; i < items.length; i++) { const it = items[i]; data.set([it.x, it.y, it.z, it.rad], i * 4); data.set([it.bright, +it.hot, 0, 0], (TW + i) * 4); }
   data.fill(0, TW * 8);
   fl.forEach((r, i) => { data.set(r.slice(0, 4), (2 * TW + i) * 4); data.set([r[4], r[5], 1, 0], (3 * TW + i) * 4); });
-  if (DEBUG) gl.viewport(0, 0, W, W);
+  gl.viewport(0, 0, W, W);
   use(orb); gl.activeTexture(gl.TEXTURE2); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TW, 4, gl.RGBA, gl.FLOAT, data);
   u("uP", Math.cos(a), Math.sin(a), Math.cos(S.tilt), Math.sin(S.tilt)); u("uQ", S.dist, F, 1 - S.trails, S.lines); u("uR", S.curl, S.lineGlow, S.glow, S.glowGain); u("uT", S.t);
   gl.enable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, fboA);
@@ -94,13 +96,13 @@ let AA = 2; // rays per pixel on the hex field (the reference render used 4); th
 
 /** Draw the frame for the sim's current tick (the orb is already in its buffers). */
 function show(fade = 1) {
-  if (DEBUG) gl.viewport(0, 0, W2, W2);
   use(field); gl.bindBuffer(gl.ARRAY_BUFFER, tri); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   const t = S.t, rib = ribbons(t);
   u("uRes", W2, W2); u("uT", t); u("uHitT", hitT()); u("uAA", AA); u("uKey", fieldKeyDeg());
   u("uVoices", ...keysGlow(t)); u("uRibY", ...rib.y); u("uRibK", ...rib.k); u("uBeat", rib.beat); u("uPluck", ...plucks()); u("uKick", kickT());
   u("uBright", 0.75 * S.bass); u("uSpin", fieldSpin(t)); u("uPitch", fieldPitch(t)); u("uRoll", roll(t)); u("uCam", ...fieldCam(t)); u("uFade", fade); u("uRay", rayZoom(), S.rayGain);
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  cells(0); u("uCp", 1); gl.bindFramebuffer(gl.FRAMEBUFFER, fboC); gl.viewport(0, 0, 256, 128); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  cells(4); u("uCp", 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W2, W2); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
 /** Run the sim up to tick `target`, drawing only what shows: the last ~20 ticks feed the light trails. */

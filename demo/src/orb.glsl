@@ -45,10 +45,10 @@ void main() {
   // A note box on its plane: four corners in view space; the quad is their bounding box plus room for the glow.
   vec4 a = D(p.x, 2.0), b = D(p.x, 3.0);
   if (b.z < 0.5 || (uS < 1.5 ? a.w > 0.5 : a.w < 0.5)) return;
-  vec3 e1 = a.w < 0.5 ? vec3(0.0, 1.0, 0.0) : (a.w < 1.5 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)), e2 = a.w < 0.5 ? vec3(0.0, 0.0, 1.0) : (a.w < 1.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0));
-  vec2 s0 = scr(a.xyz - 0.16 * e1 - 0.16 * e2).xy, s1 = scr(a.xyz + 0.16 * e1 - 0.16 * e2).xy, s2 = scr(a.xyz + 0.16 * e1 + 0.16 * e2).xy, s3 = scr(a.xyz - 0.16 * e1 + 0.16 * e2).xy;
+  vec3 e1 = vec3(equal(vec3(0.0, 1.0, 2.0), vec3(mod(a.w + 1.0, 3.0)))) * 0.16, e2 = vec3(equal(vec3(0.0, 1.0, 2.0), vec3(mod(a.w + 2.0, 3.0)))) * 0.16;   // the plane's two axes
+  vec2 s0 = scr(a.xyz - e1 - e2).xy, s1 = scr(a.xyz + e1 - e2).xy, s2 = scr(a.xyz + e1 + e2).xy, s3 = scr(a.xyz - e1 + e2).xy;
   vec2 lo = min(min(s0, s1), min(s2, s3)), hi = max(max(s0, s1), max(s2, s3));
-  float d = 1.0 - b.x / 0.7, v = b.y, ga = 0.85 * d, lw = 1.2, sg = 0.0; vec3 rgb = vec3(1.0);
+  float d = 1.0 - b.x / 0.7, v = b.y, ga = 0.85 * d, lw = 1.2, sg = 0.01; vec3 rgb = vec3(1.0);
   if (a.w > 0.5 && a.w < 1.5) { rgb = vec3(168.0, 230.0, 176.0) / 255.0; ga = 0.95 * d; lw = 1.6; sg = 3.0; }
   if (a.w > 1.5) { rgb = vec3(1.0, 40.0 / 255.0, 24.0 / 255.0); ga = (0.3 + 0.7 * v) * d * d; lw = 1.4 + 1.6 * v; sg = 7.0; }
   float pad = 3.0 * sg + 2.0;
@@ -76,10 +76,9 @@ void main() {
   }
   vec2 f = vec2(gl_FragCoord.x, 480.0 - gl_FragCoord.y);
   float d0 = seg(f, vA.xy, vA.zw), d1 = seg(f, vA.zw, vB.xy), d2 = seg(f, vB.xy, vB.zw), d3 = seg(f, vB.zw, vA.xy);
-  float core = clamp(vC.y * 0.5 + 0.5 - min(min(d0, d1), min(d2, d3)), 0.0, 1.0) * vC.x, glow = 0.0;
-  if (vC.z > 0.0) {   // shadowBlur: the stroke blurred by sigma = blur / 2
-    glow = vC.y / (vC.z * 2.5066283) * (exp(-d0 * d0 / (2.0 * vC.z * vC.z)) + exp(-d1 * d1 / (2.0 * vC.z * vC.z)) + exp(-d2 * d2 / (2.0 * vC.z * vC.z)) + exp(-d3 * d3 / (2.0 * vC.z * vC.z))) * vC.x;
-  }
-  float a = core + min(glow, 1.0) * (1.0 - core);
-  gl_FragColor = vC.z > 0.0 ? vec4(vE.rgb * a, a) : vec4(vec3(core), 1.0);
+  d0 = min(min(d0, d1), min(d2, d3));
+  float core = clamp(vC.y * 0.5 + 0.5 - d0, 0.0, 1.0) * vC.x;
+  // shadowBlur: the stroke blurred by sigma = blur / 2 (the plain boxes have almost none)
+  float a = core + min(vC.y / (vC.z * 2.5066283) * exp(-d0 * d0 / (2.0 * vC.z * vC.z)) * vC.x, 1.0) * (1.0 - core);
+  gl_FragColor = vec4(vE.rgb * a, a);
 }

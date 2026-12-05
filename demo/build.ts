@@ -107,7 +107,7 @@ let release = plain;
 if (!Bun.argv.includes("--no-pack")) {
   const tmp = `${dir}/dist/.packme.js`;
   await Bun.write(tmp, js);
-  const p = Bun.spawnSync(["bunx", "roadroller", "-O2", "-D", tmp, "-o", `${tmp}.rr`], { stderr: "pipe", stdout: "pipe" });
+  const p = Bun.spawnSync(["bunx", "roadroller", process.env.RR ?? "-O2", "-D", tmp, "-o", `${tmp}.rr`], { stderr: "pipe", stdout: "pipe" });
   if (p.exitCode) { console.error("roadroller failed:", p.stderr.toString().slice(-500)); process.exit(1); }
   release = page(await Bun.file(`${tmp}.rr`).text());
 }

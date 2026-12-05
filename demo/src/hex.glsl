@@ -4,7 +4,7 @@ uniform vec2 uRes; uniform float uT, uHitT, uKey, uBright, uSpin, uPitch, uRoll;
 uniform float uAA;   // rays per pixel: 4 for finished videos, 1 for quick previews
 uniform sampler2D uOrb, uFL; // the orb's trail buffer (grey, before the palette) and the coloured note boxes (premultiplied), drawn by orb.glsl
 uniform vec2 uRay;   // the rays: zoom per pass, gain
-uniform float uFade;
+uniform float uFade, uCp; uniform sampler2D uCell;   // uCp: this pass fills the cell cache instead of drawing
 uniform vec4 uPluck; uniform float uKick;   // when each chord voice was struck, when the kick hit
 vec2 gPivot;   // the field point under the centre of the screen: the field turns about it
 // A field of solid hexagonal prisms, each tilted as one rigid body, ray traced exactly.
@@ -21,13 +21,13 @@ const float L = 0.9;                 // prism half-length
 const vec3 HAZE = vec3(0.10, 0.17, 0.34), GAP = vec3(0.025, 0.05, 0.13);
 const vec3 TOP = vec3(0.62, 0.83, 1.0), WALL = vec3(0.30, 0.50, 0.86);
 vec2 N0 = vec2(1.0, 0.0), N1 = vec2(0.5, 0.8660254), N2 = vec2(-0.5, 0.8660254);
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec2 cellCentre(vec2 p) {
   vec4 c = floor(vec4(p, p - vec2(0.5, 1.0)) / HS.xyxy) + 0.5;
   vec4 h = vec4(p - c.xy * HS, p - (c.zw + 0.5) * HS);
   return dot(h.xy, h.xy) < dot(h.zw, h.zw) ? c.xy * HS : (c.zw + 0.5) * HS;
 }
 // Rotate v about unit axis a by angle t (Rodrigues).
+vec2 rot2(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
 vec3 rot(vec3 v, vec3 a, float t) { float c = cos(t), s = sin(t); return v * c + cross(a, v) * s + a * dot(a, v) * (1.0 - c); }
 // The fabric: one smooth rolling surface that every prism sits on. Waves cross it from many
 // directions: four wave trains, each with its own heading (the bass's scale degree sets where
@@ -57,10 +57,23 @@ float surface(vec2 c) {
 }
 // Ray vs the prism of cell c. Returns hit distance (or -1), the world normal and the hit point in
 // the prism's own frame (for the rim).
+// A prism's height and the fabric's slope there, (h, gx, gz) by central differences. Every pixel's ray meets the same few
+// thousand prisms, so a first pass works each one out once, into a 128 x 128 wrapped map (two texels a cell, 16 bits a
+// number: x in [-2, 2) as two bytes) and the rays just look them up. The cell in row m, column j sits at
+// (j + (m odd ? 0.5 : 0), m * 0.866); the map holds the 128 x 128 cells nearest the pivot, far more than a ray can reach.
+vec3 cellField(vec2 c) {
+  return vec3(surface(c), surface(c + vec2(0.25, 0.0)) - surface(c - vec2(0.25, 0.0)), surface(c + vec2(0.0, 0.25)) - surface(c - vec2(0.0, 0.25))) * vec3(1.0, 2.0, 2.0);
+}
+vec3 cellAt(vec2 c) {
+  float m = floor(c.y / 0.8660254 + 0.5), j = floor(c.x - 0.5 * mod(m, 2.0) + 0.5);
+  vec2 t = vec2(mod(j, 128.0) * 2.0 + 0.5, mod(m, 128.0) + 0.5) / vec2(256.0, 128.0);
+  vec4 a = texture2D(uCell, t), b = texture2D(uCell, t + vec2(1.0 / 256.0, 0.0));
+  return vec3(a.r + a.g / 255.0, a.b + a.a / 255.0, b.r + b.g / 255.0) * 4.0 - 2.0;
+}
 float prism(vec2 c, vec3 ro, vec3 rd, out vec3 nW, out vec3 pL) {
-  // Tilt = the fabric's normal at this prism, from the surface's slope (central differences).
-  float h = surface(c);
-  vec2 g = vec2(surface(c + vec2(0.25, 0.0)) - surface(c - vec2(0.25, 0.0)), surface(c + vec2(0.0, 0.25)) - surface(c - vec2(0.0, 0.25))) / 0.5;
+  // Tilt = the fabric's normal at this prism, from the surface's slope.
+  vec3 hg = cellAt(c);
+  float h = hg.x; vec2 g = hg.yz;
   vec3 up = normalize(vec3(-g.x, 1.0, -g.y));
   float tilt = acos(clamp(up.y, -1.0, 1.0));
   vec3 ax = tilt > 1e-4 ? normalize(vec3(up.z, 0.0, -up.x)) : vec3(1.0, 0.0, 0.0);
@@ -139,8 +152,8 @@ vec3 trace(vec2 uv) {
     // cell only the three beyond the wall we just crossed are new: the cell ahead and the two beside it.
     for (int j = 0; j < 7; j++) {
       vec2 cc = c;
-      if (k > 0) { if (j > 2) break; cc += j == 0 ? dn : (j == 1 ? vec2(dn.x * 0.5 - dn.y * 0.8660254, dn.x * 0.8660254 + dn.y * 0.5) : vec2(dn.x * 0.5 + dn.y * 0.8660254, dn.y * 0.5 - dn.x * 0.8660254)); }
-      else { if (j == 1) cc += N0; if (j == 2) cc -= N0; if (j == 3) cc += N1; if (j == 4) cc -= N1; if (j == 5) cc += N2; if (j == 6) cc -= N2; }
+      if (k > 0) { if (j > 2) break; cc += rot2(dn, float(j - 1) * 1.0471976); }   // the cell ahead and the two beside it
+      else if (j > 0) cc += rot2(N0, float(j - 1) * 1.0471976);                     // the first cell: itself and all six
       vec3 n, p;
       float t = prism(cc, ro, rd, n, p);
       if (t > 0.0 && t < best) { best = t; bn = n; bp = p; bc = cc; }
@@ -171,6 +184,14 @@ void main() {
   // Pivot: where the ray through the centre of the screen meets the field's mean surface (y = 0).
   vec3 ro0 = vec3(uCam.x, 4.0, uCam.y - 3.4), fw0 = normalize(vec3(0.12, -0.82 + uPitch, 1.0));
   gPivot = (ro0 + fw0 * (-ro0.y / fw0.y)).xz;
+  if (uCp > 0.5) {   // the cell pass: this texel's cell (the one nearest the pivot that wraps to it), packed
+    vec2 f = floor(gl_FragCoord.xy);
+    float tx = floor(f.x / 2.0), j = tx + 128.0 * floor((floor(gPivot.x + 0.5) - tx) / 128.0 + 0.5), m = f.y + 128.0 * floor((floor(gPivot.y / 0.8660254 + 0.5) - f.y) / 128.0 + 0.5);
+    vec3 v = (cellField(vec2(j + 0.5 * mod(m, 2.0), m * 0.8660254)) + 2.0) / 4.0;
+    vec3 s = floor(min(v, 0.99999) * 255.0) / 255.0, r = fract(min(v, 0.99999) * 255.0);
+    gl_FragColor = mod(f.x, 2.0) < 0.5 ? vec4(s.x, r.x, s.y, r.y) : vec4(s.z, r.z, 0.0, 0.0);
+    return;
+  }
   vec3 col = vec3(0.0);
   for (int i = 0; i < 4; i++) {
     if (float(i) >= uAA) break;

@@ -3,7 +3,7 @@
 // so the notes and the picture are the ones the lab made.
 import { SCORE } from "./score";
 
-export const SR = 48000, TICK = 1 / 60, TICKS = SCORE.ticks, W = 480, CX = W / 2;
+export const SR = 48000, TICK = 1 / 60, TICKS = SCORE.ticks, W = 480;
 export const S: Record<string, number> = {};
 // The notes, [sample, axis, note, velocity, duration in samples, pan, depth]; axis 0-2 the beads, 3 bass, 4 Rhodes, 5 kick.
 export const notes: number[][] = [];
@@ -243,16 +243,15 @@ function tickSequencer(dt: number) {
 }
 
 // ---------- one frame of the orb ----------
-export type Item = { x1: number; y2: number; z2: number; scale: number; sx: number; sy: number; x: number; y: number; z: number; rad: number; bright: number; hot: boolean };
+export type Item = { x1: number; y2: number; z2: number; x: number; y: number; z: number; rad: number; bright: number; hot: boolean };
 
 /** level 0: only the sim (notes); 1: also the trail buffer; 2: the whole picture. */
 function render(ticking: boolean, level: number) {
   const t = S.t, a = t * S.spin, b = S.tilt, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
-  const F = 150 * Math.sqrt(S.dist * S.dist - 1); // the outline stays 150 px wide at any camera distance
-  const projectRot = (x1: number, y2: number, z2: number) => { const den = S.dist + z2; return { x1, y2, z2, scale: S.dist / den, sx: CX + F * x1 / den, sy: CX - F * y2 / den }; };
+  // The picture projects the beads itself (orb.glsl); the sim only needs where they sit in the rotated frame, for the planes they cross.
   const project = (x: number, y: number, z: number) => {
     const x1 = x * ca - z * sa, z1 = x * sa + z * ca;
-    return projectRot(x1, y * cb - z1 * sb, y * sb + z1 * cb);
+    return { x1, y2: y * cb - z1 * sb, z2: y * sb + z1 * cb };
   };
   const items: Item[] = new Array(THETA.length);
   for (let i = 0; i < THETA.length; i++) {
