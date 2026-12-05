@@ -199,10 +199,10 @@ async function compose() {
   ui.line("initializing..."); if (!await beat(1500)) return false;
   ui.line(`sound: ${SR} Hz stereo, software mixing`); if (!await beat(1200)) return false;
   const t0 = performance.now(), fz = ui.line("finding the zeros of zeta..."), pg = prepareG();
-  for (let q; !(q = pg.next()).done;) { ui.bar(fz, q.value); await pause(); if (esc) return false; }
+  for (let q; !(q = pg.next()).done;) { ui.bar(fz, q.value); if (DEBUG) ((window as any).__bar ||= []).push(["z", +q.value.toFixed(3), Math.round(performance.now())]); await pause(); if (esc) return false; }
   ui.bar(fz, 1); ui.line(`${P.G.length} zeros found, ${P.hits.length} hits summed`, 7); await pause();
   const r = ui.line("rendering..."), g = synth(P);
-  let o; while (!(o = g.next()).done) { ui.bar(r, o.value); await pause(); if (esc) return false; }
+  let o; while (!(o = g.next()).done) { ui.bar(r, o.value); if (DEBUG) ((window as any).__bar ||= []).push(["s", +o.value.toFixed(3), Math.round(performance.now())]); await pause(); if (esc) return false; }
   ui.bar(r, 1);
   const [l, rt] = o.value; buf = ctx.createBuffer(2, l.length, SR); buf.copyToChannel(l, 0); buf.copyToChannel(rt, 1);
   ui.line("ready.", 10); if (!await beat(1800)) return false;
@@ -287,7 +287,7 @@ async function main() {
   for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
   gl.activeTexture(gl.TEXTURE0);
   // ---- numerals: the numbers the music's hits land on, drifting past in the open (an atlas of the distinct ones, drawn once at load; at most 12 on show)
-  var NM = new Map<number, number>(), nmTex = gl.createTexture()!, spA = new Float64Array(96), spU = new Float32Array(48), spN = 0, spT = -9, lastHi = -1;
+  var NM = new Map<number, number>(), nmTex = gl.createTexture()!, spA = new Float64Array(96), spU = new Float32Array(48), spN = 0, spT = -9, lastHi = -1, spSeen = new Set<number>(); // the scrolling drum pattern hits each number in ~4 bars running: show each one once
   const vSp = loc(view, "uSp"), vAt = loc(view, "uAt");
   var buildAtlas = () => {
     [...new Set(hN)].sort((a, b) => a - b).forEach((n, i) => NM.set(n, i));
@@ -352,7 +352,7 @@ async function main() {
     }
     gl.uniform4f(vTr, tx, ty, tz, 0);
     // a prime hit sets a numeral drifting in open space ahead of the camera; they slide past as it moves
-    if (hi != lastHi) { if (hi > lastHi && lastHi >= 0 && hV[hi] > .3 && T - hT[hi] < .25 && T - spT > .3) {
+    if (hi != lastHi) { if (hi > lastHi && lastHi >= 0 && hV[hi] > .3 && T - hT[hi] < .25 && T - spT > .3 && !spSeen.has(hN[hi])) { spSeen.add(hN[hi]);
       const n = hN[hi], q = (spN++ % 12) * 8, h1 = Math.abs(Math.sin(n * 12.9898)) % 1, h2 = Math.abs(Math.sin(n * 78.233 + 1)) % 1, h3 = Math.abs(Math.sin(n * 39.346 + 2)) % 1, a1 = 3 + 3 * h1, a2 = (h2 - .5) * 7, a3 = (h3 - .5) * 5;
       spA[q] = X + fx * a1 + rx * a2 + ux * a3; spA[q + 1] = cYv + fy * a1 + ry * a2 + uy * a3; spA[q + 2] = ct + fz * a1 + rz * a2 + uz * a3; spA[q + 3] = (h2 - .5) * .5; spA[q + 4] = (h3 - .5) * .5; spA[q + 5] = (h1 - .5) * .5; spA[q + 6] = T; spA[q + 7] = (NM.get(n) ?? 0) + 1; spT = T; }
       lastHi = hi; }
