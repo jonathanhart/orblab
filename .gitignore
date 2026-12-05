@@ -11,3 +11,5 @@ demo/group.txt
 demo/dist/
 native/build/
 native/dist/
+site/public/
+site/.wrangler/

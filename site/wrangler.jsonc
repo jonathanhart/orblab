@@ -1,0 +1,7 @@
+// synja.com: the Track 01 browser intro as the homepage. Static assets only, no Worker code.
+{
+  "name": "synja",
+  "account_id": "595962333d68defe497b13eadcf76c5f",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public", "not_found_handling": "404-page" }
+}
