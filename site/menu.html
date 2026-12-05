@@ -1,7 +1,7 @@
-<div id=sjm><a id=sjb href=/>C:\SYNJA&gt;_</a><div id=sjl><!--TRACKS--></div></div>
+<a id=sjg href="https://github.com/jonathanhart/orblab" target=_blank rel=noopener title="the source: every byte, open">&lt;/&gt; made of math · read the source ♥</a><div id=sjm><a id=sjb href=/>C:\SYNJA&gt;_</a><div id=sjl><!--TRACKS--></div></div>
 <style>
 #sjm{position:fixed;top:8px;left:8px;z-index:99;font:13px/1.35 "SF Mono",Menlo,Consolas,monospace;transition:opacity .6s}
-#sjm.hide{opacity:0;pointer-events:none}
+#sjm.hide,#sjg.hide{opacity:0;pointer-events:none}#sjg{position:fixed;right:8px;bottom:8px;z-index:99;font:12px/1.3 "SF Mono",Menlo,Consolas,monospace;padding:3px 7px;background:rgba(0,0,0,.6);color:#f5f;border:1px solid #505;text-decoration:none;transition:opacity .6s}#sjg:hover{color:#000;background:#f5f}
 #sjb{display:inline-block;padding:3px 7px;background:rgba(0,0,0,.72);color:#5ff;text-decoration:none;border:1px solid #055}
 #sjl{display:none;margin-top:2px;background:rgba(0,0,0,.82);border:1px solid #055;padding:3px 0}
 #sjm:hover #sjl,#sjm.open #sjl{display:block}
@@ -13,9 +13,9 @@
   // synja.com only: a small corner menu to hop between tracks. It fades after 3 s without the mouse, clicks on it never reach the
   // demo (so it doesn't start or skip anything), and it takes no keys.
   const m = document.getElementById("sjm"); let t = 0;
-  const wake = () => { m.classList.remove("hide"); clearTimeout(t); t = setTimeout(() => m.matches(":hover") || m.classList.add("hide"), 3000); };
-  m.classList.add("hide"); addEventListener("mousemove", wake); addEventListener("touchstart", wake, { passive: true }); // hidden until the mouse moves
-  for (const k of ["click", "pointerdown", "mousedown", "dblclick"]) m.addEventListener(k, e => e.stopPropagation());
+  const g = document.getElementById("sjg"), wake = () => { m.classList.remove("hide"); g.classList.remove("hide"); clearTimeout(t); t = setTimeout(() => { if (!m.matches(":hover") && !g.matches(":hover")) { m.classList.add("hide"); g.classList.add("hide"); } }, 3000); };
+  m.classList.add("hide"); g.classList.add("hide"); addEventListener("mousemove", wake); addEventListener("touchstart", wake, { passive: true }); // hidden until the mouse moves
+  for (const k of ["click", "pointerdown", "mousedown", "dblclick"]) for (const el of [m, g]) el.addEventListener(k, e => e.stopPropagation());
   document.getElementById("sjb").addEventListener("click", e => { if (matchMedia("(hover: none)").matches && !m.classList.contains("open")) { e.preventDefault(); m.classList.add("open"); } });
 })();
 </script>
