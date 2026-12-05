@@ -46,6 +46,6 @@ All the people who helped inspire me to keep alive.
 ## Changes
 
 - 2026-12-04: first recorded.
-- 2026-12-05: Eli Wilkie in place of Raynelle; Dorothy Di Stefano in place of Daniel Caves.
+- 2026-12-05: Eli Wilkie and Dorothy Di Stefano added; two names removed.
 
 To change a name, edit both art files and this list, then run `bun demo/tools/mkans.ts` and rebuild both releases.
