@@ -137,7 +137,7 @@ function buildPal() {
   // between the changeups: every 1-2 bars in the groove and the climax, 2-3 in the break, 4 in the drone and the dissolve
   for (let b = 4, i = 0; b < DUR / B16; i++) { b += b < 32 || b >= SEC.outro ? 4 : b < SEC.groove ? 3 : b >= SEC.brk && b < SEC.climax ? 2 + (jh(i) > .5 ? 1 : 0) : 1 + (jh(i) > .5 ? 1 : 0); raw.push(b * B16); }
   raw.sort((a, b) => a - b); PC = []; for (const t of raw) if (t > 0 && (!PC.length || t - PC[PC.length - 1] > .7)) PC.push(t);
-  let pf = 0; PV = []; PC.forEach((_, i) => { const f = (pf + 1 + Math.floor(jh(i * 3 + 1) * 3)) % 4; pf = f; PV.push(jh(i * 5 + 2) + (jh(i * 7 + 3) > .7 ? 1 : 0), f); }); // (a hue above 1 marks a cut that sweeps through a full turn of hue in half a second)
+  let pf = 0; PV = []; PC.forEach((_, i) => { let f = [2, 0, 2, 1, 2, 3][Math.floor(jh(i * 3 + 1) * 6)]; if (f == pf) f = [2, 0, 2, 1, 2, 3][(Math.floor(jh(i * 3 + 1) * 6) + 1) % 6]; pf = f; PV.push(jh(i * 5 + 2) + (jh(i * 7 + 3) > .7 ? 1 : 0), f); }); // (a hue above 1 marks a cut that sweeps through a full turn of hue in half a second)
 }
 /** Draw the frame for audio time T (seconds). */
 function draw(T: number, n: number, fade = 1) {

@@ -48,7 +48,8 @@ float H(vec2 w){return clamp(Z(w).x,-3.,3.)*.2;}
 vec3 sk(vec3 d,float T,float g,float p,float wh,float sa){
   float y=clamp(.55+.55*sin(d.x*2.3+sin(d.z*1.9+T*.02)*1.3)*cos(d.y*1.7+d.z*.8+d.x*.6),0.,1.); // (no horizon: bright and dark swirl through every direction alike)
   vec3 hv=.5+.5*cos(6.2832*(uM.y+T*.015+d.x*.12+vec3(0,.33,.67))); // (a deep, near-black indigo space: its colour comes from the nebula and aurora, which cycle through the whole spectrum with the cuts)
-  vec3 c=mix(vec3(.05,.02,.1),vec3(.005,.01,.04),y)+hv*.04;
+  hv=mix(hv,vec3(1,.3+.3*sin(T*.07+d.z),.25+.25*sin(d.x*2.+T*.05)),.6*step(.5,fract(uM.y*2.+d.x*.15))); // (a sunset aurora over half the sky: warm pink to amber)
+  vec3 c=mix(vec3(.07,.02,.09),vec3(.01,.01,.04),y)+hv*.04;
   c+=hv.zxy*smoothstep(0.,.7,sin(d.x*5.+sin(d.z*4.+T*.1)*2.)*sin(d.z*3.+T*.05))*.4*y;
   c+=hv.yzx*1.4*exp(-pow((y-.55-.06*sin(d.x*6.+T*.6+uY.x*1.2))*8.,2.))*(.3+.9*p);
   vec3 s3=d*60.,fs=floor(s3);float h=hs(dot(fs,vec3(13.,57.,101.)));
@@ -103,6 +104,8 @@ vec3 wl(vec4 q,float mr,float tc,vec2 w,float k,vec3 S){
   float ph=atan(q.w,q.z)+mr*2.1,g=uY.z,lw=(.02+.007*tc)*(.7+.5*sin(w.y*.9+ph*2.+tc)+.3*g*uY.x),xa=w.x+uP.x;
   float sa=uM.x<.5?.75+.25*uJ.w:1.;
   vec3 hu=.5+.5*cos(6.2832*(ph/6.2832+vec3(0,.33,.67)+uM.y+tc*.035+w.y*.012+.15*sin(q.x))); // (hue drifts with phase, depth, height up the line and the field's own size: several hues on screen at once)
+  float wm=smoothstep(.15,.55,.5+.5*sin(ph*.9+tc*.31+uM.y*6.2832)); // warm light wherever this wins: reds, oranges, golds, corals and warm pinks, about half the wire, against the cool depths
+  hu=mix(hu,vec3(1,.22+.55*(.5+.5*sin(ph*1.3+tc*.2)),.08+.5*(.5+.5*sin(ph*2.1+1.+uM.y*5.))),wm*.85);
   hu=pow(hu,vec3(1.5))*1.5; // saturated: mid tones pushed apart, no greys or browns
   if(uM.x>1.5&&uM.x<2.5||uM.z>1.5&&uM.z<2.5)hu=vec3(1,.5+.4*cos(ph+uM.y*6.),.2+.2*sin(ph+uM.y*6.));
   else if(uM.z>.5&&uM.z<1.5)hu=mix(vec3(1,.3,.6),vec3(.2,.9,1),.5+.5*cos(ph+uM.y*6.2832)); // (palette families recombine at every cut: wheel, duotone, thermal, cool)
@@ -142,7 +145,7 @@ vec3 wires(vec3 ro,vec3 rd,vec3 S,out float wd,out vec2 wc){
     }
     // the zero's tube: a vertical column wherever the field is nearly 0, striped by the phase winding round it as it climbs
     float zt=smoothstep(-.3,-3.,q.x)*.6*(.65+.35*sin(p.y*1.7+ph))*smoothstep(y0-2.5,y0-1.7,p.y)*smoothstep(y0+4.9*(1.+.25*g*kk),y0+3.9*(1.+.25*g*kk),p.y);
-    if(zt>0.){vec3 tl=vec3(1,.93,.75)*zt*dt*.7*(1.+.5*g*kk)*(.55+.45*sin(ph*2.+p.y*(5.+3.*g*kk)-uY.w));tl*=exp(-t*.07);tube+=tl;wsum+=w*dot(tl,vec3(.33));dsum+=dot(tl,vec3(.33));}
+    if(zt>0.){vec3 tl=vec3(1,.72,.28)*zt*dt*.7*(1.+.5*g*kk)*(.55+.45*sin(ph*2.+p.y*(5.+3.*g*kk)-uY.w));tl*=exp(-t*.07);tube+=tl;wsum+=w*dot(tl,vec3(.33));dsum+=dot(tl,vec3(.33));}
     tp=t;pp=pr;d0p=d0;d1p=d1;d2p=d2;d3p=d3;
     t+=dt;
   }
