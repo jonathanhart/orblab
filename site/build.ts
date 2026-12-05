@@ -6,9 +6,10 @@
 // Deploy with `bunx wrangler deploy` from site/.
 const dir = import.meta.dir, root = dir + "/..";
 const TRACKS = [
-  { n: "01", name: "orb lattice", page: `${root}/demo/dist/track01.site.html`, build: "bun demo/build.ts --site",
+  // One line per track: number, name, size, length, keywords for the jukebox prompt ("play the zeta one"), and its page.
+  { n: "01", name: "orb lattice", size: "16K", len: "1:30", keys: "orb lattice beads amber hex field rhodes", page: `${root}/demo/dist/track01.site.html`, build: "bun demo/build.ts --site",
     desc: "A 16K intro: the music and the picture come from one set of equations." },
-  { n: "02", name: "zeta zeros", page: `${root}/track02/dist/track02.html`, build: "bun track02/build.ts",
+  { n: "02", name: "zeta zeros", size: "16K", len: "1:45", keys: "zeta zeros riemann hypothesis primes prime critical line math", page: `${root}/track02/dist/track02.html`, build: "bun track02/build.ts",
     desc: "A 16K intro: the primes are a drum pattern made of the zeta zeros." },
 ];
 const slogan = "watch from your ears, listen from your eyes";
@@ -27,7 +28,8 @@ for (const t of TRACKS) {
   await Bun.write(`${dir}/public/${t.n}/index.html`, out);
   console.log(`site/public/${t.n}/index.html ${out.length} bytes (page ${f.size})`);
 }
-const home = (await Bun.file(`${dir}/jukebox.html`).text()).replace("<!--OG-->", og("synja", `${slogan}. Demos by synja: pick a track.`, "https://synja.com/"));
+const table = JSON.stringify([...TRACKS.map(t => [t.n, t.name, t.size, t.len, t.keys]), [null, "--- coming soon ---", "", ""]]);
+const home = (await Bun.file(`${dir}/jukebox.html`).text()).replace("/*TRACKS*/", table).replace("<!--OG-->", og("synja", `${slogan}. Demos by synja: pick a track.`, "https://synja.com/"));
 await Bun.write(`${dir}/public/index.html`, home);
 await Bun.write(`${dir}/public/og.jpg`, Bun.file(`${dir}/static/og.jpg`));
 await Bun.write(`${dir}/public/404.html`, `<meta charset=utf-8><title>synja</title><body style="background:#000;color:#aaa;font:16px monospace;padding:2em">Bad command or file name<br><br><a href="/" style="color:#5ff">C:\\SYNJA&gt; _</a>`);

@@ -24,12 +24,8 @@ pre{margin:0;white-space:pre;font:inherit}
 
 <span id=out></span><span id=p>C:\SYNJA&gt; <span id=typed></span><span id=cur>_</span></span></pre></div>
 <script>
-// The tracks. Add a line per new track; its page lives at /NN/.
-const T = [
-  ["01", "orb lattice", "16K", "1:30", "orb lattice beads amber hex field rhodes first one"],
-  ["02", "zeta zeros", "16K", "1:45", "zeta zeros riemann hypothesis primes prime critical line math second two"],
-  [null, "--- coming soon ---", "", ""],
-];
+// The tracks come from site/build.ts (TRACKS), the one place a new track is added; its page lives at /NN/.
+const T = /*TRACKS*/;
 const list = document.getElementById("list"), typed = document.getElementById("typed"), out = document.getElementById("out");
 const pad = (s, n) => (s + " ".repeat(n)).slice(0, n);
 let sel = 0, cmd = "";
@@ -75,6 +71,9 @@ function run(c) {
   if (u === "HELP" || u === "?") return say("type what you want: \"load track 01\", \"play zeta\", \"run TRACK02\", \"surprise me\"\nDIR  list    VER  version    CLS  clear");
   if (u === "SYNJA") return say("watch from your ears, listen from your eyes");
   if (u === "EXIT" || u === "QUIT") return say("there is no escape from the jukebox. pick a track.");
+  // Bare numbers are the catalogue: 0X now, XX later. A number with no track yet says so instead of "Bad command".
+  const m = /^(?:TRACK\s*)?0*(\d{1,2})(?:\.EXE)?$/.exec(u);
+  if (m && !live().some(t => +t[0] === +m[1])) return say("TRACK" + String(+m[1]).padStart(2, "0") + ".EXE  not released yet. watch this space.");
   const hit = intent(u);
   if (hit) { say("Loading TRACK" + hit[0] + ".EXE  (" + hit[1] + ") ..."); return setTimeout(() => play(hit[0]), 450); }
   say("Bad command or file name");
