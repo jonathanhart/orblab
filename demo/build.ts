@@ -52,9 +52,9 @@ async function bundle(debug: boolean, site = false) {
     define: { DEBUG: String(debug) },
     plugins: [{ name: "demo", setup(b) {
       // Knob names (S.count, S.flow...) are one-letter properties in the release: the sources stay readable.
-      b.onLoad({ filter: /src\/(sim|synth|main|score|eq)\.ts$/ }, async a => {
+      b.onLoad({ filter: site ? /src\/(sim|synth|main|score|eq|show)\.ts$/ : /src\/(sim|synth|main|score|eq)\.ts$/ } /* show.ts only for the site, so the release bundle is untouched */, async a => {
         let t = await Bun.file(a.path).text();
-        if (/(main|sim)\.ts$/.test(a.path)) t = siteMarks(t, site);
+        if (/(main|sim|show)\.ts$/.test(a.path)) t = siteMarks(t, site);
         const keys = [...(/S: \{([^}]*)\}/.exec(await Bun.file(`${dir}/src/score.ts`).text())![1].matchAll(/(\w+):/g))].map(m => m[1]);
         const short = new Map(keys.map((k, i) => [k, "abcdefghijklmnopqrsuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"[i]])); // (no "t": S.t is the clock)
         t = t.replace(/\bS\.(\w+)/g, (m, k) => short.has(k) ? "S." + short.get(k) : m);

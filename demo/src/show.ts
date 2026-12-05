@@ -130,6 +130,8 @@ export function dos(quit: () => void) {
         else if (c == "dir") out.push("", ` Volume in drive C is ${(GROUP || "TRACK01").toUpperCase()}`, " Directory of C:\\DEMOS\\TRACK01", "", "TRACK01  EXE      <16K  12-04-26", "        1 file(s)", "");
         else if (c == "ver") out.push("", `${GROUP || "demo"} DOS 1.0`, "");
         else if (c == "help") out.push("TRACK01  run it again", "DIR      list files", "CLS      clear the screen", "VER      version", "EXIT     quit");
+        // synja.com: a track number jumps to that track (01 here reruns this one), for every track there will ever be
+        //#site else if (/^(track)?\s*\d{1,2}(\.exe)?$/.test(c) && location.protocol[0] == "h") { const n = c.match(/\d+/)![0].padStart(2, "0"); if (n == "01") { live = false; return res(); } location.href = "/" + n + "/"; }
         else if (c) out.push("Bad command or file name");
       } else if (e.key.length == 1 && cmd.length < 60) cmd += e.key;
       draw();

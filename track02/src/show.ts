@@ -134,6 +134,8 @@ export function dos(quit: () => void) {
         else if (c == "riemann") out.push("", "Every nontrivial zero of zeta has real part 1/2.", "Checked for the first 10^13. Proved for none.", "Clay Mathematics Institute, 2000: $1,000,000, unclaimed.", "");
         else if (/^zeta/.test(c)) { const m = /^zeta\s*(-?[\d.]+)?\s*(?:([+-])\s*([\d.]*)\s*i)?$/.exec(c); const a = +(m?.[1] ?? NaN), b = m?.[2] ? (m[2] == "-" ? -1 : 1) * +(m[3] || 1) : 0;
           if (!m || a != a || Math.abs(b) > 2e4) out.push("Usage: ZETA a+bI"); else if (a == 1 && !b) out.push("pole"); else { const [x, y] = zeta(a, b); out.push(`zeta(${a}${b < 0 ? "-" : "+"}${Math.abs(b)}i) = ${x.toFixed(6)}${y < 0 ? "-" : "+"}${Math.abs(y).toFixed(6)}i`, ...(a == 0.5 && Math.hypot(x, y) < 1e-3 ? ["a nontrivial zero, on the critical line"] : [])); } }
+        // on synja.com a track number jumps to that track (02 here reruns this one), for every track there will ever be
+        else if (/^(track)?\s*\d{1,2}(\.exe)?$/.test(c) && location.protocol[0] == "h") { const n = c.match(/\d+/)![0].padStart(2, "0"); if (n == "02") { live = false; return res(); } location.href = "/" + n + "/"; }
         else if (c) out.push("Bad command or file name");
       } else if (e.key.length == 1 && cmd.length < 60) cmd += e.key;
       draw();
