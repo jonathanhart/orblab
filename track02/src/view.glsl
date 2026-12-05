@@ -47,9 +47,10 @@ float H(vec2 w){return clamp(Z(w).x,-3.,3.)*.2;}
 // aurora band that pulses with the kick and the zero joins. A prime hit brightens and shifts its hue; wh blows it toward white; sa desaturates it.
 vec3 sk(vec3 d,float T,float g,float p,float wh,float sa){
   float y=clamp(.55+.55*sin(d.x*2.3+sin(d.z*1.9+T*.02)*1.3)*cos(d.y*1.7+d.z*.8+d.x*.6),0.,1.); // (no horizon: bright and dark swirl through every direction alike)
-  vec3 c=mix(vec3(.8,.97,1),vec3(.03,.2,1),pow(y,.55));
-  c+=vec3(.5,.25,1)*smoothstep(0.,.7,sin(d.x*5.+sin(d.z*4.+T*.1)*2.)*sin(d.z*3.+T*.05))*.25*y;
-  c+=vec3(.2,1,.8)*exp(-pow((y-.55-.06*sin(d.x*6.+T*.6+uY.x*1.2))*8.,2.))*(.2+.5*p);
+  vec3 hv=.5+.5*cos(6.2832*(uM.y+T*.015+d.x*.12+vec3(0,.33,.67))); // (a deep, near-black indigo space: its colour comes from the nebula and aurora, which cycle through the whole spectrum with the cuts)
+  vec3 c=mix(vec3(.05,.02,.1),vec3(.005,.01,.04),y)+hv*.04;
+  c+=hv.zxy*smoothstep(0.,.7,sin(d.x*5.+sin(d.z*4.+T*.1)*2.)*sin(d.z*3.+T*.05))*.4*y;
+  c+=hv.yzx*1.4*exp(-pow((y-.55-.06*sin(d.x*6.+T*.6+uY.x*1.2))*8.,2.))*(.3+.9*p);
   vec3 s3=d*60.,fs=floor(s3);float h=hs(dot(fs,vec3(13.,57.,101.)));
   c+=step(.985,h)*smoothstep(.3,.12,length(fract(s3)-.5))*(.5+.5*sin(T*7.+h*60.))*y*y*2.; // stars by direction: the same size whichever way it faces
   c=mix(c,c.zyx*vec3(1,.8,1),.35*g)*(1.+.5*g);
@@ -100,11 +101,12 @@ vec4 qf(vec2 w,out float mr){
 }
 vec3 wl(vec4 q,float mr,float tc,vec2 w,float k,vec3 S){
   float ph=atan(q.w,q.z)+mr*2.1,g=uY.z,lw=(.02+.007*tc)*(.7+.5*sin(w.y*.9+ph*2.+tc)+.3*g*uY.x),xa=w.x+uP.x;
-  float sa=uM.x<.5?.4+.6*uJ.w:1.;
-  vec3 hu=.5+.5*cos(6.2832*(ph/6.2832+vec3(0,.33,.67)+uM.y));
+  float sa=uM.x<.5?.75+.25*uJ.w:1.;
+  vec3 hu=.5+.5*cos(6.2832*(ph/6.2832+vec3(0,.33,.67)+uM.y+tc*.035+w.y*.012+.15*sin(q.x))); // (hue drifts with phase, depth, height up the line and the field's own size: several hues on screen at once)
+  hu=pow(hu,vec3(1.5))*1.5; // saturated: mid tones pushed apart, no greys or browns
   if(uM.x>1.5&&uM.x<2.5||uM.z>1.5&&uM.z<2.5)hu=vec3(1,.5+.4*cos(ph+uM.y*6.),.2+.2*sin(ph+uM.y*6.));
   else if(uM.z>.5&&uM.z<1.5)hu=mix(vec3(1,.3,.6),vec3(.2,.9,1),.5+.5*cos(ph+uM.y*6.2832)); // (palette families recombine at every cut: wheel, duotone, thermal, cool)
-  else if(uM.z>2.5)hu=vec3(.5,.8,1)*(.6+.4*cos(ph+uM.y*6.2832))+vec3(.4,0,.2)*uM.y;
+  else if(uM.z>2.5)hu=mix(vec3(.9,1,.05),vec3(1,.1,.7),.5+.5*cos(ph+uM.y*6.2832))*1.3; // (lime to hot pink)
   hu=mix(vec3(dot(hu,vec3(.33))),hu,sa);
   float cn=1.-smoothstep(0.,lw*1.1,abs(fract(q.x*(k<.5?2.:1.5)+.5)-.5)/(k<.5?2.:1.5));
   vec3 L;
@@ -145,7 +147,7 @@ vec3 wires(vec3 ro,vec3 rd,vec3 S,out float wd,out vec2 wc){
     t+=dt;
   }
   wd=dsum;wc=wsum/max(dsum,1e-3);
-  vec3 L=1.-exp(-(acc+tube)*1.3);
+  vec3 L=1.-exp(-(acc+tube)*2.6); // additive light: overlapping hues mix, the soft knee keeps the brights luminous and coloured
   return uM.x>2.5?-L*.9:L; // the climax's negative: the wires are ink on the white sky
 }
 void main(){
@@ -161,10 +163,11 @@ void main(){
   // No ground and no surface: only wires in space (see wires above), over the sky.
   S=mix(S,mix(S.gbr,S.brg,fract(uM.y*3.)),.5*min(uM.z,1.)); // each cut recolours the sky too
   S*=1.+.1*uY.z*uX.x; // the haze breathes with the kick
-  c=S*(.62+.16*uY.z*uX.x);
+  c=S*(.9+.25*uY.z*uX.x);
   float wd;vec2 wc;
   c+=wires(ro,rd,S,wd,wc);
-  c+=fxp(wc)*clamp(wd*1.5,0.,1.)*(uM.x>2.5?-.9:1.); // the snaps' rings, the celebration and the rare shimmer ride on the wires
+  c+=fxp(wc)*clamp(wd*1.5,0.,1.)*(uM.x>2.5?-.9:1.);
+  if(uM.x<2.5){float l=dot(c,vec3(.3,.59,.11)),mx=max(c.r,max(c.g,c.b)),sat=(mx-min(c.r,min(c.g,c.b)))/(mx+1e-3);c=mix(vec3(l),c,1.+.7*(1.-sat));c=max(c,0.);} // vibrance: the low-saturation mid tones are pushed furthest // the snaps' rings, the celebration and the rare shimmer ride on the wires
   if(uA.w>=0.&&hs(uH.z)>.8&&g>.8&&uH.x<.07)c=1.-c;
   c*=1.-.3*dot(uv,uv);
   vec2 sc=gl_FragCoord.xy/uRes;
