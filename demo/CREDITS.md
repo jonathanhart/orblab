@@ -24,7 +24,7 @@ Spellings and the caps on MARK BREWSTER are confirmed by Jonathan. The screen it
 ## Also
 
 - Adam Lindsay
-- Daniel Caves
+- Dorothy Di Stefano
 - Trev Stadelman
 - Sarah Marathe
 - Tima Marathe
