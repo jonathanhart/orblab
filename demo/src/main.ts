@@ -1,8 +1,9 @@
 // Orb Lab, Track 01: the intro. Click, the page runs the sim headless to collect the notes, synthesises them
 // into one AudioBuffer, then plays it and draws the orb from the audio clock (sim tick = floor(time x 60)).
-import { S, SR, TICKS, W, A, FL, play, reset, first, tick, tickNow, notes, fieldCam, fieldKeyDeg, fieldPitch, fieldSpin, hitT, keysGlow, ribbons, roll, plucks, kickT } from "./sim";
+import { S, SR, TICKS, W, play, reset, first, tick, tickNow, notes, fieldCam, fieldKeyDeg, fieldPitch, fieldSpin, hitT, keysGlow, ribbons, roll, plucks, kickT, hook, EDGES, flashRows, rayZoom } from "./sim";
 import { synth } from "./synth";
 import FS from "./hex.glsl";
+import ORB from "./orb.glsl";
 import { h, opts, setup, loading, intro, credits, dos } from "./show";
 import { k } from "./textmode";
 
@@ -10,49 +11,101 @@ declare const DEBUG: boolean;
 
 const cv = document.getElementById("c") as HTMLCanvasElement;
 const gl = cv.getContext("webgl", { antialias: false, alpha: false })!;
+gl.getExtension("OES_texture_float"); // the orb's data texture (the vertex shaders read it)
 
-// ---------- one fullscreen triangle: the hex field, the ribbons, and the orb composited over them ----------
-const prog = gl.createProgram()!;
-for (const [type, src] of [[gl.VERTEX_SHADER, "attribute vec2 p;void main(){gl_Position=vec4(p,0,1);}"], [gl.FRAGMENT_SHADER, FS]] as const) {
-  const o = gl.createShader(type)!;
-  gl.shaderSource(o, src); gl.compileShader(o);
-  if (DEBUG && !gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)!);
-  gl.attachShader(prog, o);
-}
-gl.bindAttribLocation(prog, 0, "p"); gl.linkProgram(prog); gl.useProgram(prog);
-gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
-const u = (n: string, ...v: number[]) => (gl as any)["uniform" + v.length + "f"](gl.getUniformLocation(prog, n), ...v);
-[A, FL].forEach((_, i) => {
-  gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-  for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.LINEAR);
+// ---------- two programs. The field: one fullscreen triangle, the hex field, the ribbons, and the orb composited over them.
+// The orb: orb.glsl draws the threads, dots and note boxes into a trail buffer, from a small data texture. ----------
+const mk = (vs: string, fs: string) => {
+  const pr = gl.createProgram()!;
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
+    const o = gl.createShader(type)!;
+    gl.shaderSource(o, src); gl.compileShader(o);
+    if (DEBUG && !gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)!);
+    gl.attachShader(pr, o);
+  }
+  gl.bindAttribLocation(pr, 0, "p"); gl.linkProgram(pr);
+  return pr;
+};
+const field = mk("attribute vec2 p;void main(){gl_Position=vec4(p,0,1);}", FS), orb = mk(...(ORB.split("@@") as [string, string]));
+let cur = field;
+const use = (pr: WebGLProgram) => gl.useProgram(cur = pr);
+const u = (n: string, ...v: number[]) => (gl as any)["uniform" + v.length + "f"](gl.getUniformLocation(cur, n), ...v);
+const tri = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, tri); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+/** Texture unit i holds: 0 the trail buffer, 1 the note boxes, 2 the data. The first two are render targets. */
+const tex = (i: number, w: number, hh: number, type: number, filter: number) => {
+  const t = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t);
+  for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, filter);
   for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
-  gl.uniform1i(gl.getUniformLocation(prog, i ? "uFL" : "uOrb"), i);
-});
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, hh, 0, gl.RGBA, type, null);
+  return t;
+};
+const target = (i: number) => { const f = gl.createFramebuffer(); tex(i, W, W, gl.UNSIGNED_BYTE, gl.LINEAR); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gl.getParameter(gl.TEXTURE_BINDING_2D), 0); return f; };
+const fboA = target(0), fboFL = target(1), TW = 1536, MAXF = 64, data = new Float32Array(TW * 16);
+tex(2, TW, 4, gl.FLOAT, gl.NEAREST);
+use(field); [0, 1].forEach(i => gl.uniform1i(gl.getUniformLocation(field, i ? "uFL" : "uOrb"), i));
+use(orb); gl.uniform1i(gl.getUniformLocation(orb, "uD"), 2);
+const clear = (f: WebGLFramebuffer, a: number) => { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.clearColor(0, 0, 0, a); gl.clear(gl.COLOR_BUFFER_BIT); };
+let vbo: WebGLBuffer | null, nIdx = [0, 0]; // the static vertices: every thread (10 vertices), every dot (4), every note box slot (4); their triangles
+function geometry(nb: number) {
+  const v: number[] = [], ix: number[] = [], ne = EDGES.length;
+  EDGES.forEach(([i, j], e) => { for (let c = 0; c < 10; c++) v.push(i, j, e, c); for (let s = 0; s < 4; s++) { const b = e * 10 + 2 * s; ix.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); } });
+  const quad = (id: number) => { const b = v.length / 4; for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) v.push(id, x, y, 0); ix.push(b, b + 1, b + 2, b, b + 2, b + 3); };
+  for (let i = 0; i < nb; i++) quad(i);
+  for (let i = 0; i < MAXF; i++) quad(i);
+  nIdx = [ne * 24, nb * 6];
+  vbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(ix), gl.STATIC_DRAW);
+}
+let nb = 0;
+hook.clear = () => { clear(fboA, 1); clear(fboFL, 0); };
+/** One tick's picture: fade the trail buffer, add the threads, dots and the plain boxes to it; at level 2 also draw the coloured boxes. */
+hook.paint = (items, level) => {
+  const t = S.t, a = t * S.spin, F = 150 * Math.sqrt(S.dist * S.dist - 1), fl = flashRows(t).slice(0, MAXF);
+  if (nb != items.length) geometry(nb = items.length);
+  for (let i = 0; i < items.length; i++) { const it = items[i]; data.set([it.x, it.y, it.z, it.rad], i * 4); data.set([it.bright, +it.hot, 0, 0], (TW + i) * 4); }
+  data.fill(0, TW * 8);
+  fl.forEach((r, i) => { data.set(r.slice(0, 4), (2 * TW + i) * 4); data.set([r[4], r[5], 1, 0], (3 * TW + i) * 4); });
+  if (DEBUG) gl.viewport(0, 0, W, W);
+  use(orb); gl.activeTexture(gl.TEXTURE2); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TW, 4, gl.RGBA, gl.FLOAT, data);
+  u("uP", Math.cos(a), Math.sin(a), Math.cos(S.tilt), Math.sin(S.tilt)); u("uQ", S.dist, F, 1 - S.trails, S.lines); u("uR", S.curl, S.lineGlow, S.glow, S.glowGain); u("uT", S.t);
+  gl.enable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, fboA);
+  gl.bindBuffer(gl.ARRAY_BUFFER, tri); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  u("uM", 0); gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+  gl.blendFunc(gl.ONE, gl.ONE);
+  u("uM", 1); gl.drawElements(gl.TRIANGLES, nIdx[0], gl.UNSIGNED_SHORT, 0);
+  u("uM", 2); gl.drawElements(gl.TRIANGLES, nIdx[1], gl.UNSIGNED_SHORT, nIdx[0] * 2);
+  u("uM", 3); u("uS", 1); gl.drawElements(gl.TRIANGLES, fl.length * 6, gl.UNSIGNED_SHORT, (nIdx[0] + nIdx[1]) * 2);
+  if (level > 1) {
+    clear(fboFL, 0); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); u("uS", 2);
+    gl.drawElements(gl.TRIANGLES, fl.length * 6, gl.UNSIGNED_SHORT, (nIdx[0] + nIdx[1]) * 2);
+  }
+  gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+};
+let W2 = W; // the field's backing store (the orb buffers stay W)
 let AA = 2; // rays per pixel on the hex field (the reference render used 4); the page drops to 1 if the frame rate can't hold
 
-/** Draw the frame for the sim's current tick: `orb` is the canvas holding the orb. */
-function show(orb: HTMLCanvasElement, fade = 1) {
+/** Draw the frame for the sim's current tick (the orb is already in its buffers). */
+function show(fade = 1) {
+  if (DEBUG) gl.viewport(0, 0, W2, W2);
+  use(field); gl.bindBuffer(gl.ARRAY_BUFFER, tri); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   const t = S.t, rib = ribbons(t);
-  u("uRes", W, W); u("uT", t); u("uHitT", hitT()); u("uAA", AA); u("uKey", fieldKeyDeg());
+  u("uRes", W2, W2); u("uT", t); u("uHitT", hitT()); u("uAA", AA); u("uKey", fieldKeyDeg());
   u("uVoices", ...keysGlow(t)); u("uRibY", ...rib.y); u("uRibK", ...rib.k); u("uBeat", rib.beat); u("uPluck", ...plucks()); u("uKick", kickT());
-  u("uBright", 0.75 * S.bass); u("uSpin", fieldSpin(t)); u("uPitch", fieldPitch(t)); u("uRoll", roll(t)); u("uCam", ...fieldCam(t)); u("uFade", fade);
-  [orb, FL].forEach((c, i) => { const t1 = DEBUG ? performance.now() : 0; gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); if (DEBUG) st.up[i] += performance.now() - t1; });
+  u("uBright", 0.75 * S.bass); u("uSpin", fieldSpin(t)); u("uPitch", fieldPitch(t)); u("uRoll", roll(t)); u("uCam", ...fieldCam(t)); u("uFade", fade); u("uRay", rayZoom(), S.rayGain);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
 /** Run the sim up to tick `target`, drawing only what shows: the last ~20 ticks feed the light trails. */
-let last = A;
 function advance(target: number) {
-  let n = target - tickNow();
-  if (n > 0) for (; n > 0; n--) last = tick(n > 20 ? 0 : n > 1 ? 1 : 2);
-  return last;
+  for (let n = target - tickNow(); n > 0; n--) tick(n > 20 ? 0 : n > 1 ? 1 : 2);
 }
 
 // ---------- the show: setup > loading > title card > the piece > credits > DOS ----------
-const st = { shown: 0, loops: 0, T: 0, AA: 0, up: [0, 0] };
+const st = { shown: 0, loops: 0, T: 0, AA: 0 };
 const pause = () => new Promise<void>(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const drain = <T>(g: Generator<number, T>) => { let r; while (!(r = g.next()).done); return r.value; };
@@ -102,7 +155,7 @@ async function compose() {
 function piece() {
   screenOf(cv);
   AA = opts.hi ? 1 : 2;
-  reset(); last = first(); show(last);
+  reset(); first(); show();
   const src = ctx.createBufferSource(), t0 = ctx.currentTime + 0.2;
   src.buffer = buf!; if (opts.snd < 2) src.connect(ctx.destination); // "No sound" plays silent on the same clock
   src.start(t0);
@@ -117,7 +170,7 @@ function piece() {
       // The piece is 90 s; the picture fades out with the sound over the last 1.5 s.
       const n = tickNow(), fade = Math.min(1, Math.max(0, (buf!.duration - T) / 1.5));
       advance(Math.min(TICKS, Math.max(0, Math.floor(T * 60))));
-      if (tickNow() > n || fade !== lastFade) { show(last, lastFade = fade); if (DEBUG) st.shown++; }
+      if (tickNow() > n || fade !== lastFade) { show(lastFade = fade); if (DEBUG) st.shown++; }
       if (DEBUG) { st.loops++; st.T = T; st.AA = AA; }
       if (T < buf!.duration) requestAnimationFrame(loop); else res(true);
     };
@@ -176,37 +229,43 @@ if (DEBUG) {
   if (h.startsWith("#frames=")) (async () => {
     AA = 4; // as the reference render
     screenOf(cv);
-    reset(); last = first();
+    reset(); first();
     for (const sec of h.slice(8).split(",").map(Number)) {
-      last = advance(Math.round(sec * 60));
-      show(last);
+      advance(Math.round(sec * 60));
+      show();
       const png = cv.toDataURL("image/png").split(",")[1];
       await post(`/frame?t=${sec}`, png);
     }
     document.title = "frames done";
   })();
-  // #perf: ms per frame (sim + canvases + shader, waiting for the GPU) at each AA.
+  // #perf: ms per frame (sim + orb passes + shader, waiting for the GPU) at each AA; then where it goes (forcing a GPU wait after each
+  // part), then the field shader alone at bigger backing stores.
   if (h === "#perf") (async () => {
-    const px = new Uint8Array(4), out: Record<string, number> = {};
-    reset(); last = first(); advance(2700);
+    const px = new Uint8Array(4), out: Record<string, number> = {}, sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    reset(); first(); advance(2700);
     for (const aa of [4, 2, 1]) {
       AA = aa; const t = performance.now();
-      let tk = 0, sh = 0; st.up = [0, 0];
-      for (let i = 0; i < 120; i++) { const t1 = performance.now(); last = tick(2); tk += performance.now() - t1; const t2 = performance.now(); show(last); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); sh += performance.now() - t2; }
-      out["aa" + aa] = ms(t) / 120; out["tick2d_aa" + aa] = tk / 120; out["show_aa" + aa] = sh / 120; out["uploadOrb_aa" + aa] = st.up[0] / 120; out["uploadFL_aa" + aa] = st.up[1] / 120;
-      // the shader alone: same uniforms, no uploads, wait for the GPU
-      const t3 = performance.now();
-      for (let i = 0; i < 120; i++) { gl.drawArrays(gl.TRIANGLES, 0, 3); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
-      out["gpuOnly_aa" + aa] = ms(t3) / 120;
-      // the uploads alone, GPU drained after
-      const t4 = performance.now();
-      for (let i = 0; i < 120; i++) { [last, FL].forEach((c, j) => { gl.activeTexture(gl.TEXTURE0 + j); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); }); }
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      out["uploadsOnly_aa" + aa] = ms(t4) / 120;
+      for (let i = 0; i < 120; i++) { tick(2); show(); sync(); }
+      out["aa" + aa] = ms(t) / 120;
+      let tk = 0, pt = 0, sh = 0;
+      for (let i = 0; i < 120; i++) {
+        const t1 = performance.now(); tick(2); const t2 = performance.now(); sync(); const t3 = performance.now(); show(); sync(); const t4 = performance.now();
+        tk += t2 - t1; pt += t3 - t2; sh += t4 - t3;
+      }
+      out["tickCPU_aa" + aa] = tk / 120; out["orbGPUwait_aa" + aa] = pt / 120; out["field_aa" + aa] = sh / 120;
     }
     let t = performance.now();
     for (let i = 0; i < 120; i++) tick(0);
     out.simOnly = ms(t) / 120;
+    // bigger backing stores, field only (orb buffers stay 480: they are sampled)
+    AA = 2;
+    for (const n of [480, 720, 1080, 1440, 2160]) {
+      cv.width = cv.height = n; gl.viewport(0, 0, n, n); W2 = n;
+      for (let i = 0; i < 3; i++) { show(); sync(); }
+      t = performance.now();
+      for (let i = 0; i < 30; i++) { show(); sync(); }
+      out["field_aa2_" + n] = ms(t) / 30;
+    }
     await post("/perf", JSON.stringify(out));
     document.title = "perf done";
   })();

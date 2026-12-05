@@ -22,24 +22,13 @@ const TAU = 2 * Math.PI, fract = (x: number) => x - Math.floor(x);
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-// ---------- canvases: A is the trail buffer, B and C ping-pong the radial blur, FL holds the coloured note boxes ----------
-const mk = () => Object.assign(document.createElement("canvas"), { width: W, height: W });
-export const A = mk(), FL = mk();
-const B = mk(), C = mk();
-const actx = A.getContext("2d")!, bctx = B.getContext("2d")!, cctx = C.getContext("2d")!, fctx = FL.getContext("2d")!;
-const AXIS_RGB = [null, [168, 230, 176], [255, 40, 24]]; // x pastel green, y hot red (added as light, see hex.glsl); z stays gold (through the palette)
-
-// The glow sprite: bright in the middle, fading to nothing, stamped once per dot.
-const SOFT = Object.assign(document.createElement("canvas"), { width: 64, height: 64 });
-{
-  const g = SOFT.getContext("2d")!, r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  for (const [o, a] of [[0, 1], [0.18, 0.75], [0.45, 0.18], [1, 0]]) r.addColorStop(o, `rgba(255,255,255,${a})`);
-  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
-}
+// ---------- the picture is drawn by the page's GL code: the sim hands it the beads, it keeps the trail buffer ----------
+export const hook = { paint: (_: Item[], __: number) => {}, clear: () => {} };
 
 // ---------- points on a ball: a latitude/longitude net, and the threads between neighbours ----------
 //   x = sin(phi) cos(theta)   y = cos(phi)   z = sin(phi) sin(theta)
-const THETA: number[] = [], PHI: number[] = [], EDGES: number[][] = [];
+const THETA: number[] = [], PHI: number[] = [];
+export const EDGES: number[][] = [];
 function buildPoints() {
   const n = S.count, rows = Math.max(4, Math.round(Math.sqrt(n / 2))), cols = Math.max(4, Math.round(n / rows));
   for (let r = 0; r < rows; r++)
@@ -254,9 +243,9 @@ function tickSequencer(dt: number) {
 }
 
 // ---------- one frame of the orb ----------
-type Item = { x1: number; y2: number; z2: number; scale: number; sx: number; sy: number; x: number; y: number; z: number; rad: number; bright: number; hot: boolean };
+export type Item = { x1: number; y2: number; z2: number; scale: number; sx: number; sy: number; x: number; y: number; z: number; rad: number; bright: number; hot: boolean };
 
-/** level 0: only the sim (notes); 1: also the trail buffer; 2: the whole picture. Returns the canvas to show. */
+/** level 0: only the sim (notes); 1: also the trail buffer; 2: the whole picture. */
 function render(ticking: boolean, level: number) {
   const t = S.t, a = t * S.spin, b = S.tilt, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
   const F = 150 * Math.sqrt(S.dist * S.dist - 1); // the outline stays 150 px wide at any camera distance
@@ -294,91 +283,7 @@ function render(ticking: boolean, level: number) {
     items[i] = { ...q, x, y, z, rad, bright: bright * (q.z2 > 0 ? 1 - 0.55 * Math.min(1, q.z2) : 1), hot };
   }
   if (ticking) detectCrossings(items);
-  if (!level) return A;
-
-  // Light trails: fade the last frame instead of erasing it, then add light.
-  actx.globalCompositeOperation = "source-over";
-  actx.globalAlpha = 1 - S.trails; actx.fillStyle = "#000"; actx.fillRect(0, 0, W, W);
-  actx.globalAlpha = 1; actx.globalCompositeOperation = "lighter";
-  const fresh = 1 - S.trails;
-  // Threads between neighbours: curves that hug the ball, bent through the point halfway between the two dots.
-  actx.strokeStyle = "#fff";
-  const LEVELS = 10, buckets = Array.from({ length: LEVELS }, () => new Path2D()), used = new Array(LEVELS).fill(false);
-  for (let e = 0; e < EDGES.length; e++) {
-    const [i, j] = EDGES[e], A1 = items[i], B1 = items[j], w = Math.min(A1.bright, B1.bright);
-    if (w <= 0.02) continue;
-    let mx = (A1.x + B1.x) / 2, my = (A1.y + B1.y) / 2, mz = (A1.z + B1.z) / 2;
-    const ml = Math.hypot(mx, my, mz) || 1, mr = (A1.rad + B1.rad) / 2;
-    mx *= mr / ml; my *= mr / ml; mz *= mr / ml;
-    const M = project(mx, my, mz);
-    let cx = 2 * M.sx - (A1.sx + B1.sx) / 2, cy = 2 * M.sy - (A1.sy + B1.sy) / 2;
-    // Curl: bend the link sideways too, swaying over time.
-    const dx = B1.sx - A1.sx, dy = B1.sy - A1.sy, sway = S.curl * 0.6 * Math.sin(e * 0.73 + t * 1.3);
-    cx += -dy * sway; cy += dx * sway;
-    const k = Math.min(LEVELS - 1, Math.floor(Math.min(1, S.lines * w * (0.55 * fresh)) * LEVELS));
-    buckets[k].moveTo(A1.sx, A1.sy); buckets[k].quadraticCurveTo(cx, cy, B1.sx, B1.sy); used[k] = true;
-  }
-  for (let k = 0; k < LEVELS; k++) {
-    if (!used[k]) continue;
-    const alpha = (k + 0.5) / LEVELS;
-    actx.globalAlpha = alpha * 0.14; actx.lineWidth = 1.5 + 5 * S.lineGlow; actx.stroke(buckets[k]); // neon halo
-    actx.globalAlpha = alpha; actx.lineWidth = 1.1; actx.stroke(buckets[k]);                          // thin core
-  }
-  // Each dot is a soft blob; additive blending adds the light up and clips to white.
-  for (const it of items) {
-    if (it.bright <= 0.01) continue;
-    const size = S.glow * it.scale * (it.hot ? 2.2 : 1);
-    actx.globalAlpha = Math.min(1, S.glowGain * it.bright * (it.hot ? 1.8 : 1)) * fresh;
-    actx.drawImage(SOFT, it.sx - size / 2, it.sy - size / 2, size, size);
-  }
-  actx.globalAlpha = 1; actx.globalCompositeOperation = "source-over";
-
-  // The invisible lattice shows itself only where a note was struck: a small patch of that plane.
-  fctx.clearRect(0, 0, W, W);
-  if (SEQ.flashes.length) {
-    const C0 = swimCentre(t), h = 0.16;
-    actx.globalCompositeOperation = "lighter"; actx.strokeStyle = "#fff"; actx.lineWidth = 1.2;
-    fctx.lineWidth = 1.6; fctx.shadowBlur = 6;
-    for (const fl of SEQ.flashes) {
-      const age = t - fl.t0;
-      if (age > 0.7 || age < 0) continue;
-      const pc = planeCoord(fl.plane), corners = [];
-      for (const [du, dv] of [[-h, -h], [h, -h], [h, h], [-h, h]]) {
-        const w = [fl.at[0], fl.at[1], fl.at[2]];
-        w[fl.axis] = pc; w[(fl.axis + 1) % 3] += du; w[(fl.axis + 2) % 3] += dv;
-        corners.push(projectRot(w[0] - C0[0], w[1] - C0[1], w[2] - C0[2]));
-      }
-      const rgb = AXIS_RGB[fl.axis], g = rgb ? fctx : actx;
-      if (rgb) {
-        fctx.strokeStyle = fctx.shadowColor = `rgb(${rgb})`;
-        // Red boxes hit like the note: as bright as it was struck, then a fast fall (green keeps its even fade).
-        const red = fl.axis == 2, d = 1 - age / 0.7;
-        g.globalAlpha = red ? (0.3 + 0.7 * fl.v) * d * d : 0.95 * d;
-        fctx.lineWidth = red ? 1.4 + 1.6 * fl.v : 1.6; fctx.shadowBlur = red ? 14 : 6;
-      }
-      else g.globalAlpha = 0.85 * (1 - age / 0.7);
-      g.beginPath(); corners.forEach((p, i2) => i2 ? g.lineTo(p.sx, p.sy) : g.moveTo(p.sx, p.sy)); g.closePath(); g.stroke();
-    }
-    actx.globalAlpha = 1; actx.globalCompositeOperation = "source-over"; fctx.globalAlpha = 1;
-  }
-  if (level < 2) return A;
-
-  // Light rays: a radial blur. Each pass averages the blur with a copy of itself zoomed from the centre
-  // by s^(2^i); the rays are then added onto the sharp image once, at their own strength.
-  bctx.globalCompositeOperation = "source-over"; bctx.globalAlpha = 1; bctx.drawImage(A, 0, 0);
-  let src = B, sctx = bctx, dst = C, dctx = cctx, s = S.rays + 0.03 * S.kickGain * AUD.loud;
-  for (let i = 0; i < S.passes; i++) {
-    dctx.globalCompositeOperation = "source-over"; dctx.globalAlpha = 1; dctx.drawImage(src, 0, 0);
-    dctx.globalAlpha = 0.5;
-    const w = W * s;
-    dctx.drawImage(src, CX - w / 2, CX - w / 2, w, w);
-    [src, sctx, dst, dctx] = [dst, dctx, src, sctx];
-    s = s * s;
-  }
-  dctx.globalCompositeOperation = "source-over"; dctx.globalAlpha = 1; dctx.drawImage(A, 0, 0);
-  dctx.globalCompositeOperation = "lighter"; dctx.globalAlpha = S.rayGain; dctx.drawImage(src, 0, 0);
-  dctx.globalCompositeOperation = "source-over"; dctx.globalAlpha = 1;
-  return dst;
+  if (level) hook.paint(items, level);
 }
 
 // ---------- the clock ----------
@@ -394,20 +299,19 @@ export function reset() {
   RIB.t = null;
   AUD.raw.fill(0); AUD.bands.fill(0); AUD.ripples = [];
   AUD.lastKick = -9; AUD.lowAvg = 0; AUD.lowPrev = 0; AUD.loud = 0; AUD.high = 0;
-  actx.globalCompositeOperation = "source-over"; actx.globalAlpha = 1; actx.fillStyle = "#000"; actx.fillRect(0, 0, W, W);
+  hook.clear();
   t0 = S.t; k = 0; notes.length = 0;
 }
 /** Take time 0, before the first tick. */
 export const first = () => render(false, 2);
-/** One tick of the sim. level: 0 sim only, 1 + trail buffer, 2 + whole picture (returns the canvas holding it). */
+/** One tick of the sim. level: 0 sim only, 1 + trail buffer, 2 + whole picture. */
 export function tick(level: number) {
   for (const [tk, key, v] of SCORE.ops) if (tk === k) S[key] = v;
   S.t += TICK;
   analyse(TICK);
   tickSequencer(TICK);
-  const out = render(true, level);
+  render(true, level);
   k++;
-  return out;
 }
 /** The sim, headless, to the end of the score: yields its progress (0..1) as it goes and returns the notes it plays. */
 export function* play() {
@@ -417,3 +321,17 @@ export function* play() {
   return notes;
 }
 export const tickNow = () => k;
+
+/** The live flashes for the shader, two texels each: the box centre in view space with its axis, then age and strength. */
+export function flashRows(t: number) {
+  const C0 = swimCentre(t), r: number[][] = [];
+  for (const fl of SEQ.flashes) {
+    const age = t - fl.t0;
+    if (age > 0.7 || age < 0) continue;
+    const c = fl.at.map((v, i) => v - C0[i]); c[fl.axis] = planeCoord(fl.plane) - C0[fl.axis];
+    r.push([...c, fl.axis, age, fl.v]);
+  }
+  return r;
+}
+/** How far the light rays zoom per pass (the loudness of the kick widens it). */
+export const rayZoom = () => S.rays + 0.03 * S.kickGain * AUD.loud;

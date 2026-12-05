@@ -2,7 +2,8 @@
 precision highp float;
 uniform vec2 uRes; uniform float uT, uHitT, uKey, uBright, uSpin, uPitch, uRoll; uniform vec4 uVoices, uRibY, uRibK; uniform float uBeat; uniform vec2 uCam;
 uniform float uAA;   // rays per pixel: 4 for finished videos, 1 for quick previews
-uniform sampler2D uOrb, uFL; // the 2D canvases: the orb (grey, before the palette) and the coloured note boxes
+uniform sampler2D uOrb, uFL; // the orb's trail buffer (grey, before the palette) and the coloured note boxes (premultiplied), drawn by orb.glsl
+uniform vec2 uRay;   // the rays: zoom per pass, gain
 uniform float uFade;
 uniform vec4 uPluck; uniform float uKick;   // when each chord voice was struck, when the kick hit
 vec2 gPivot;   // the field point under the centre of the screen: the field turns about it
@@ -212,7 +213,11 @@ void main() {
   // Compose the frame the way the page and the bounce do: the orb through the amber palette, screened
   // over the field (the orb is light on black), then the coloured note boxes over the top.
   vec2 q = gl_FragCoord.xy / uRes;
-  float o = texture2D(uOrb, q).r * 4.0;
+  // Light rays, a radial blur: three passes, each averaging the image with a copy zoomed about the centre, add up
+  // to the mean of eight zooms (the zoom to the power 0..7) of the sharp image; the rays are added onto it once.
+  float o = texture2D(uOrb, q).r, z = 1.0, ray = 0.0;
+  for (int i = 0; i < 8; i++) { ray += texture2D(uOrb, (q - 0.5) / z + 0.5).r; z *= uRay.x; }
+  o = clamp(o + uRay.y * ray / 8.0, 0.0, 1.0) * 4.0;
   vec3 p = mix(vec3(8, 4, 2), vec3(74, 34, 12), clamp(o, 0.0, 1.0));
   p = mix(p, vec3(190, 96, 32), clamp(o - 1.0, 0.0, 1.0));
   p = mix(p, vec3(255, 196, 120), clamp(o - 2.0, 0.0, 1.0));
@@ -220,5 +225,5 @@ void main() {
   col = 1.0 - (1.0 - p) * (1.0 - clamp(col, 0.0, 1.0));
   vec4 f = texture2D(uFL, q);
   float r = step(f.g * 2.0, f.r); // the red boxes add light; the green ones lie over the top
-  gl_FragColor = vec4(mix(mix(col, f.rgb, f.a), col + f.rgb * f.a * 1.6, r) * uFade, 1.0);
+  gl_FragColor = vec4(mix(col * (1.0 - f.a) + f.rgb, col + f.rgb * 1.6, r) * uFade, 1.0);
 }
