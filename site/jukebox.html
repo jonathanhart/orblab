@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>synja</title>
+<!--OG-->
+<style>
+:root{--bg:#000;--fg:#aaa;--hi:#fff;--c:#5ff;--y:#ff5;--m:#f5f;--b:#00a}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:16px/1.25 "SF Mono",Menlo,Consolas,monospace}
+body{display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
+pre{margin:0;white-space:pre;font:inherit}
+#box{max-width:100%;overflow:hidden}
+.t{color:var(--m)}.c{color:var(--c)}.y{color:var(--y)}.w{color:var(--hi)}.d{color:#555}
+.row{cursor:pointer;display:block;color:var(--fg);text-decoration:none}
+.row.on .in{background:var(--c);color:#000}
+.row.soon{color:#555;cursor:default}
+#p{color:var(--fg)}#cur{animation:b 1s steps(1) infinite}@keyframes b{50%{opacity:0}}
+#out{color:var(--fg);min-height:2.5em}
+@media (max-width:560px){body{font-size:12px}}
+</style>
+<div id=box><pre><span class=c>╔═════════════════════════════════════════╗
+║</span>  <span class=t>▓▓▒▒░░ S Y N J A ░░▒▒▓▓</span>  <span class=d>jukebox v1.0</span>  <span class=c>║
+╠═════════════════════════════════════════╣</span>
+<span id=list></span><span class=c>╚═════════════════════════════════════════╝</span>
+ <span class=d>↑↓ pick   ENTER play   or type a command</span>
+
+<span id=out></span><span id=p>C:\SYNJA&gt; <span id=typed></span><span id=cur>_</span></span></pre></div>
+<script>
+// The tracks. Add a line per new track; its page lives at /NN/.
+const T = [
+  ["01", "orb lattice", "16K", "1:30"],
+  ["02", "zeta zeros", "16K", "1:45"],
+  [null, "--- coming soon ---", "", ""],
+];
+const list = document.getElementById("list"), typed = document.getElementById("typed"), out = document.getElementById("out");
+const pad = (s, n) => (s + " ".repeat(n)).slice(0, n);
+let sel = 0, cmd = "";
+const play = n => { location.href = "/" + n + "/"; };
+function draw() {
+  list.innerHTML = "";
+  T.forEach(([n, name, size, len], i) => {
+    const a = document.createElement(n ? "a" : "span");
+    a.className = "row" + (n ? "" : " soon") + (i === sel && n ? " on" : "");
+    a.innerHTML = "<span class=c>║</span><span class=in> " + (i === sel && n ? "► " : "  ") + pad(n ? n + "  " + name : "    " + name, 26) + pad(size, 5) + pad(len, 7) + "</span><span class=c>║</span>";
+    if (n) { a.href = "/" + n + "/"; a.onmouseenter = () => { sel = i; draw(); }; }
+    list.appendChild(a);
+  });
+}
+const say = s => { out.textContent = s + "\n"; };
+// The prompt is real (the series' easter egg, like the DOS screen at the end of each track): DIR, VER, CLS, HELP, a track number,
+// or anything else for the classic answer.
+function run(c) {
+  const u = c.trim().toUpperCase();
+  if (!u) return;
+  const hit = T.find(t => t[0] && (u === t[0] || u === "TRACK" + t[0] || u === String(+t[0])));
+  if (hit) return play(hit[0]);
+  if (u === "DIR") return say(T.filter(t => t[0]).map(t => "TRACK" + t[0] + "    EXE   " + t[2] + "   " + t[1]).join("\n") + "\n        " + T.filter(t => t[0]).length + " file(s)");
+  if (u === "VER") return say("SYNJA-DOS Version 1.0   (c) synja");
+  if (u === "CLS") return say("");
+  if (u === "HELP") return say("01, 02 ... play a track    DIR  list    VER  version    CLS  clear");
+  if (u === "SYNJA") return say("watch from your ears, listen from your eyes");
+  say("Bad command or file name");
+}
+addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const n = T.filter(t => t[0]).length;
+  if (e.key === "ArrowDown") { sel = (sel + 1) % n; draw(); e.preventDefault(); }
+  else if (e.key === "ArrowUp") { sel = (sel + n - 1) % n; draw(); e.preventDefault(); }
+  else if (e.key === "Enter") { if (cmd) { run(cmd); cmd = ""; } else play(T[sel][0]); }
+  else if (e.key === "Backspace") cmd = cmd.slice(0, -1);
+  else if (e.key === "Escape") cmd = "";
+  else if (e.key.length === 1 && cmd.length < 32) cmd += e.key;
+  typed.textContent = cmd;
+});
+draw();
+</script>

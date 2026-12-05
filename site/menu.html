@@ -1,0 +1,21 @@
+<div id=sjm><a id=sjb href=/>C:\SYNJA&gt;_</a><div id=sjl><!--TRACKS--></div></div>
+<style>
+#sjm{position:fixed;top:8px;left:8px;z-index:99;font:13px/1.35 "SF Mono",Menlo,Consolas,monospace;transition:opacity .6s}
+#sjm.hide{opacity:0;pointer-events:none}
+#sjb{display:inline-block;padding:3px 7px;background:rgba(0,0,0,.72);color:#5ff;text-decoration:none;border:1px solid #055}
+#sjl{display:none;margin-top:2px;background:rgba(0,0,0,.82);border:1px solid #055;padding:3px 0}
+#sjm:hover #sjl,#sjm.open #sjl{display:block}
+#sjl a{display:block;padding:2px 9px;color:#aaa;text-decoration:none;white-space:pre}
+#sjl a:hover,#sjl a.on{background:#5ff;color:#000}
+</style>
+<script>
+(() => {
+  // synja.com only: a small corner menu to hop between tracks. It fades after 3 s without the mouse, clicks on it never reach the
+  // demo (so it doesn't start or skip anything), and it takes no keys.
+  const m = document.getElementById("sjm"); let t = 0;
+  const wake = () => { m.classList.remove("hide"); clearTimeout(t); t = setTimeout(() => m.matches(":hover") || m.classList.add("hide"), 3000); };
+  m.classList.add("hide"); addEventListener("mousemove", wake); addEventListener("touchstart", wake, { passive: true }); // hidden until the mouse moves
+  for (const k of ["click", "pointerdown", "mousedown", "dblclick"]) m.addEventListener(k, e => e.stopPropagation());
+  document.getElementById("sjb").addEventListener("click", e => { if (matchMedia("(hover: none)").matches && !m.classList.contains("open")) { e.preventDefault(); m.classList.add("open"); } });
+})();
+</script>

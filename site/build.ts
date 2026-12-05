@@ -1,13 +1,34 @@
-// bun site/build.ts: copies the site page (demo/dist/track01.site.html, built by `bun demo/build.ts --site`: the release plus drag-to-orbit) to site/public/index.html.
-// The 16K release (demo/dist/TRACK01 and track01.html) is not what the site serves any more.
+// bun site/build.ts: builds synja.com into site/public/.
+//   /        the jukebox (site/jukebox.html): a DOS/BBS menu of the tracks
+//   /01/     Track 01's site page (demo/dist/track01.site.html, from `bun demo/build.ts --site`: the release plus drag and equations)
+//   /02/     Track 02's page (track02/dist/track02.html, from `bun track02/build.ts`)
+// Each track page gets the corner menu (site/menu.html) and its share tags; none of that is in the 16K releases.
 // Deploy with `bunx wrangler deploy` from site/.
-const root = import.meta.dir + "/..", page = Bun.file(`${root}/demo/dist/track01.site.html`);
-if (!(await page.exists())) throw new Error("no demo/dist/track01.site.html: run `bun demo/build.ts --site` first");
-// The share tags live only on the site copy, never in the 16K release.
-const og = `<meta name=description content="watch from your ears, listen from your eyes"><meta property=og:title content="synja · Track 01"><meta property=og:description content="watch from your ears, listen from your eyes. A 16K intro: the music and the picture come from one set of equations."><meta property=og:url content="https://synja.com/"><meta property=og:type content=website><meta property=og:image content="https://synja.com/og.jpg"><meta property=og:image:width content=1200><meta property=og:image:height content=630><meta name=twitter:card content=summary_large_image><meta name=twitter:image content="https://synja.com/og.jpg">`;
-const html = await page.text();
-if (!html.includes("</title>")) throw new Error("no </title> to put the share tags after");
-await Bun.write(`${import.meta.dir}/public/index.html`, html.replace("</title>", "</title>" + og));
-await Bun.write(`${import.meta.dir}/public/og.jpg`, Bun.file(`${import.meta.dir}/static/og.jpg`));
-await Bun.write(`${import.meta.dir}/public/404.html`, `<meta charset=utf-8><title>synja</title><body style="background:#000;color:#aaa;font:16px monospace;padding:2em">Bad command or file name<br><br><a href="/" style="color:#5ff">C:\\&gt; TRACK01</a>`);
-console.log(`site/public/index.html ${page.size} bytes`);
+const dir = import.meta.dir, root = dir + "/..";
+const TRACKS = [
+  { n: "01", name: "orb lattice", page: `${root}/demo/dist/track01.site.html`, build: "bun demo/build.ts --site",
+    desc: "A 16K intro: the music and the picture come from one set of equations." },
+  { n: "02", name: "zeta zeros", page: `${root}/track02/dist/track02.html`, build: "bun track02/build.ts",
+    desc: "A 16K intro: the primes are a drum pattern made of the zeta zeros." },
+];
+const slogan = "watch from your ears, listen from your eyes";
+const og = (title: string, desc: string, url: string) =>
+  `<meta name=description content="${slogan}"><meta property=og:title content="${title}"><meta property=og:description content="${desc}"><meta property=og:url content="${url}"><meta property=og:type content=website><meta property=og:image content="https://synja.com/og.jpg"><meta property=og:image:width content=1200><meta property=og:image:height content=630><meta name=twitter:card content=summary_large_image><meta name=twitter:image content="https://synja.com/og.jpg">`;
+
+const menuSrc = await Bun.file(`${dir}/menu.html`).text();
+const menu = (cur: string) => menuSrc.replace("<!--TRACKS-->", TRACKS.map(t => `<a href=/${t.n}/${t.n == cur ? " class=on" : ""}>${t.n}  ${t.name}</a>`).join("") + `<a href=/>..  jukebox</a>`);
+
+for (const t of TRACKS) {
+  const f = Bun.file(t.page);
+  if (!(await f.exists())) throw new Error(`no ${t.page}: run \`${t.build}\` first`);
+  const html = await f.text();
+  if (!html.includes("</title>")) throw new Error(`no </title> in ${t.page}`);
+  const out = html.replace("</title>", "</title>" + og(`synja · Track ${t.n}`, `${slogan}. ${t.desc}`, `https://synja.com/${t.n}/`)) + menu(t.n);
+  await Bun.write(`${dir}/public/${t.n}/index.html`, out);
+  console.log(`site/public/${t.n}/index.html ${out.length} bytes (page ${f.size})`);
+}
+const home = (await Bun.file(`${dir}/jukebox.html`).text()).replace("<!--OG-->", og("synja", `${slogan}. Demos by synja: pick a track.`, "https://synja.com/"));
+await Bun.write(`${dir}/public/index.html`, home);
+await Bun.write(`${dir}/public/og.jpg`, Bun.file(`${dir}/static/og.jpg`));
+await Bun.write(`${dir}/public/404.html`, `<meta charset=utf-8><title>synja</title><body style="background:#000;color:#aaa;font:16px monospace;padding:2em">Bad command or file name<br><br><a href="/" style="color:#5ff">C:\\SYNJA&gt; _</a>`);
+console.log(`site/public/index.html ${home.length} bytes (jukebox)`);
