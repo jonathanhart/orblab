@@ -13,3 +13,10 @@ native/build/
 native/dist/
 site/public/
 site/.wrangler/
+track02/verify/*.wav
+track02/verify/*.png
+track02/verify/*.f32
+track02/verify/*.json
+track02/dist/*
+!track02/dist/TRACK02
+track02/group.txt
