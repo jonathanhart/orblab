@@ -16,6 +16,7 @@ uniform sampler2D uG,uI; // the tags' text
 //S uniform vec2 uAt; // the atlas: columns, rows
 //S uniform sampler2D uZl,uTx,uNm; // the |zeta| readout, the rare tag's text
 uniform vec4 uL,uK,uR,uP; // the equation panel and the ticker: left, bottom, width, height (screen units); uR: the panel's crop of its texture (u1, v0, v1); uP: the camera (x, height, -, pitch)
+uniform vec4 uY,uX; // the dance: the low zeros' two waves, the groove (0..1 by section), the tubes' spin; the kick's envelope, -, the age of the last cut, the windings' rotation (prime hits)
 uniform vec4 uJ; // time since the last zero joined, its height above the camera, number of zeros, 0
 float hs(float n){return fract(sin(n*127.1)*43758.5);}
 vec4 Z(vec2 w){return texture2D(uZ,(w+14.)/28.);}
@@ -48,7 +49,7 @@ vec3 sk(vec3 d,float T,float g,float p,float wh,float sa){
   float y=clamp(.55+.55*sin(d.x*2.3+sin(d.z*1.9+T*.02)*1.3)*cos(d.y*1.7+d.z*.8+d.x*.6),0.,1.); // (no horizon: bright and dark swirl through every direction alike)
   vec3 c=mix(vec3(.8,.97,1),vec3(.03,.2,1),pow(y,.55));
   c+=vec3(.5,.25,1)*smoothstep(0.,.7,sin(d.x*5.+sin(d.z*4.+T*.1)*2.)*sin(d.z*3.+T*.05))*.25*y;
-  c+=vec3(.2,1,.8)*exp(-pow((y-.55-.06*sin(d.x*6.+T*.6))*8.,2.))*(.2+.5*p);
+  c+=vec3(.2,1,.8)*exp(-pow((y-.55-.06*sin(d.x*6.+T*.6+uY.x*1.2))*8.,2.))*(.2+.5*p);
   vec3 s3=d*60.,fs=floor(s3);float h=hs(dot(fs,vec3(13.,57.,101.)));
   c+=step(.985,h)*smoothstep(.3,.12,length(fract(s3)-.5))*(.5+.5*sin(T*7.+h*60.))*y*y*2.; // stars by direction: the same size whichever way it faces
   c=mix(c,c.zyx*vec3(1,.8,1),.35*g)*(1.+.5*g);
@@ -83,48 +84,63 @@ vec3 fxp(vec2 w){ // the zero snaps' shockwave rings (up to 8 recent: pit positi
 //   B: height = arg zeta, unwrapped in three turns (a helicoid winding round each zero, 0.3 per radian). Wires on it: the |zeta| contours, which become helices round the zero.
 // Each crossing is refined between the two march samples, so the wires stay thin and crisp whatever the step; the step grows with distance (so far wires are soft: depth of field) and light fades into the sky with distance.
 // Each zero is also a vertical glowing tube (the phase winding round it) from the bottom of the funnel up. Alone these are all that is drawn: no land.
+// the sway of height and the domain warp: the (sigma, t) the field is read at is pushed about by the low zeros' waves, a wave that runs out from the camera at every cut, and a pluck that rings out on every prime hit
+// (small near the camera, so the zero you fall into is where it is; the wires converge wherever the warped field has its zeros, and the tubes ride the same warp)
+vec2 sw(float y){return (.18+.2*uY.z)*vec2(sin(y*1.6+uA.x*.35+uY.x*1.1),cos(y*1.2-uA.x*.28+uY.y*1.1));}
+vec2 dwp(vec2 w){
+  float g=uY.z,r=length(w)+1e-3,cw=uX.z,hp=uH.y*exp(-uH.x*3.);
+  vec2 d=(.1+.2*g)*vec2(sin(w.y*.55+uY.x*1.7+w.x*.4),cos(w.y*.43+uY.y*1.7-w.x*.5));
+  d+=g*(.3*exp(-pow((r-cw*9.)*.5,2.)-cw*.4)*sin(r*2.-cw*12.)+.14*hp*sin(r*3.-uH.x*16.))*w/r;
+  return d*smoothstep(.4,3.5,r);
+}
 vec4 qf(vec2 w,out float mr){
+  w+=dwp(w);
 //S { vec2 dv=w-vec2(-uP.x,uB2.x);w+=dv*(.55+.6*uB.x)*exp(-dot(dv,dv)*.35); } // the nearest zero is a lens: the line-work behind it bends round it
   float xa=w.x+uP.x;mr=step(xa,0.); // Re(s) = 1/2 is a mirror: zeta(s) <-> zeta(1-s), the far side the reflection a little wrong (its hue turned)
   return Z(vec2(w.x-2.*xa*mr,w.y));
 }
 vec3 wl(vec4 q,float mr,float tc,vec2 w,float k,vec3 S){
-  float ph=atan(q.w,q.z)+mr*2.1,lw=.02+.007*tc,xa=w.x+uP.x;
+  float ph=atan(q.w,q.z)+mr*2.1,g=uY.z,lw=(.02+.007*tc)*(.7+.5*sin(w.y*.9+ph*2.+tc)+.3*g*uY.x),xa=w.x+uP.x;
   float sa=uM.x<.5?.4+.6*uJ.w:1.;
-  vec3 hu=.5+.5*cos(6.2832*(ph/6.2832+vec3(0,.33,.67)));
-  if(uM.x>1.5&&uM.x<2.5)hu=vec3(1,.5+.4*cos(ph),.2+.2*sin(ph));
+  vec3 hu=.5+.5*cos(6.2832*(ph/6.2832+vec3(0,.33,.67)+uM.y));
+  if(uM.x>1.5&&uM.x<2.5||uM.z>1.5&&uM.z<2.5)hu=vec3(1,.5+.4*cos(ph+uM.y*6.),.2+.2*sin(ph+uM.y*6.));
+  else if(uM.z>.5&&uM.z<1.5)hu=mix(vec3(1,.3,.6),vec3(.2,.9,1),.5+.5*cos(ph+uM.y*6.2832)); // (palette families recombine at every cut: wheel, duotone, thermal, cool)
+  else if(uM.z>2.5)hu=vec3(.5,.8,1)*(.6+.4*cos(ph+uM.y*6.2832))+vec3(.4,0,.2)*uM.y;
   hu=mix(vec3(dot(hu,vec3(.33))),hu,sa);
   float cn=1.-smoothstep(0.,lw*1.1,abs(fract(q.x*(k<.5?2.:1.5)+.5)-.5)/(k<.5?2.:1.5));
   vec3 L;
   if(k<.5){float sp=1.-smoothstep(0.,lw*1.4,abs(fract(ph*1.9099+.5)-.5));L=hu*sp*1.1+vec3(.7,.92,1)*cn*.6;}
   else L=hu*cn*1.2*(.3+.7*smoothstep(-.4,-2.4,q.x));
-  float ax=exp(-pow(xa*18.,2.));L+=vec3(1,.9,.7)*ax*.35*(k<.5?1.:.3); // the critical line's glow where a wire crosses it
+  float xt=xa-(.18*sin(w.y*.4+uA.x*.4)+.1*sin(w.y*1.1+uY.y*2.))*(1.+g*uX.x),ax=exp(-pow(xt*14.,2.));L+=vec3(1,.9,.7)*ax*.35*(k<.5?1.:.3); // the critical line is only a thread that snakes with the groove and the warp
+  L*=1.+.3*g*(.5+.5*uY.y)+1.2*g*uH.y*exp(-uH.x*2.5)*(.5+.5*sin(length(w)*3.-uH.x*16.)); // the wires breathe on the low zeros and ring on a hit like a plucked string // the critical line's glow where a wire crosses it
   L=mix(L,S*1.3,1.-exp(-tc*.07)); // depth fog: far wires melt into the sky haze
   return L*exp(-tc*.09)*smoothstep(5.4,3.9,abs(xa))*smoothstep(15.,10.,abs(w.y));
 }
 vec3 wires(vec3 ro,vec3 rd,vec3 S,out float wd,out vec2 wc){
   float t=.3+.07*hs(dot(gl_FragCoord.xy,vec2(.731,1.337))+fract(uA.x*13.)*91.),tp=t,pp=0.,d0p=0.,d1p=0.,d2p=0.,d3p=0.,dsum=0.;
-  float y0=.85*uP.y-.5;vec3 acc=vec3(0),tube=vec3(0);vec2 wsum=vec2(0);
+  float y0=.85*uP.y-.5,g=uY.z,kk=uX.x,sA=.5*(1.+.22*g*uY.x),pb=.3*(1.+.35*g*sin(uA.x*8.04)),phBp=0.;vec3 acc=vec3(0),tube=vec3(0);vec2 wsum=vec2(0);
   for(int i=0;i<56;i++){
-    vec3 p=ro+rd*t;vec2 w=p.xz;float mr;vec4 q=qf(w,mr);
-    float ph=atan(q.w,q.z)+mr*2.1,dt=.04+.05*t;
-    float d0=p.y-y0-.5*clamp(q.x,-4.5,2.2),d1=p.y-y0-2.-.3*(ph-6.2832),d2=p.y-y0-2.-.3*ph,d3=p.y-y0-2.-.3*(ph+6.2832);
+    vec3 p=ro+rd*t;vec2 w=p.xz+sw(p.y);float mr;vec4 q=qf(w,mr);
+    float ph=atan(q.w,q.z)+mr*2.1,dt=.04+.05*t,pr=ph+uX.w;pr-=6.2832*floor((pr+3.1416)/6.2832);
+    float d0=p.y-y0-sA*clamp(q.x,-4.5,2.2)+kk*g*.9*smoothstep(-1.5,-4.,q.x),d1=p.y-y0-2.-pb*(pr-6.2832),d2=p.y-y0-2.-pb*pr,d3=p.y-y0-2.-pb*(pr+6.2832);
     if(i>0){
-      float s0=step(d0*d0p,0.),ok=step(abs(ph-pp),3.); // (a jump of the phase's branch cut is not a crossing)
+      float s0=step(d0*d0p,0.),ok=step(abs(pr-pp),3.); // (a jump of the phase's branch cut is not a crossing)
       float s1=step(d1*d1p,0.)*ok,s2=step(d2*d2p,0.)*ok,s3=step(d3*d3p,0.)*ok;
       if(s0+s1+s2+s3>0.){
         float f0=d0p/(d0p-d0+1e-6),f1=d1p/(d1p-d1+1e-6),f2=d2p/(d2p-d2+1e-6),f3=d3p/(d3p-d3+1e-6);
         float tc=tp+(t-tp)*(s0>0.?f0:s1>0.?f1:s2>0.?f2:f3);
-        vec2 wq=ro.xz+rd.xz*tc;float m2;vec4 qc=qf(wq,m2);
+        vec3 pc=ro+rd*tc;vec2 wq=pc.xz+sw(pc.y);float m2;vec4 qc=qf(wq,m2);
         vec3 L=wl(qc,m2,tc,wq,s0>0.?0.:1.,S);
         // (the crossing's own surface decides its wire; if two surfaces cross in one step the nearer sample's wins, the other is a step away and caught on the next)
+        float sd=s0>0.?abs(d0-d0p):s1>0.?abs(d1-d1p):s2>0.?abs(d2-d2p):abs(d3-d3p);
+        L*=mix(.2,1.,smoothstep(.04,.35,sd/dt)); // (a ray skimming along a surface smears one long streak: those crossings are muted, so no straight shards)
         acc+=L*.55;wsum+=wq*dot(L,vec3(.33));dsum+=dot(L,vec3(.33));
       }
     }
     // the zero's tube: a vertical column wherever the field is nearly 0, striped by the phase winding round it as it climbs
-    float zt=smoothstep(-.3,-3.,q.x)*.6*smoothstep(y0-2.5,y0-1.7,p.y)*smoothstep(y0+4.9,y0+3.9,p.y);
-    if(zt>0.){vec3 tl=vec3(1,.93,.75)*zt*dt*.7*(.55+.45*sin(ph*2.+p.y*5.-uA.x*2.5));tl*=exp(-t*.07);tube+=tl;wsum+=w*dot(tl,vec3(.33));dsum+=dot(tl,vec3(.33));}
-    tp=t;pp=ph;d0p=d0;d1p=d1;d2p=d2;d3p=d3;
+    float zt=smoothstep(-.3,-3.,q.x)*.6*(.65+.35*sin(p.y*1.7+ph))*smoothstep(y0-2.5,y0-1.7,p.y)*smoothstep(y0+4.9*(1.+.25*g*kk),y0+3.9*(1.+.25*g*kk),p.y);
+    if(zt>0.){vec3 tl=vec3(1,.93,.75)*zt*dt*.7*(1.+.5*g*kk)*(.55+.45*sin(ph*2.+p.y*(5.+3.*g*kk)-uY.w));tl*=exp(-t*.07);tube+=tl;wsum+=w*dot(tl,vec3(.33));dsum+=dot(tl,vec3(.33));}
+    tp=t;pp=pr;d0p=d0;d1p=d1;d2p=d2;d3p=d3;
     t+=dt;
   }
   wd=dsum;wc=wsum/max(dsum,1e-3);
@@ -142,7 +158,8 @@ void main(){
   vec3 c,S=sk(rd,T,g,bk*.7+exp(-uJ.x*3.)*.6,WH,SA);
 //S S=mix(S,vec3(1,.9,.6),uB.x*.3);
   // No ground and no surface: only wires in space (see wires above), over the sky.
-  c=S*.62;
+  S*=1.+.1*uY.z*uX.x; // the haze breathes with the kick
+  c=S*(.62+.16*uY.z*uX.x);
   float wd;vec2 wc;
   c+=wires(ro,rd,S,wd,wc);
   c+=fxp(wc)*clamp(wd*1.5,0.,1.)*(uM.x>2.5?-.9:1.); // the snaps' rings, the celebration and the rare shimmer ride on the wires
