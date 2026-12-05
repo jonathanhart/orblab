@@ -27,15 +27,25 @@ export function zeta(a: number, b: number, N = Math.ceil(Math.abs(b)) + 24): [nu
 }
 
 export const theta = (t: number) => t / 2 * Math.log(t / (2 * Math.PI)) - t / 2 - Math.PI / 8 + 1 / (48 * t) + 7 / (5760 * t ** 3) + 31 / (80640 * t ** 5) + 127 / (430080 * t ** 7);
-export const Z = (t: number) => { const [r, i] = zeta(0.5, t), p = theta(t); return r * Math.cos(p) - i * Math.sin(p); };
+export const Z = (t: number, N?: number) => { const [r, i] = zeta(0.5, t, N), p = theta(t); return r * Math.cos(p) - i * Math.sin(p); };
 
-/** All zeros 10 < gamma <= T (ordinates of the nontrivial zeros on Re(s) = 1/2), ascending. */
-export function zeros(T: number, h = 0.05): number[] {
-  const out: number[] = [];
-  let t = 10, z = Z(t);
+/** All zeros 10 < gamma <= T (ordinates of the nontrivial zeros on Re(s) = 1/2), ascending. The scan and a coarse bisection use a cheaper sum (a third of the terms: sign changes only);
+ *  the root is then polished with the full sum by regula falsi (Illinois), so the values are good to about 1e-9. */
+export function zeros(T: number, h = 0.1): number[] {
+  const out: number[] = [], cheap = (t: number) => Z(t, Math.ceil(t / 3) + 16);
+  let t = 10, z = cheap(t);
   while (t < T) {
-    const t2 = t + h, z2 = Z(t2);
-    if (z * z2 < 0) { let lo = t, hi = t2, zl = z; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2, zm = Z(m); if (zl * zm > 0) { lo = m; zl = zm; } else hi = m; } out.push((lo + hi) / 2); }
+    const t2 = t + h, z2 = cheap(t2);
+    if (z * z2 < 0) {
+      let lo = t, hi = t2, zl = z;
+      for (let i = 0; i < 10; i++) { const m = (lo + hi) / 2, zm = cheap(m); if (zl * zm > 0) { lo = m; zl = zm; } else hi = m; }
+      let a = lo, b = hi, fa = Z(a), fb = Z(b), side = 0;
+      for (let i = 0; i < 8 && b - a > 1e-10; i++) {
+        const c = (a * fb - b * fa) / (fb - fa), fc = Z(c);
+        if (fc * fb > 0) { b = c; fb = fc; if (side == -1) fa /= 2; side = -1; } else if (fc * fa > 0) { a = c; fa = fc; if (side == 1) fb /= 2; side = 1; } else { a = b = c; break; }
+      }
+      out.push((a + b) / 2);
+    }
     t = t2; z = z2;
   }
   return out;

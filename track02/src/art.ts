@@ -76,7 +76,7 @@ export function credits(group: string): Cell[] {
   a.bar(15, "The explicit formula");
   a.mid(17, "Bernhard Riemann, 1859", 15); a.mid(18, "Hans von Mangoldt, 1895", 15); a.mid(19, "Carl Ludwig Siegel, 1932 (the Riemann-Siegel formula)", 7);
   a.bar(21, "Sound");
-  a.mid(23, "649 zeros of zeta, found at load, summed: a hit is a wave's height", 13);
+  a.mid(23, "2177 zeros of zeta, found at load, summed: a hit is a wave height", 13);
   a.bar(25, "Picture");
   a.mid(27, "log |zeta(s)| worked out per pixel, flying up Re(s) = 1/2", 11);
   a.mid(33, "All the people who helped inspire me to keep alive.", 14);
