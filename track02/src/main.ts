@@ -2,7 +2,7 @@
 // The picture is two GPU passes per frame and nothing else: a small float texture of zeta(s) over the window ahead of the camera (field.glsl),
 // then the landscape (view.glsl). The JS per frame sets a dozen uniforms from precomputed arrays; it allocates nothing.
 import { zeros } from "./zeta";
-import { plan, synth, camT, SR, ST, DUR, type Plan } from "./music";
+import { plan, synth, camT, SR, ST, DUR, NS, type Plan } from "./music";
 import FIELD from "./field.glsl";
 import VIEW from "./view.glsl";
 import { h, opts, setup, loading, intro, credits, dos } from "./show";
@@ -87,6 +87,7 @@ function draw(T: number, n: number, fade = 1) {
   const hage = T >= hT[hi] ? T - hT[hi] : 99, jage = ji ? T - P.join[ji - 1] : 99;
   if (ci + 1 < EQ.length && EQ[ci + 1][0] * 16 * ST <= T) { while (ci + 1 < EQ.length && EQ[ci + 1][0] * 16 * ST <= T) ci++; eqs(EQ[ci][1]); }
   if (ji != tk && ji) { tk = ji; rho(ji, P.G[ji - 1]); }
+  const Kc = P.kf[Math.min(NS * 4, T / ST * 4 | 0)];
   const kick = bar >= 8 && bar < 52 && !(bar >= 40 && bar < 44);
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, ZW, ZH); gl.useProgram(field);
   gl.uniform3f(fC, tc, Math.ceil((tc + 24) / 4) + 14, 0); gl.uniform2f(fS, ZW, ZH); gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -94,8 +95,8 @@ function draw(T: number, n: number, fade = 1) {
   gl.uniform2f(vR, n, n);
   gl.uniform4f(vA, T, tc, fade, kick ? T % beat : -1);
   gl.uniform4f(vH, hage, hV[hi] || 0, hN[hi] || 0, bar >= 52 ? .5 : bar >= 44 || bar >= 32 && bar < 40 ? .25 : 0);
-  gl.uniform4f(vQ, ci < 0 ? 0 : T - EQ[ci][0] * 16 * ST, ji ? jage : 99, 0, 0);
-  gl.uniform4f(vJ, jage, ji ? P.G[ji - 1] - tc : 0, ji, 0);
+  gl.uniform4f(vQ, ci < 0 ? 0 : T - EQ[ci][0] * 16 * ST, ji ? jage : 99, Kc < 8 ? Math.max(1, Math.floor(Kc)) : 0, Math.min(1, Math.max(0, (bar - 43.5) * .5)) * Math.min(1, Math.max(0, (52.5 - bar) * .5)));
+  gl.uniform4f(vJ, jage, ji ? P.G[ji - 1] - tc : 0, Kc * .011, Math.min(1, Kc / 8)); // (the palette follows the zero count the music uses: hues join one per zero, drain as they leave)
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 let size = 1080;

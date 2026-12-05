@@ -11,6 +11,28 @@ uniform vec4 uJ; // time since the last zero joined, its height above the camera
 float hs(float n){return fract(sin(n*127.1)*43758.5);}
 vec4 Z(vec2 w){return texture2D(uZ,vec2((w.x+1.5)/3.,(w.y+4.)/28.));}
 float H(vec2 w){return clamp(Z(w).x,-3.,3.)*.2;}
+//E vec3 hv(float h){return clamp(abs(fract(h+vec3(0,.667,.333))*6.-3.)-1.,0.,1.);}
+//E // domain colouring: arg zeta is the hue (n > 0 quantises it to n hues), |zeta| the brightness in hard steps, s the saturation, r a hue rotation
+//E vec3 mE(float h,float ph,float l,float dl,float s,float n,float r){
+//E   float a=ph/6.+.5+r;a=n>0.?floor(a*n)/n:a;
+//E   vec3 w=vec3(hv(a-dl).x,hv(a).y,hv(a+dl).z);w=mix(vec3(dot(w,vec3(.33))),pow(w,vec3(.7)),s);
+//E   float v=smoothstep(-2.8,.9,h);v=mix(v,floor(v*6.)/6.,.7);
+//E   return w*(.25+.9*v)*(.4+.8*l)*1.3;
+//E }
+//D // the overexposed negative: faces blown white with blue shadows, phase band edges inked black with a magenta rim, the zeros ink-black pits bleeding blue, a cyan glow round them
+//D vec3 mD(float h,float ph,float l,float dl,float g,vec2 pp){
+//D   vec3 w=min(vec3(1),mix(vec3(.12,.3,.75),vec3(1),smoothstep(.25,.6,l))*(1.5+g));
+//D   vec3 e=abs(fract(vec3(ph+dl,ph,ph-dl))-.5)*2.,k=smoothstep(.8,.92,e);
+//D   w=w*(1.-k)+vec3(1,0,.8)*smoothstep(.65,.8,e)*(1.-k);
+//D   float z=smoothstep(.3,.7,smoothstep(-1.2,-2.4,h)*1.3+.35*sin(pp.x*37.)*sin(pp.y*29.+pp.x*11.)-.2);
+//D   return mix(w,vec3(0,.02,.12),z)+vec3(0,.7,1)*smoothstep(-.6,-1.6,h)*(1.-z)*.9;
+//D }
+//F vec3 ht(float x){return vec3(smoothstep(.1,.5,x),smoothstep(.45,.85,x),smoothstep(0.,.25,x)*(1.-smoothstep(.25,.6,x))+smoothstep(.85,1.,x));}
+//F // a heat camera: |zeta| from black through purple, red, orange and yellow to white-hot; the zeros ice-cold cyan; a prime hit pushes everything hotter
+//F vec3 mF(float h,float l,float dl,float g){
+//F   float x=clamp((h+2.2)/4.4,0.,1.)+.3*g;x=mix(x,floor(x*8.)/8.,.5)*(.7+.5*l);
+//F   return mix(vec3(ht(x+dl).x,ht(x).y,ht(x-dl).z),vec3(0,.9,1)*(.4+l),smoothstep(-1.9,-2.5,h))+vec3(g)*.4;
+//F }
 void main(){
   vec2 uv=(gl_FragCoord.xy-.5*uRes)/uRes.y;
   float T=uA.x,g=max(uH.y*exp(-uH.x/.16),uH.w),bk=uA.w<0.?0.:exp(-uA.w/.14);
@@ -24,22 +46,26 @@ void main(){
   for(int i=0;i<72;i++){p=ro+rd*tt;float d=p.y-H(p.xz);if(d<.003*tt||tt>24.)break;tt+=max(.02,d*.5);}
   vec3 c;
   if(tt>=24.){
-    c=vec3(1,.02,.42)*exp(-pow(rd.y*9.+.3,2.))*.7;
+    c=SKY*exp(-pow(rd.y*9.+.3,2.))*.7;
   }else{
     float e=.035;vec4 q=Z(p.xz);
     vec3 n=normalize(vec3(H(p.xz-vec2(e,0))-H(p.xz+vec2(e,0)),2.*e,H(p.xz-vec2(0,e))-H(p.xz+vec2(0,e))));
     float l=floor((.2+.9*max(dot(n,normalize(vec3(-.5,.8,-.3))),0.))*4.)/4.;
     float ph=atan(q.w,q.z)/3.14159*3.,dl=.015+.14*g;
-    vec3 b=vec3(step(.5,fract(ph+dl)),step(.5,fract(ph)),step(.5,fract(ph-dl)));
-    c=mix(vec3(.01,0,.04),mix(vec3(1,.04,.5),C1,step(.5,fract(ph*.5))),b)*l; // magenta and C1 take turns band by band: the phase's winding shows as two hues
-    c+=vec3(.9)*(1.-smoothstep(0.,.1,abs(fract(q.x*1.2)-.5)*.2*tt+.0))*step(.5,l)*.0;
-    c+=mix(vec3(1),C2,min(1.,g*2.))*(1.-smoothstep(.0,.05+.01*tt,abs(fract(q.x*.8+.5)-.5)))*.35; // contour lines turn C2 on a prime hit
-    c*=smoothstep(-2.9,-2.3,q.x);
-    c+=(C2+.25)*smoothstep(.2,0.,abs(q.x+2.5))*1.5; // the rings round the zeros
+    //P vec3 b=vec3(step(.5,fract(ph+dl)),step(.5,fract(ph)),step(.5,fract(ph-dl)));
+    //P c=mix(vec3(.01,0,.04),mix(vec3(1,.04,.5),C1,step(.5,fract(ph*.5))),b)*l; // magenta and C1 take turns band by band: the phase's winding shows as two hues
+    //D c=mD(q.x,ph,l,dl,g,p.xz);
+    //E c=mE(q.x,ph,l,dl,1.,0.,0.);
+    //F c=mF(q.x,l,dl,g);
+    //G c=mE(q.x,ph,l,dl,uJ.w,uQ.z,uJ.z);if(uQ.w>0.)c=mix(c,mD(q.x,ph,l,dl,g,p.xz),uQ.w);
+    //P c+=mix(vec3(1),C2,min(1.,g*2.))*(1.-smoothstep(.0,.05+.01*tt,abs(fract(q.x*.8+.5)-.5)))*.35; // contour lines turn C2 on a prime hit
+    //P c*=smoothstep(-2.9,-2.3,q.x);
+    //P c+=(C2+.25)*smoothstep(.2,0.,abs(q.x+2.5))*1.5; // the rings round the zeros
+    //E c+=vec3(1)*smoothstep(.2,0.,abs(q.x+2.5))*1.2;
     c+=vec3(1)*smoothstep(.02+.004*tt,0.,abs(p.x))*.9;
     float dz=uJ.y-0.0,f=exp(-uJ.x*4.)*exp(-(p.x*p.x*7.+(p.z-dz)*(p.z-dz)*.9));
-    c+=mix(vec3(1),C2,.5)*f*2.;
-    c*=exp(-tt*.11)*smoothstep(1.7,1.2,abs(p.x));
+    c+=mix(vec3(1),FL,.5)*f*2.;
+    c=mix(FOG,c,exp(-tt*.11))*smoothstep(1.7,1.2,abs(p.x));
   }
   if(uA.w>=0.&&hs(uH.z)>.8&&g>.8&&uH.x<.07)c=1.-c;
   c*=1.-.5*dot(uv,uv)*2.;

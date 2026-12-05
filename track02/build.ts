@@ -28,13 +28,22 @@ const glsl = (src: string) => src
   .replace(/ ?([+-]) ?/g, (m, op, i, s) => (s[i - 1] === op || s[i + m.length] === op || /[a-z_\d.]e$/i.test(s.slice(0, i))) ? m : op)
   .replace(/(\d)\.0(?!\d)/g, "$1.").replace(/(^|[^\w.])0\.(\d)/g, "$1.$2").trim();
 
-// The landscape's two hues besides magenta: C1 for the phase bands, C2 for the zero rings and the prime-hit flashes. PAL=A|B|C picks (default A).
-const PAL = ({ A: ["vec3(0,.85,1)", "vec3(1,.7,.1)"], B: ["vec3(.25,.15,1)", "vec3(.6,1,0)"], C: ["vec3(0,.8,.7)", "vec3(1,.4,.2)"] } as Record<string, string[]>)[process.env.PAL ?? "A"];
+// The landscape's colour. PAL picks it (default G):
+//   A B C  the magenta look with two more hues (C1: phase bands, C2: zero rings and prime-hit flashes): cyan+gold, violet-blue+lime, teal+coral
+//   D  the happy accident: an overexposed negative, black ink     E  the full phase wheel: domain colouring
+//   F  a heat camera, zeros ice-cold                              G  it evolves with the zeros: mono, then hues join one per zero, E at full, D at the climax, then it drains
+const HUES = ({ A: ["vec3(0,.85,1)", "vec3(1,.7,.1)"], B: ["vec3(.25,.15,1)", "vec3(.6,1,0)"], C: ["vec3(0,.8,.7)", "vec3(1,.4,.2)"] } as Record<string, string[]>)[process.env.PAL ?? "G"];
+const PAL = process.env.PAL ?? "G", WHITE = "vec3(.85,.93,1)", MAG = "vec3(1,.02,.42)";
+const KEEPS = HUES ? "P" : PAL == "G" ? "EDG" : PAL;
+const SUBS: [string, string][] = HUES ? [["C1", HUES[0]], ["C2", HUES[1]], ["FL", HUES[1]], ["FOG", "vec3(0)"], ["SKY", MAG]]
+  : [["FL", "vec3(1)"], ["FOG", PAL == "D" ? WHITE : PAL == "G" ? `mix(vec3(0),${WHITE},uQ.w)` : "vec3(0)"], ["SKY", PAL == "D" ? WHITE : PAL == "G" ? `mix(${MAG},${WHITE},uQ.w)` : PAL == "E" ? "hv(rd.y+T*.1)" : PAL == "F" ? "vec3(.5,.05,.2)" : MAG]];
+/** //XY lines of the shader belong to the palettes X and Y: kept (marker stripped) if one of them is in use, else dropped. */
+const pick = (s: string) => SUBS.reduce((t, [k, v]) => t.replace(new RegExp("\\b" + k + "\\b", "g"), v), s.replace(/^[ \t]*\/\/([A-Z]+) (.*)$/gm, (_, ks, l) => [...ks].some(k => KEEPS.includes(k)) ? l : ""));
 async function bundle(debug: boolean) {
   const r = await Bun.build({
     entrypoints: [`${dir}/src/main.ts`], minify: true, target: "browser", format: "iife", define: { DEBUG: String(debug) },
     plugins: [{ name: "demo", setup(b) {
-      b.onLoad({ filter: /\.glsl$/ }, async a => ({ contents: rename(glsl((await Bun.file(a.path).text()).replace(/\bC1\b/g, PAL[0]).replace(/\bC2\b/g, PAL[1]))), loader: "text" }));
+      b.onLoad({ filter: /\.glsl$/ }, async a => ({ contents: rename(glsl(pick(await Bun.file(a.path).text()))), loader: "text" }));
       for (const [ns, load] of Object.entries({ group: async () => JSON.stringify(GROUP), font: async () => JSON.stringify(await font()) })) {
         b.onResolve({ filter: new RegExp(`^${ns}:`) }, a => ({ path: a.path.slice(ns.length + 1), namespace: ns }));
         b.onLoad({ filter: /.*/, namespace: ns }, async a => ({ contents: `export default ${await load(a.path)}`, loader: "js" }));
