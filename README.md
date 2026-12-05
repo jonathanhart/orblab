@@ -17,6 +17,19 @@ bun demo/build.ts          # rebuild it from demo/src (fails over 16384 bytes)
 
 See [demo/README.md](demo/README.md) for how it is put together.
 
+## Track 02: zeta zeros
+
+**[track02/](track02/)** is Riemann's hypothesis as a 5-minute demo: *the primes are a drum pattern made of the zeta zeros.* At load it finds the first 2,177 nontrivial zeros of ζ (Riemann–Siegel Z(t), no stored table) and synthesises the music from them: each zero is a tone, and Riemann's explicit formula sums their waves into spikes at the primes, which play the drums. The picture floats through the math with no ground and no up: ζ's contours and phase lines as 3D wires that funnel into every zero, the critical line Re(s) = ½ as a glowing axis, the camera steered by S(t), the zeros' own wobble. Rare zeros (Gram's-law breaks, close pairs, wide gaps) shimmer, and getting close to a zero celebrates. The equations ride on screen as it plays.
+
+Play it at **[synja.com/02](https://synja.com/02/)** (drag to steer, hold G or space to fall into a zero, any key skips to the credits), or run the release: `track02/dist/TRACK02` (macOS and Google Chrome). The 16K size is a goal, not a rule: this release is a little over it.
+
+```sh
+track02/dist/TRACK02       # run it
+bun track02/build.ts       # the release; --site builds the synja.com page
+```
+
+At the DOS prompt after the credits, try `RIEMANN`, `ZETA 0.5+14.1347I` and `WHY`.
+
 ## Orb Lab
 
 `index.html` is the instrument: the orb, the knobs, the sequencer, and Web MIDI out to a DAW (Logic or Ableton through the IAC Driver).
