@@ -23,7 +23,12 @@ const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 // ---------- the picture is drawn by the page's GL code: the sim hands it the beads, it keeps the trail buffer ----------
-export const hook = { paint: (_: Item[], __: number) => {}, clear: () => {} };
+export const hook = { paint: (_: number, __: number) => {}, clear: () => {} };
+/** The data texture's contents (see orb.glsl), written in place each tick, nothing allocated: four rows TW texels wide, RGBA floats.
+ *  Row 0 a bead's x, y, z, radius; row 1 its brightness and hotness; rows 2-3 the live flashes (MAXF of them). */
+export const TW = 1536, MAXF = 64, DATA = new Float32Array(TW * 16);
+export const beads = () => THETA.length;
+const IT = new Float64Array(TW * 4); // per bead, in doubles: where it sits in the rotated frame (x1, y2, z2) and how bright: the notes read these
 
 // ---------- points on a ball: a latitude/longitude net, and the threads between neighbours ----------
 //   x = sin(phi) cos(theta)   y = cos(phi)   z = sin(phi) sin(theta)
@@ -106,21 +111,21 @@ let t0 = 0;
 const at = (late: number) => Math.round((S.t - late - t0) * SR);
 
 /** Called once per tick with every bead's rotated (orb-centred) position: a bead crossing a plane is a note. */
-function detectCrossings(items: Item[]) {
-  const n = items.length;
+const WV = [0, 0, 0];
+function detectCrossings(n: number) {
   if (SEQ.prevK.length !== n * 3) { SEQ.prevK = new Int32Array(n * 3).fill(-2147483648); SEQ.prevC = new Float32Array(n * 3); }
   const C = swimCentre(S.t);
   for (let i = 0; i < n; i++) {
-    const it = items[i], voice = fract(i * 0.6180339887) < S.voices && it.bright > 0.3;
-    const w = [it.x1 + C[0], it.y2 + C[1], it.z2 + C[2]];
+    const x1 = IT[i * 4], z2 = IT[i * 4 + 2], bright = IT[i * 4 + 3], voice = fract(i * 0.6180339887) < S.voices && bright > 0.3, w = WV;
+    w[0] = x1 + C[0]; w[1] = IT[i * 4 + 1] + C[1]; w[2] = z2 + C[2];
     for (let a = 0; a < 3; a++) {
       const k = planeOf(w[a]), j = i * 3 + a, pk = SEQ.prevK[j];
       if (voice && pk !== -2147483648 && k !== pk) {
         const plane = k > pk ? k : pk; // the plane between the two cells
         const speed = Math.abs(w[a] - SEQ.prevC[j]) / Math.max(TICK, 1 / 240);
-        const vel = Math.round(Math.max(20, Math.min(127, 30 + 60 * Math.min(1, it.bright) + 40 * Math.min(1, speed / 2))));
+        const vel = Math.round(Math.max(20, Math.min(127, 30 + 60 * Math.min(1, bright) + 40 * Math.min(1, speed / 2))));
         const note = planeNote(a, plane), m = SEQ.pend[a], prev = m.get(note);
-        if (!prev || prev.vel < vel) m.set(note, { vel, at: [w[0], w[1], w[2]], plane, axis: a, pan: panOf(it.x1), z: panOf(it.z2) });
+        if (!prev || prev.vel < vel) m.set(note, { vel, at: [w[0], w[1], w[2]], plane, axis: a, pan: panOf(x1), z: panOf(z2) });
       }
       SEQ.prevK[j] = k; SEQ.prevC[j] = w[a];
     }
@@ -243,17 +248,9 @@ function tickSequencer(dt: number) {
 }
 
 // ---------- one frame of the orb ----------
-export type Item = { x1: number; y2: number; z2: number; x: number; y: number; z: number; rad: number; bright: number; hot: boolean };
-
 /** level 0: only the sim (notes); 1: also the trail buffer; 2: the whole picture. */
 function render(ticking: boolean, level: number) {
   const t = S.t, a = t * S.spin, b = S.tilt, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
-  // The picture projects the beads itself (orb.glsl); the sim only needs where they sit in the rotated frame, for the planes they cross.
-  const project = (x: number, y: number, z: number) => {
-    const x1 = x * ca - z * sa, z1 = x * sa + z * ca;
-    return { x1, y2: y * cb - z1 * sb, z2: y * sb + z1 * cb };
-  };
-  const items: Item[] = new Array(THETA.length);
   for (let i = 0; i < THETA.length; i++) {
     // The net flows: every ring ripples with a travelling wave, so the threads curve and never sit rigid.
     let th = THETA[i];
@@ -278,11 +275,14 @@ function render(ticking: boolean, level: number) {
     bright = Math.min(1.2, bright * S.patternMix + S.bandGain * 0.9 * e + S.kickGain * rip + spark);
     rad += 0.05 * S.bandGain * e + 0.08 * S.kickGain * rip;
     hot = hot || e > 0.92 || rip > 0.6 || spark > 0;
-    const x = bx * rad, y = by * rad, z = bz * rad, q = project(x, y, z);
-    items[i] = { ...q, x, y, z, rad, bright: bright * (q.z2 > 0 ? 1 - 0.55 * Math.min(1, q.z2) : 1), hot };
+    // The picture projects the beads itself (orb.glsl); the sim only needs where they sit in the rotated frame, for the planes they cross.
+    const x = bx * rad, y = by * rad, z = bz * rad, x1 = x * ca - z * sa, z1 = x * sa + z * ca, y2 = y * cb - z1 * sb, z2 = y * sb + z1 * cb;
+    bright *= z2 > 0 ? 1 - 0.55 * Math.min(1, z2) : 1;
+    IT[i * 4] = x1; IT[i * 4 + 1] = y2; IT[i * 4 + 2] = z2; IT[i * 4 + 3] = bright;
+    DATA[i * 4] = x; DATA[i * 4 + 1] = y; DATA[i * 4 + 2] = z; DATA[i * 4 + 3] = rad; DATA[(TW + i) * 4] = bright; DATA[(TW + i) * 4 + 1] = +hot;
   }
-  if (ticking) detectCrossings(items);
-  if (level) hook.paint(items, level);
+  if (ticking) detectCrossings(THETA.length);
+  if (level) hook.paint(level, flashes(t));
 }
 
 // ---------- the clock ----------
@@ -321,16 +321,18 @@ export function* play() {
 }
 export const tickNow = () => k;
 
-/** The live flashes for the shader, two texels each: the box centre in view space with its axis, then age and strength. */
-export function flashRows(t: number) {
-  const C0 = swimCentre(t), r: number[][] = [];
-  for (const fl of SEQ.flashes) {
-    const age = t - fl.t0;
+/** The live flashes into the data texture, two texels each: the box centre in view space with its axis, then age, strength, 1. */
+function flashes(t: number) {
+  const C0 = swimCentre(t); let n = 0;
+  DATA.fill(0, TW * 8);
+  for (let i = 0; i < SEQ.flashes.length && n < MAXF; i++) {
+    const fl = SEQ.flashes[i], age = t - fl.t0;
     if (age > 0.7 || age < 0) continue;
-    const c = fl.at.map((v, i) => v - C0[i]); c[fl.axis] = planeCoord(fl.plane) - C0[fl.axis];
-    r.push([...c, fl.axis, age, fl.v]);
+    const o = (2 * TW + n) * 4, p = (3 * TW + n++) * 4;
+    for (let c = 0; c < 3; c++) DATA[o + c] = (c == fl.axis ? planeCoord(fl.plane) : fl.at[c]) - C0[c];
+    DATA[o + 3] = fl.axis; DATA[p] = age; DATA[p + 1] = fl.v; DATA[p + 2] = 1;
   }
-  return r;
+  return n;
 }
 /** How far the light rays zoom per pass (the loudness of the kick widens it). */
 export const rayZoom = () => S.rays + 0.03 * S.kickGain * AUD.loud;

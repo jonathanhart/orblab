@@ -3,7 +3,8 @@
 // (127.0.0.1:4321) so the page can fetch the take, and collects what the page posts to a tiny listener on 4322.
 //   check   runs the headless sim, compares its notes with the take (6880/6880), times it, and sends the synthesised audio
 //   frames  draws the demo at those instants (default 15,45,75) and writes demo/verify/demo-<t>.png
-//   perf    ms per frame at each hex-field quality
+//   perf    ms per frame at each hex-field quality, where it goes, and at bigger backing stores
+//   run [px]  the whole 90 s of picture on requestAnimationFrame (HEADLESS=1): frame-time percentiles and AA drops
 // `audio` is part of `check`: it compares the page's audio with the reference stand-in synth WAV.
 import { mkdir } from "node:fs/promises";
 
@@ -38,13 +39,13 @@ const server = Bun.serve({
     else if (url.pathname === "/error") { if (!text().includes(`r=${stamp}`)) console.error("(ignored an error from an older page)"); else { console.error("PAGE ERROR", text()); finish("error"); } }
     if (mode === "check" && got.check && got.audio) finish("ok");
     if (mode === "frames" && frames.every(t => got["frame" + t])) finish("ok");
-    if (mode === "perf" && got.perf) finish("ok");
+    if ((mode === "perf" || mode === "run") && got.perf) finish("ok");
     if (mode === "play" && got.play) finish("ok");
     return new Response("ok", { headers: cors });
   },
 });
 
-const page = `http://127.0.0.1:4321/demo/dist/track01.debug.html?r=${stamp}#${mode === "frames" ? "frames=" + args : mode}`;
+const page = `http://127.0.0.1:4321/demo/dist/track01.debug.html?r=${stamp}#${mode === "frames" ? "frames=" + args : mode === "run" ? "run=" + (Bun.argv[3] ?? "480") : mode}`;
 // HEADLESS=1: a separate headless Chrome with its own profile (never touches your windows); handy for timing, since a background tab is throttled.
 const prof = `/private/tmp/orblab-verify-profile-${Date.now()}`;
 let headless: ReturnType<typeof Bun.spawn> | undefined; // the headless Chrome, killed when the run ends

@@ -1,6 +1,6 @@
 // Orb Lab, Track 01: the intro. Click, the page runs the sim headless to collect the notes, synthesises them
 // into one AudioBuffer, then plays it and draws the orb from the audio clock (sim tick = floor(time x 60)).
-import { S, SR, TICKS, W, play, reset, first, tick, tickNow, notes, fieldCam, fieldKeyDeg, fieldPitch, fieldSpin, hitT, keysGlow, ribbons, roll, plucks, kickT, hook, EDGES, flashRows, rayZoom } from "./sim";
+import { S, SR, TICKS, W, play, reset, first, tick, tickNow, notes, fieldCam, fieldKeyDeg, fieldPitch, fieldSpin, hitT, keysGlow, ribbons, roll, plucks, kickT, hook, EDGES, rayZoom, TW, MAXF, DATA, beads } from "./sim";
 import { synth } from "./synth";
 import FS from "./hex.glsl";
 import ORB from "./orb.glsl";
@@ -44,7 +44,7 @@ const tex = (i: number, w: number, hh: number, type: number, filter: number) => 
   return t;
 };
 const target = (i: number, w = W, hh = W, filter = gl.LINEAR) => { const f = gl.createFramebuffer(); tex(i, w, hh, gl.UNSIGNED_BYTE, filter); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gl.getParameter(gl.TEXTURE_BINDING_2D), 0); return f; };
-const fboA = target(0), fboFL = target(1), fboL = target(3), fboC = target(4, 256, 128, gl.NEAREST), TW = 1536, MAXF = 64, data = new Float32Array(TW * 16);
+const fboA = target(0), fboFL = target(1), fboL = target(3), fboC = target(4, 256, 128, gl.NEAREST) ;
 tex(2, TW, 4, gl.FLOAT, gl.NEAREST);
 use(field); [0, 1].forEach(i => gl.uniform1i(gl.getUniformLocation(field, i ? "uFL" : "uOrb"), i));
 const cells = (i: number) => gl.uniform1i(gl.getUniformLocation(field, "uCell"), i); // the cell map (unit 4); while it is the render target the sampler points elsewhere
@@ -66,14 +66,11 @@ function geometry(nb: number) {
 let nb = 0;
 hook.clear = () => { clear(fboA, 1); clear(fboFL, 0); };
 /** One tick's picture: fade the trail buffer, add the threads, dots and the plain boxes to it; at level 2 also draw the coloured boxes. */
-hook.paint = (items, level) => {
-  const t = S.t, a = t * S.spin, F = 150 * Math.sqrt(S.dist * S.dist - 1), fl = flashRows(t).slice(0, MAXF);
-  if (nb != items.length) geometry(nb = items.length);
-  for (let i = 0; i < items.length; i++) { const it = items[i]; data.set([it.x, it.y, it.z, it.rad], i * 4); data.set([it.bright, +it.hot, 0, 0], (TW + i) * 4); }
-  data.fill(0, TW * 8);
-  fl.forEach((r, i) => { data.set(r.slice(0, 4), (2 * TW + i) * 4); data.set([r[4], r[5], 1, 0], (3 * TW + i) * 4); });
+hook.paint = (level, nf) => {
+  const t = S.t, a = t * S.spin, F = 150 * Math.sqrt(S.dist * S.dist - 1);
+  if (nb != beads()) geometry(nb = beads());
   gl.viewport(0, 0, W, W);
-  use(orb); gl.activeTexture(gl.TEXTURE2); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TW, 4, gl.RGBA, gl.FLOAT, data);
+  use(orb); gl.activeTexture(gl.TEXTURE2); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TW, 4, gl.RGBA, gl.FLOAT, DATA);
   u("uP", Math.cos(a), Math.sin(a), Math.cos(S.tilt), Math.sin(S.tilt)); u("uQ", S.dist, F, 1 - S.trails, S.lines); u("uR", S.curl, S.lineGlow, S.glow, S.glowGain); u("uT", S.t);
   gl.enable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, fboA);
   gl.bindBuffer(gl.ARRAY_BUFFER, tri); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
@@ -84,10 +81,10 @@ hook.paint = (items, level) => {
   gl.bindBuffer(gl.ARRAY_BUFFER, tri); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); layer(3); u("uM", 4); gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
   u("uM", 2); gl.drawElements(gl.TRIANGLES, nIdx[1], gl.UNSIGNED_SHORT, nIdx[0] * 2);
-  u("uM", 3); u("uS", 1); gl.drawElements(gl.TRIANGLES, fl.length * 6, gl.UNSIGNED_SHORT, (nIdx[0] + nIdx[1]) * 2);
+  u("uM", 3); u("uS", 1); gl.drawElements(gl.TRIANGLES, nf * 6, gl.UNSIGNED_SHORT, (nIdx[0] + nIdx[1]) * 2);
   if (level > 1) {
     clear(fboFL, 0); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); u("uS", 2);
-    gl.drawElements(gl.TRIANGLES, fl.length * 6, gl.UNSIGNED_SHORT, (nIdx[0] + nIdx[1]) * 2);
+    gl.drawElements(gl.TRIANGLES, nf * 6, gl.UNSIGNED_SHORT, (nIdx[0] + nIdx[1]) * 2);
   }
   gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 };
@@ -264,16 +261,36 @@ if (DEBUG) {
     for (let i = 0; i < 120; i++) tick(0);
     out.simOnly = ms(t) / 120;
     // bigger backing stores, field only (orb buffers stay 480: they are sampled)
-    AA = 2;
-    for (const n of [480, 720, 1080, 1440, 2160]) {
-      cv.width = cv.height = n; gl.viewport(0, 0, n, n); W2 = n;
-      for (let i = 0; i < 3; i++) { show(); sync(); }
+    for (const n of [480, 1080, 2160]) for (const aa of [1, 2]) {
+      cv.width = cv.height = n; W2 = n; AA = aa;
+      for (let i = 0; i < 3; i++) { tick(2); show(); sync(); }
       t = performance.now();
-      for (let i = 0; i < 30; i++) { show(); sync(); }
-      out["field_aa2_" + n] = ms(t) / 30;
+      for (let i = 0; i < 30; i++) { tick(2); show(); sync(); }
+      out[`frame_${n}_aa${aa}`] = ms(t) / 30;
     }
     await post("/perf", JSON.stringify(out));
     document.title = "perf done";
+  })();
+  // #run=<size>: the piece's picture for its full 90 s on requestAnimationFrame, the way the page plays it (default AA, the same drop
+  // to one ray if the frames run slow), no audio; posts the rAF-to-rAF times. Meant for a headless Chrome (a background tab is throttled).
+  if (h.startsWith("#run")) (async () => {
+    const n = +h.slice(5) || W, d: number[] = [], drops: number[] = [];
+    cv.width = cv.height = n; W2 = n; screenOf(cv); AA = 2; reset(); first(); show();
+    await new Promise<void>(res => {
+      const t0 = performance.now(); let prev = t0, slow = 16, shown = 0;
+      const loop = () => {
+        const now = performance.now(), T = (now - t0) / 1000;
+        d.push(now - prev); slow = 0.95 * slow + 0.05 * (now - prev); prev = now;
+        if (slow > 24 && AA > 1) { AA >>= 1; slow = 16; drops.push(T); }
+        const k0 = tickNow(); advance(Math.min(TICKS, Math.floor(T * 60)));
+        if (tickNow() > k0) { show(); shown++; }
+        T < 90 ? requestAnimationFrame(loop) : res();
+      };
+      loop();
+    });
+    const v = d.slice(30).sort((a, b) => a - b), q = (p: number) => Math.round(v[Math.floor(p * (v.length - 1))] * 100) / 100;
+    await post("/perf", JSON.stringify({ size: n, frames: d.length, p50: q(0.5), p95: q(0.95), p99: q(0.99), max: q(1), over16_7: v.filter(x => x > 16.7).length, over20: v.filter(x => x > 20).length, over33: v.filter(x => x > 33.4).length, aaDrops: drops }));
+    document.title = "run done";
   })();
   addEventListener("error", e => post("/error", String(e.error?.stack || e.message)));
   addEventListener("unhandledrejection", e => post("/error", String(e.reason?.stack || e.reason)));
