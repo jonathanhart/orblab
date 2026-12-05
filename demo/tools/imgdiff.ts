@@ -5,7 +5,7 @@
 import { inflateSync, deflateSync, crc32 } from "node:zlib";
 const dir = import.meta.dir + "/../verify";
 const T = Bun.argv.slice(2).find(a => !a.startsWith("--"))?.split(",") ?? "0.5,2,8,15,30,45,60,75,89.5".split(",");
-const all = Bun.argv.includes("--all");
+const all = Bun.argv.includes("--all"), crop = Bun.argv.find(a => a.startsWith("--crop="))?.slice(7).split(",").map(Number); // --crop=x,y,w,h,zoom writes crop-<t>.png (before | after, zoomed)
 
 function decode(buf: Uint8Array) {
   const dv = new DataView(buf.buffer, buf.byteOffset); let p = 8, w = 0, h = 0, ct = 0; const idat: Uint8Array[] = [];
@@ -34,18 +34,23 @@ function encode(w: number, h: number, d: Uint8Array) {
   const ihdr = new Uint8Array(13), dv = new DataView(ihdr.buffer); dv.setUint32(0, w); dv.setUint32(4, h); ihdr.set([8, 6, 0, 0, 0], 8);
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", new Uint8Array(0))]);
 }
-console.log("t        mean(/255)  worst24x24  >8/255");
+console.log("t        mean(/255)  worst24x24  >8/255   bias(after-before)");
 for (const t of T) {
   const a = decode(new Uint8Array(await Bun.file(`${dir}/before/demo-${t}.png`).arrayBuffer())), b = decode(new Uint8Array(await Bun.file(`${dir}/demo-${t}.png`).arrayBuffer()));
-  const { w, h } = a, B = 24, blocks = new Float64Array(Math.ceil(w / B) * Math.ceil(h / B)); let sum = 0, big = 0;
+  const { w, h } = a, B = 24, blocks = new Float64Array(Math.ceil(w / B) * Math.ceil(h / B)); let sum = 0, big = 0, signed = 0;
   const diff = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = (y * w + x) * 4; let m = 0, mx = 0;
-    for (let c = 0; c < 3; c++) { const e = Math.abs(a.d[i + c] - b.d[i + c]); m += e; mx = Math.max(mx, e); diff[i + c] = Math.min(255, e * 8); }
+    for (let c = 0; c < 3; c++) { signed += b.d[i + c] - a.d[i + c]; const e = Math.abs(a.d[i + c] - b.d[i + c]); m += e; mx = Math.max(mx, e); diff[i + c] = Math.min(255, e * 8); }
     diff[i + 3] = 255; m /= 3; sum += m; if (mx > 8) big++; blocks[(y / B | 0) * Math.ceil(w / B) + (x / B | 0)] += m;
   }
   const mean = sum / (w * h), worst = Math.max(...blocks) / (B * B);
-  console.log(`${String(t).padEnd(8)} ${mean.toFixed(3).padStart(8)}  ${worst.toFixed(2).padStart(9)}  ${(100 * big / (w * h)).toFixed(2)}%`);
+  console.log(`${String(t).padEnd(8)} ${mean.toFixed(3).padStart(8)}  ${worst.toFixed(2).padStart(9)}  ${(100 * big / (w * h)).toFixed(2)}%   ${(signed / (w * h * 3)).toFixed(3)}`);
+  if (crop) {
+    const [cx, cy, cw, ch, z] = crop, o = new Uint8Array(cw * z * 2 * ch * z * 4);
+    for (let y = 0; y < ch * z; y++) for (let x = 0; x < cw * z * 2; x++) { const src = x < cw * z ? a : b, sx = cx + ((x % (cw * z)) / z | 0), sy = cy + (y / z | 0); o.set(src.d.subarray((sy * w + sx) * 4, (sy * w + sx) * 4 + 4), (y * cw * z * 2 + x) * 4); }
+    await Bun.write(`${dir}/crop-${t}.png`, encode(cw * z * 2, ch * z, o));
+  }
   if (all || mean > 1) {
     const s = new Uint8Array(w * 3 * h * 4);
     for (let y = 0; y < h; y++) { s.set(a.d.subarray(y * w * 4, (y + 1) * w * 4), y * w * 12); s.set(b.d.subarray(y * w * 4, (y + 1) * w * 4), y * w * 12 + w * 4); s.set(diff.subarray(y * w * 4, (y + 1) * w * 4), y * w * 12 + w * 8); }

@@ -12,6 +12,7 @@ declare const DEBUG: boolean;
 const cv = document.getElementById("c") as HTMLCanvasElement;
 const gl = cv.getContext("webgl", { antialias: false, alpha: false })!;
 gl.getExtension("OES_texture_float"); // the orb's data texture (the vertex shaders read it)
+gl.getExtension("EXT_blend_minmax");
 
 // ---------- two programs. The field: one fullscreen triangle, the hex field, the ribbons, and the orb composited over them.
 // The orb: orb.glsl draws the threads, dots and note boxes into a trail buffer, from a small data texture. ----------
@@ -43,10 +44,11 @@ const tex = (i: number, w: number, hh: number, type: number, filter: number) => 
   return t;
 };
 const target = (i: number) => { const f = gl.createFramebuffer(); tex(i, W, W, gl.UNSIGNED_BYTE, gl.LINEAR); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gl.getParameter(gl.TEXTURE_BINDING_2D), 0); return f; };
-const fboA = target(0), fboFL = target(1), TW = 1536, MAXF = 64, data = new Float32Array(TW * 16);
+const fboA = target(0), fboFL = target(1), fboL = target(3), TW = 1536, MAXF = 64, data = new Float32Array(TW * 16);
 tex(2, TW, 4, gl.FLOAT, gl.NEAREST);
 use(field); [0, 1].forEach(i => gl.uniform1i(gl.getUniformLocation(field, i ? "uFL" : "uOrb"), i));
 use(orb); gl.uniform1i(gl.getUniformLocation(orb, "uD"), 2);
+const layer = (i: number) => gl.uniform1i(gl.getUniformLocation(orb, "uL"), i); // the threads' layer (unit 3); while it is the render target the sampler points elsewhere
 const clear = (f: WebGLFramebuffer, a: number) => { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.clearColor(0, 0, 0, a); gl.clear(gl.COLOR_BUFFER_BIT); };
 let vbo: WebGLBuffer | null, nIdx = [0, 0]; // the static vertices: every thread (10 vertices), every dot (4), every note box slot (4); their triangles
 function geometry(nb: number) {
@@ -75,8 +77,10 @@ hook.paint = (items, level) => {
   gl.bindBuffer(gl.ARRAY_BUFFER, tri); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   u("uM", 0); gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
-  gl.blendFunc(gl.ONE, gl.ONE);
-  u("uM", 1); gl.drawElements(gl.TRIANGLES, nIdx[0], gl.UNSIGNED_SHORT, 0);
+  layer(2); clear(fboL, 1); gl.blendEquation(0x8008); u("uM", 1); gl.drawElements(gl.TRIANGLES, nIdx[0], gl.UNSIGNED_SHORT, 0);
+  gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE); gl.bindFramebuffer(gl.FRAMEBUFFER, fboA);
+  gl.bindBuffer(gl.ARRAY_BUFFER, tri); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); layer(3); u("uM", 4); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
   u("uM", 2); gl.drawElements(gl.TRIANGLES, nIdx[1], gl.UNSIGNED_SHORT, nIdx[0] * 2);
   u("uM", 3); u("uS", 1); gl.drawElements(gl.TRIANGLES, fl.length * 6, gl.UNSIGNED_SHORT, (nIdx[0] + nIdx[1]) * 2);
   if (level > 1) {

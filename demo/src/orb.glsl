@@ -1,9 +1,10 @@
 attribute vec4 p;
 // The orb, drawn into the trail buffer (and the note boxes into their own): one program, four jobs picked by uM.
 //   0 fade the buffer      1 the threads between beads (bent strips)      2 the glow dots      3 the note boxes
+//   4 add the threads' own layer to the buffer (the threads are drawn with max, so where they cross they do not add up twice, like one stroked path)
 // Everything comes from a float texture the sim fills each tick: row 0 is a bead's position and radius, row 1 its
 // brightness and whether it is hot, rows 2-3 the live flashes. uP/uQ/uR carry the camera and the look.
-uniform float uM, uT, uS; uniform sampler2D uD; uniform vec4 uP, uQ, uR;
+uniform float uM, uT, uS; uniform sampler2D uD, uL; uniform vec4 uP, uQ, uR;
 varying vec4 vA, vB, vC, vE;
 const float TW = 1536.0;
 vec4 D(float i, float r) { return texture2D(uD, vec2((i + 0.5) / TW, (r + 0.5) / 4.0)); }
@@ -12,7 +13,7 @@ vec3 pr(vec3 v) { float x = v.x * uP.x - v.z * uP.y, z = v.x * uP.y + v.z * uP.x
 vec4 clip(vec2 s) { return vec4(s.x / 240.0 - 1.0, 1.0 - s.y / 240.0, 0.0, 1.0); }
 void main() {
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vA = vB = vC = vE = vec4(0.0);
-  if (uM < 0.5) { gl_Position = vec4(p.xy, 0.0, 1.0); return; }
+  if (uM < 0.5 || uM > 3.5) { gl_Position = vec4(p.xy, 0.0, 1.0); return; }
   if (uM < 1.5) {
     // A thread: a quadratic curve hugging the ball through the point halfway between its two beads, as a strip of 4 segments.
     vec4 a = D(p.x, 0.0), b = D(p.y, 0.0);
@@ -56,14 +57,15 @@ void main() {
 }
 @@
 precision highp float;
-uniform float uM, uT, uS; uniform sampler2D uD; uniform vec4 uP, uQ, uR;
+uniform float uM, uT, uS; uniform sampler2D uD, uL; uniform vec4 uP, uQ, uR;
 varying vec4 vA, vB, vC, vE;
 float seg(vec2 p, vec2 a, vec2 b) { vec2 d = b - a, w = p - a; return length(w - d * clamp(dot(w, d) / dot(d, d), 0.0, 1.0)); }
 void main() {
+  if (uM > 3.5) { vec4 l = texture2D(uL, gl_FragCoord.xy / 480.0); gl_FragColor = vec4(vec3(l.x + l.y), 1.0); return; }
   if (uM < 0.5) { gl_FragColor = vec4(0.0, 0.0, 0.0, uQ.z); return; }   // 1 - trails of alpha: the buffer keeps `trails` of itself
   if (uM < 1.5) {
     float d = abs(vA.x), halo = 0.75 + 2.5 * uR.y;   // the halo stroke is 1.5 + 5 lineGlow wide at 0.14 of the alpha, the core 1.1 wide
-    gl_FragColor = vec4(vec3(vA.y * (0.14 * clamp(halo + 0.5 - d, 0.0, 1.0) + clamp(1.05 - d, 0.0, 1.0))), 1.0);
+    gl_FragColor = vec4(vA.y * 0.14 * clamp(halo + 0.5 - d, 0.0, 1.0), vA.y * clamp(1.05 - d, 0.0, 1.0), 0.0, 1.0);
     return;
   }
   if (uM < 2.5) {
