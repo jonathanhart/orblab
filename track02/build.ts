@@ -1,4 +1,6 @@
-// bun track02/build.ts [--debug] [--no-pack]
+// bun track02/build.ts [--debug] [--no-pack] [--site]
+// --site also writes dist/track02.site.html (what synja.com/02/ serves): the release plus drag to turn your view, wheel for altitude; no size limit. The release is built from main.ts
+// with the site-marked code removed (see siteMarks), so its bundle is unchanged. --site --debug also writes dist/track02.site.debug.html (verify.ts with PAGE=site).
 // dist/track02.html: the page, its JS packed with Roadroller; dist/TRACK02: the executable (a sh dropper plus the gzipped page and end ANSI),
 // which must be at most 16384 bytes on disk or the build fails. The same pipeline as demo/build.ts (Track 01), without the site build.
 import { brotliCompressSync, gzipSync } from "node:zlib";
@@ -42,10 +44,15 @@ const SUBS: [string, string][] = HUES ? [["C1", HUES[0]], ["C2", HUES[1]], ["FL"
     ["WH", MIX ? "(M>2.5?1.:uQ.w)" : PAL == "D" ? "1." : PAL == "G" ? "uQ.w" : "0."], ["SA", MIX ? "(M<.5?.4+.6*uJ.w:1.)" : PAL == "G" ? ".4+.6*uJ.w" : "1."]];
 /** //XY lines of the shader belong to the palettes X and Y: kept (marker stripped) if one of them is in use, else dropped. */
 const pick = (s: string) => SUBS.reduce((t, [k, v]) => t.replace(new RegExp("\\b" + k + "\\b", "g"), v), s.replace(/^[ \t]*\/\/([A-Z]+) (.*)$/gm, (_, ks, l) => [...ks].some(k => KEEPS.includes(k)) ? l : ""));
-async function bundle(debug: boolean) {
+/** main.ts has site-only code (the synja.com drag). Release: the marked regions go; site: the marks go and the code stays. Same marks as demo/build.ts. */
+const siteMarks = (t: string, site: boolean) => site
+  ? t.replace(/^[ \t]*\/\/#site-(?:begin|end)\n/gm, "").replace(/^([ \t]*)\/\/#site /gm, "$1").replace(/\/\*s([^]*?)\*\//g, "$1")
+  : t.replace(/^[ \t]*\/\/#site-begin\n[^]*?^[ \t]*\/\/#site-end\n/gm, "").replace(/^[ \t]*\/\/#site .*\n/gm, "").replace(/\/\*s[^]*?\*\//g, "");
+async function bundle(debug: boolean, site = false) {
   const r = await Bun.build({
     entrypoints: [`${dir}/src/main.ts`], minify: true, target: "browser", format: "iife", define: { DEBUG: String(debug) },
     plugins: [{ name: "demo", setup(b) {
+      b.onLoad({ filter: /src\/main\.ts$/ }, async a => ({ contents: siteMarks(await Bun.file(a.path).text(), site), loader: "ts" }));
       b.onLoad({ filter: /\.glsl$/ }, async a => ({ contents: rename(glsl(pick(await Bun.file(a.path).text()))), loader: "text" }));
       for (const [ns, load] of Object.entries({ group: async () => JSON.stringify(GROUP), font: async () => JSON.stringify(await font()) })) {
         b.onResolve({ filter: new RegExp(`^${ns}:`) }, a => ({ path: a.path.slice(ns.length + 1), namespace: ns }));
@@ -64,7 +71,7 @@ async function font() {
   const cs = [...new Set(used)].filter(c => c in vga && c.charCodeAt(0) < 127).sort().join("");
   return { c: cs, d: [...cs].map(c => vga[c].slice(2, 15).map(b => b.toString(16).padStart(2, "0")).join("")).join("") };
 }
-const page = (js: string) => `<meta charset=utf-8><title>Track 02</title><style>body{margin:0;background:#000;overflow:hidden}canvas{position:fixed;inset:0;margin:auto;width:min(100vw,100vh);height:min(100vw,100vh)}#k{width:min(100vw,133vh);height:min(75vw,100vh);image-rendering:pixelated}</style><canvas id=c width=1080 height=1080 hidden></canvas><canvas id=k width=720 height=400></canvas><script>${js}</script>`;
+const page = (js: string, site = false) => `<meta charset=utf-8><title>Track 02</title><style>body{margin:0;background:#000;overflow:hidden}canvas{position:fixed;inset:0;margin:auto;${site ? "touch-action:none;" : ""}width:min(100vw,100vh);height:min(100vw,100vh)}#k{width:min(100vw,133vh);height:min(75vw,100vh);image-rendering:pixelated}</style><canvas id=c width=1080 height=1080 hidden></canvas><canvas id=k width=720 height=400></canvas><script>${js}</script>`;
 const sizes = (name: string, html: string) => { const raw = Buffer.byteLength(html); console.log(`${name.padEnd(24)} raw ${raw}  gzip ${gzipSync(html, { level: 9 }).length}  brotli ${brotliCompressSync(html).length}`); };
 
 await mkdir(`${dir}/dist`, { recursive: true });
@@ -77,6 +84,11 @@ async function roadroller(src: string) {
   const p = Bun.spawnSync(["bunx", "roadroller", process.env.RR ?? "-O2", "-D", tmp, "-o", `${tmp}.rr`], { stderr: "pipe", stdout: "pipe" });
   if (p.exitCode) { console.error("roadroller failed:", p.stderr.toString().slice(-500)); process.exit(1); }
   return Bun.file(`${tmp}.rr`).text();
+}
+if (Bun.argv.includes("--site")) { // the synja.com page: the same, plus the drag (packed like the release, with no size limit)
+  const sj = await bundle(false, true), sp = Bun.argv.includes("--no-pack") ? sj : await roadroller(sj);
+  await Bun.write(`${dir}/dist/track02.site.html`, page(sp, true)); sizes("track02.site.html", page(sp, true));
+  if (Bun.argv.includes("--debug")) await Bun.write(`${dir}/dist/track02.site.debug.html`, page(await bundle(true, true), true));
 }
 const release = Bun.argv.includes("--no-pack") ? plain : page(await roadroller(js));
 await Bun.write(`${dir}/dist/track02.html`, release); sizes("track02.html (release)", release);

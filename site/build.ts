@@ -1,7 +1,7 @@
 // bun site/build.ts: builds synja.com into site/public/.
 //   /        the jukebox (site/jukebox.html): a DOS/BBS menu of the tracks
 //   /01/     Track 01's site page (demo/dist/track01.site.html, from `bun demo/build.ts --site`: the release plus drag and equations)
-//   /02/     Track 02's page (track02/dist/track02.html, from `bun track02/build.ts`)
+//   /02/     Track 02's site page (track02/dist/track02.site.html, from `bun track02/build.ts --site`: the release plus drag)
 // Each track page gets the corner menu (site/menu.html) and its share tags; none of that is in the 16K releases.
 // Deploy with `bunx wrangler deploy` from site/.
 const dir = import.meta.dir, root = dir + "/..";
@@ -9,7 +9,7 @@ const TRACKS = [
   // One line per track: number, name, size, length, keywords for the jukebox prompt ("play the zeta one"), and its page.
   { n: "01", name: "orb lattice", size: "16K", len: "1:30", keys: "orb lattice beads amber hex field rhodes", page: `${root}/demo/dist/track01.site.html`, build: "bun demo/build.ts --site",
     desc: "A 16K intro: the music and the picture come from one set of equations." },
-  { n: "02", name: "zeta zeros", size: "16K", len: "5:00", keys: "zeta zeros riemann hypothesis primes prime critical line math", page: `${root}/track02/dist/track02.html`, build: "bun track02/build.ts",
+  { n: "02", name: "zeta zeros", size: "16K", len: "5:00", keys: "zeta zeros riemann hypothesis primes prime critical line math", page: `${root}/track02/dist/track02.site.html`, build: "bun track02/build.ts --site",
     desc: "A 16K intro: the primes are a drum pattern made of the zeta zeros." },
 ];
 const slogan = "watch from your ears, listen from your eyes";

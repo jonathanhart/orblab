@@ -19,7 +19,7 @@ const listen = Bun.serve({ hostname: "127.0.0.1", port: 4322, async fetch(req) {
   return new Response("ok", { headers: cors });
 } });
 const web = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => new Response(Bun.file(`${dir}/dist${new URL(req.url).pathname}`)) });
-const page = `http://127.0.0.1:${web.port}/track02.debug.html?r=${stamp}#${mode === "frames" ? "frames=" + args : mode === "run" ? "run=" + args : mode}`;
+const page = `http://127.0.0.1:${web.port}/track02.${process.env.PAGE == "site" ? "site." : ""}debug.html?r=${stamp}#${mode === "frames" ? "frames=" + args : mode === "run" ? "run=" + args : mode}`;
 const chrome = Bun.spawn(["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--headless=new", `--user-data-dir=/private/tmp/orblab-t02-profile-${stamp}`, "--autoplay-policy=no-user-gesture-required", "--enable-gpu", page], { stdout: "ignore", stderr: "ignore" });
 const timer = setTimeout(() => { console.error("timed out"); finish("timeout"); }, +(process.env.TIMEOUT ?? 240) * 1000);
 const result = await done; clearTimeout(timer); listen.stop(true); web.stop(true); chrome.kill();

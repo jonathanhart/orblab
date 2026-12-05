@@ -3,6 +3,7 @@
 // then the landscape (view.glsl). The JS per frame sets a dozen uniforms from precomputed arrays; it allocates nothing.
 import { zeros, theta } from "./zeta";
 import { buildPath, R30, PIT } from "./cam";
+//#site import { makeLive, AUTO_AFTER, AUTO_FADE } from "./live";
 import { plan, synth, camT, gate, SR, ST, DUR, NS, SEC, EQB, MODES, LAYOUT, type Plan } from "./music";
 import FIELD from "./field.glsl";
 import VIEW from "./view.glsl";
@@ -112,6 +113,7 @@ function prepare() {
   P = plan();
   // the camera's flight and the zero snaps, worked out once (cam.ts)
   { const f = buildPath(P); CP = f.CP; NP = f.n; SN = f.EV; }
+  //#site lvf = makeLive(P);
   hT = Float32Array.from(P.hits, x => x.s * ST); hV = Float32Array.from(P.hits, x => Math.min(1, x.a * 1.4) * gate(x.s / 16)); hN = Float32Array.from(P.hits, x => x.n);
 }
 /** Draw the frame for audio time T (seconds). */
@@ -129,7 +131,7 @@ function draw(T: number, n: number, fade = 1) {
   if (ee != ei) { ei = ee; gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, eqT[ei]); gl.activeTexture(gl.TEXTURE0); }
   if (li != li0) tkT = T + .1; // (the ticker's upload waits a few frames after the panel's: no frame does both)
   // ---- THE CAMERA IS A FREE BODY (cam.ts): position and frame read back from the flight worked out at load; no horizon, no up. It tumbles about all three of its axes, flying wherever it faces.
-  const qi = Math.min(NP - 2, T * R30), j9 = (qi | 0) * 9, fr = qi % 1, cl = (o: number) => CP[j9 + o] + (CP[j9 + 9 + o] - CP[j9 + o]) * fr;
+  const qi = Math.min(NP - 2, T * R30), j9 = (qi | 0) * 9, fr = qi % 1, cl = (o: number) => /*slv[15] ? lv[o] : */CP[j9 + o] + (CP[j9 + 9 + o] - CP[j9 + o]) * fr;
   const cX = cl(0), cY = cl(1), ct = cl(2); let fx = cl(3), fy = cl(4), fz = cl(5), ux = cl(6), uy = cl(7), uz = cl(8);
   { const l = Math.hypot(fx, fy, fz); fx /= l; fy /= l; fz /= l; const k = ux * fx + uy * fy + uz * fz; ux -= k * fx; uy -= k * fy; uz -= k * fz; const q = Math.hypot(ux, uy, uz); ux /= q; uy /= q; uz /= q; }
   const rx = uy * fz - uz * fy, ry = uz * fx - ux * fz, rz = ux * fy - uy * fx;
@@ -174,7 +176,7 @@ const reset = () => { hi = ji = mi = tkT = tk = tagN = 0; ci = li = ei = si = -1
 // ---------- the show ----------
 const pause = () => new Promise<void>(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
-const screenOf = (c: HTMLCanvasElement) => { cv.hidden = c != cv; k.hidden = c != k; document.body.style.cursor = c == cv ? "none" : ""; };
+const screenOf = (c: HTMLCanvasElement) => { cv.hidden = c != cv; k.hidden = c != k; document.body.style.cursor = c == cv ? "none" : "";/*s if (c == cv) document.body.style.cursor = "grab"; onPic = +(c == cv); lv[15] = 0;*/ };
 const quit = () => { console.log("T2QUIT"); if (/^http/.test(location.protocol)) fetch("/quit").catch(() => {}); };
 let buf: AudioBuffer | undefined, ctx: AudioContext, esc = false;
 
@@ -205,6 +207,7 @@ function piece() {
     const loop = () => {
       const T = ctx.currentTime - t0 - (ctx.outputLatency || 0);
       if (esc) { esc = false; src.stop(); return res(false); }
+      //#site live(T);
       if (T > 0) { if (T < hT[hi]) reset(); draw(T, size, Math.min(1, T / 1.5, (DUR - T) / 2.5)); }
       if (DEBUG) n++;
       if (T < buf!.duration) requestAnimationFrame(loop); else res(true);
@@ -230,6 +233,48 @@ async function main() {
     await dos(quit);
   }
 }
+//#site-begin
+// (Site-only code: build.ts --site keeps it; the 16K release is built from this file with every `//#site-begin` .. `//#site-end` block, every `//#site <code>` line and every inline
+// `/*s<code>*/` removed, which leaves exactly the text it had before the site code existed.)
+{
+  // ---------- synja.com only: fly it yourself. A drag (or the wheel) leaves the pre-computed flight: the camera is then integrated live (live.ts) from where it was, the drag turns its own
+  // frame and it flies where it points. Let go and it keeps its orientation and direction; after about 12 s of no input the autopilot fades back in over about 8 s, carrying on from there. ----------
+  // lv (live.ts): the camera's position and frame in the same layout as a row of the pre-computed path, then the autopilot's state; 15 is whether it is live, 16 the last input, 17 the pointer
+  // holding the drag (-1 none), 18-19 its last position, 20 shift at the start (the drag then rolls), 21 the autopilot's level, 22 the last frame time. Pointer events with capture, so mouse and touch
+  // are the same; touch-action:none on the canvas (build.ts). Nothing here allocates per frame.
+  var lv = new Float64Array(23), onPic = 0, lvf: ReturnType<typeof makeLive>; lv[17] = -1;
+  const touch = () => { // any input: leave the scripted flight (from where it is), and hand control to the hand at once
+    if (!lv[15]) { const q = Math.min(NP - 2, lv[22] * R30), j = (q | 0) * 9, fr = q % 1; for (let o = 0; o < 9; o++) lv[o] = CP[j + o] + (CP[j + 9 + o] - CP[j + o]) * fr; lv[9] = lv[10] = lv[11] = lv[12] = lv[13] = 0; lv[14] = .02; lv[15] = 1; lvf.rot(lv, 0, 0, 0); }
+    lv[16] = lv[22]; lv[9] = lv[10] = lv[11] = 0; lv[21] = 0;
+  };
+  var live = (T: number) => { // once a frame: the live flight, with the autopilot's level (0 while steering and for 12 s after, then up over 8 s)
+    const dt = Math.min(.05, Math.max(0, T - lv[22])); lv[22] = T;
+    if (!lv[15]) return;
+    const held = lv[17] >= 0; if (held) lv[16] = T;
+    const x = Math.min(1, Math.max(0, (T - lv[16] - AUTO_AFTER) / AUTO_FADE)), auto = held ? 0 : x * x * (3 - 2 * x);
+    lv[21] = auto; lvf.step(lv, T, dt, auto, held);
+  };
+  var wave = (T: number) => { // for #run=1080wave: a visitor who steers hard for the first 150 s, then leaves it to the autopilot
+    if (T < 150) { touch(); lv[17] = 99; lvf.rot(lv, .004 * Math.cos(T * 1.3), .003 * Math.sin(T * .9), .002 * Math.sin(T * .7)); } else lv[17] = -1;
+    live(T);
+  };
+  const lose = (e: PointerEvent) => { if (e.pointerId == lv[17]) { lv[17] = -1; lv[16] = lv[22]; document.body.style.cursor = "grab"; } };
+  cv.addEventListener("pointerdown", e => {
+    if (!onPic) return; // (a drag already held by a stale pointer is simply taken over: the newest press always wins)
+    touch(); lv[17] = e.pointerId; lv[18] = e.clientX; lv[19] = e.clientY; lv[20] = +e.shiftKey;
+    cv.setPointerCapture(e.pointerId); document.body.style.cursor = "grabbing";
+  });
+  cv.addEventListener("pointermove", e => {
+    if (e.pointerId != lv[17]) return;
+    if (!e.buttons && e.pointerType == "mouse") return lose(e); // the button came up somewhere we never heard (another window, a menu): the drag is over
+    const q = 3.2 / cv.clientWidth, dx = (e.clientX - lv[18]) * q, dy = (e.clientY - lv[19]) * q; // a drag across the picture is about three radians
+    if (lv[20]) lvf.rot(lv, 0, 0, dx); else lvf.rot(lv, -dx, dy, 0); // dragging right swings the view left (the scene follows your hand); down looks up; shift-drag rolls
+    lv[18] = e.clientX; lv[19] = e.clientY; lv[16] = lv[22];
+  });
+  cv.addEventListener("pointerup", lose); cv.addEventListener("pointercancel", lose); cv.addEventListener("lostpointercapture", lose); addEventListener("blur", () => lose({ pointerId: lv[17] } as PointerEvent));
+  cv.addEventListener("wheel", e => { if (!onPic) return; e.preventDefault(); touch(); lv[1] = Math.max(1.05, Math.min(60, lv[1] - e.deltaY * .004)); }, { passive: false }); // altitude stays where you leave it
+}
+//#site-end
 const fs = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
 addEventListener("keydown", e => {
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || /^(Meta|Shift|Alt|Control|CapsLock)$/.test(e.key)) return;
@@ -275,13 +320,14 @@ if (DEBUG) {
     const n = +hs.slice(5) || 1080, d: number[] = [], late: number[][] = []; seed(n);
     await new Promise<void>(res => {
       const t0 = performance.now(); let prev = t0;
-      const loop = () => { const now = performance.now(), T = (now - t0) / 1000; d.push(now - prev); if (now - prev > 20) late.push([Math.round(T * 100) / 100, Math.round(now - prev)]); prev = now; draw(T, n); T < DUR ? requestAnimationFrame(loop) : res(); };
+      const loop = () => { const now = performance.now(), T = (now - t0) / 1000;/*sif (hs.endsWith("wave")) wave(T);*/ d.push(now - prev); if (now - prev > 20) late.push([Math.round(T * 100) / 100, Math.round(now - prev)]); prev = now; draw(T, n); T < DUR ? requestAnimationFrame(loop) : res(); };
       loop();
     });
     const v = d.slice(30).sort((a, b) => a - b), q = (p: number) => Math.round(v[Math.floor(p * (v.length - 1))] * 100) / 100;
     await post("/perf", JSON.stringify({ size: n, frames: d.length, p50: q(0.5), p95: q(0.95), p99: q(0.99), max: q(1), over16_7: v.filter(x => x > 16.7).length, over20: v.filter(x => x > 20).length, over33: v.filter(x => x > 33.4).length, late }));
     document.title = "run done";
   })();
+  //#site if (hs.startsWith("#drag")) { /* the picture screen up with the live flight and the drag, for verify/dragtest.ts (real input events); #drag=<seconds> picks the moment; the title shows the live state */ seed(540); const p0 = performance.now(), s0 = +hs.slice(6) || 120; const l = () => { const T = s0 + (performance.now() - p0) / 1000; live(T); draw(T, 540); document.title = Array.from(lv, v => v.toFixed(3)).join(" "); requestAnimationFrame(l); }; l(); }
   addEventListener("error", e => post("/error", String(e.error?.stack || e.message)));
   addEventListener("unhandledrejection", e => post("/error", String(e.reason?.stack || e.reason)));
 }
