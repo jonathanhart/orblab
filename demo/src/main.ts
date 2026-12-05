@@ -98,7 +98,7 @@ async function compose() {
   return true;
 }
 
-/** Play the piece: the picture is drawn from the audio clock. Resolves true when it ends, false on Esc. */
+/** Play the piece: the picture is drawn from the audio clock. Resolves true when it ends, false on a key press. */
 function piece() {
   screenOf(cv);
   AA = opts.hi ? 1 : 2;
@@ -106,7 +106,7 @@ function piece() {
   const src = ctx.createBufferSource(), t0 = ctx.currentTime + 0.2;
   src.buffer = buf!; if (opts.snd < 2) src.connect(ctx.destination); // "No sound" plays silent on the same clock
   src.start(t0);
-  h.key = undefined; esc = false;
+  h.key = e => { if ("key" in e) esc = true; }; esc = false; // any key jumps to the credits (clicks do not)
   return new Promise<boolean>(res => {
     let slow = 16, prev = performance.now(), lastFade = 1;
     const loop = () => {

@@ -11,7 +11,7 @@ Music made by geometry. A lattice of beads swims through invisible planes; every
 The release is one executable, `demo/dist/TRACK01`, at most 16384 bytes: a shell header (like a Linux 4K dropper) and the gzipped page. It needs macOS and Google Chrome.
 
 ```sh
-demo/dist/TRACK01          # run it; Esc skips to the credits
+demo/dist/TRACK01          # run it; any key skips to the credits
 bun demo/build.ts          # rebuild it from demo/src (fails over 16384 bytes)
 ```
 

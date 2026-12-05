@@ -165,7 +165,7 @@ static void advance(int target) {
   int n = target - sim_tickNow();
   for (; n > 0; n--) { sim_tick(); int lv = n > 20 ? 0 : n > 1 ? 1 : 2; if (lv) raster_tick(lv); }
 }
-/** 1 when it ends, 0 on Esc. */
+/** 1 when it ends, 0 when a key is pressed (straight to the credits). */
 static int piece(void) {
   LOG("piece");
   piece_aa = opts.hi ? 1 : 2;
@@ -176,7 +176,7 @@ static int piece(void) {
   for (;;) {
     while (plat_poll(&e)) {
       if (e.type == EV_CLOSE) { quitting = 1; plat_audio_stop(); return 0; }
-      if (e.type == EV_KEY && e.key == K_ESC) { LOG("piece esc at T=%.2f", plat_audio_time()); plat_audio_stop(); return 0; }
+      if (e.type == EV_KEY) { LOG("piece key at T=%.2f", plat_audio_time()); plat_audio_stop(); return 0; } // any key jumps to the credits
     }
     double at = plat_audio_time(), T = at >= 0 ? at : plat_now() - t0, now = plat_now() * 1000;
     slow = 0.95 * slow + 0.05 * (now - prev); prev = now;

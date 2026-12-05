@@ -20,7 +20,7 @@ track01 [--windowed] [--low]
 
 It serves the page on a random localhost port, starts Chrome with a separate throwaway profile (your own Chrome and tabs are untouched), and when the demo quits it closes that Chrome and prints the end ANSI into the terminal. Ctrl-C closes it too. The built page also works opened straight from a file; it just stays at the DOS prompt.
 
-Keys: Enter or click starts from the setup screen; arrows pick options; Esc quits (during the piece it jumps to the credits); `f` or double-click toggles fullscreen.
+Keys: Enter or click starts from the setup screen; arrows pick options; Esc quits; during the piece any key jumps to the credits; `f` or double-click toggles fullscreen.
 
 ## Layout
 

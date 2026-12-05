@@ -84,7 +84,7 @@ int art_credits(const char *group) {
   bar(25, "Props");
   mid(27, "Dennis Prevost      Judson White      James Christopher", 11, 0);
   bar(29, "Also");
-  static const char *names[10] = {"Adam Lindsay", "Daniel Caves", "Trev Stadelman", "Sarah Marathe", "Tima Marathe", "Raj Marathe", "MARK BREWSTER", "Nima Nejad", "Jared F", "Raynelle"};
+  static const char *names[10] = {"Adam Lindsay", "Daniel Caves", "Trev Stadelman", "Sarah Marathe", "Tima Marathe", "Raj Marathe", "MARK BREWSTER", "Nima Nejad", "Jared F", "Eli Wilkie"};
   for (int i = 0; i < 10; i++) str(i < 5 ? 17 : 45, 31 + i % 5, names[i], 3, 0);
   mid(37, "All the people who helped inspire me to keep alive.", 14, 0);
   if (group[0]) { snprintf(buf, sizeof buf, "a %s production", group); mid(38, buf, 8, 0); }

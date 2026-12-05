@@ -77,7 +77,7 @@ export function credits(group: string): Cell[] {
   a.bar(25, "Props");
   a.mid(27, "Dennis Prevost      Judson White      James Christopher", 11);
   a.bar(29, "Also");
-  ["Adam Lindsay", "Daniel Caves", "Trev Stadelman", "Sarah Marathe", "Tima Marathe", "Raj Marathe", "MARK BREWSTER", "Nima Nejad", "Jared F", "Raynelle"]
+  ["Adam Lindsay", "Daniel Caves", "Trev Stadelman", "Sarah Marathe", "Tima Marathe", "Raj Marathe", "MARK BREWSTER", "Nima Nejad", "Jared F", "Eli Wilkie"]
     .forEach((n, i) => a.str(i < 5 ? 17 : 45, 31 + i % 5, n, 3));
   a.mid(37, "All the people who helped inspire me to keep alive.", 14);
   if (group) a.mid(38, `a ${group} production`, 8);
