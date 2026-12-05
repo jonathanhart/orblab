@@ -7,7 +7,7 @@ const LN: number[] = [0], ISQ: number[] = [0]; // ln n and 1/sqrt(n), grown on d
 const B = [1 / 12, -1 / 720, 1 / 30240, -1 / 1209600, 1 / 47900160, -691 / 1307674368000]; // B(2k) / (2k)!
 
 /** zeta(a+bi) as [re, im]. N is the number of terms before the Euler-Maclaurin tail; the default keeps |s| / (2 pi N) near 0.16. */
-export function zeta(a: number, b: number, N = Math.ceil(Math.abs(b)) + 12): [number, number] {
+export function zeta(a: number, b: number, N = Math.ceil(Math.abs(b)) + 24): [number, number] {
   for (let n = LN.length; n <= N; n++) { LN[n] = Math.log(n); ISQ[n] = n ** -0.5; }
   let re = 0, im = 0;
   for (let n = 1; n < N; n++) { const l = LN[n], m = a == 0.5 ? ISQ[n] : Math.exp(-a * l); re += m * Math.cos(b * l); im -= m * Math.sin(b * l); }
