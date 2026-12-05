@@ -108,3 +108,10 @@ export function* synth(p: Plan): Generator<number, Float32Array[]> {
   for (let i = 0; i < N; i++) { const f = i > N - F ? (N - i) / F : 1; L[i] *= gk * f; R[i] *= gk * f; }
   return [L, R];
 }
+
+/** The camera's height up the critical line: the ordinate of the newest zero, fractionally (so it flies at the pace the zeros join). */
+export const camT = (p: Plan, T: number) => {
+  const q = Math.min(NS * 4 - 1, Math.max(0, T / ST * 4)), i = q | 0, k = p.kf[i] + (q - i) * (p.kf[i + 1] - p.kf[i]), j = k | 0;
+  const g = (m: number) => m < 1 ? 0 : p.G[Math.min(m, p.G.length) - 1];
+  return g(j) + (k - j) * (g(j + 1) - g(j));
+};
