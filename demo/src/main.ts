@@ -39,7 +39,7 @@ function show(orb: HTMLCanvasElement, fade = 1) {
   u("uRes", W, W); u("uT", t); u("uHitT", hitT()); u("uAA", AA); u("uKey", fieldKeyDeg());
   u("uVoices", ...keysGlow(t)); u("uRibY", ...rib.y); u("uRibK", ...rib.k); u("uBeat", rib.beat); u("uPluck", ...plucks()); u("uKick", kickT());
   u("uBright", 0.75 * S.bass); u("uSpin", fieldSpin(t)); u("uPitch", fieldPitch(t)); u("uRoll", roll(t)); u("uCam", ...fieldCam(t)); u("uFade", fade);
-  [orb, FL].forEach((c, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); });
+  [orb, FL].forEach((c, i) => { const t1 = DEBUG ? performance.now() : 0; gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); if (DEBUG) st.up[i] += performance.now() - t1; });
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
@@ -52,7 +52,7 @@ function advance(target: number) {
 }
 
 // ---------- the show: setup > loading > title card > the piece > credits > DOS ----------
-const st = { shown: 0, loops: 0, T: 0, AA: 0 };
+const st = { shown: 0, loops: 0, T: 0, AA: 0, up: [0, 0] };
 const pause = () => new Promise<void>(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const drain = <T>(g: Generator<number, T>) => { let r; while (!(r = g.next()).done); return r.value; };
@@ -191,9 +191,18 @@ if (DEBUG) {
     reset(); last = first(); advance(2700);
     for (const aa of [4, 2, 1]) {
       AA = aa; const t = performance.now();
-      let tk = 0;
-      for (let i = 0; i < 120; i++) { const t1 = performance.now(); last = tick(2); tk += performance.now() - t1; show(last); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
-      out["aa" + aa] = ms(t) / 120; out["tick2d_aa" + aa] = tk / 120;
+      let tk = 0, sh = 0; st.up = [0, 0];
+      for (let i = 0; i < 120; i++) { const t1 = performance.now(); last = tick(2); tk += performance.now() - t1; const t2 = performance.now(); show(last); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); sh += performance.now() - t2; }
+      out["aa" + aa] = ms(t) / 120; out["tick2d_aa" + aa] = tk / 120; out["show_aa" + aa] = sh / 120; out["uploadOrb_aa" + aa] = st.up[0] / 120; out["uploadFL_aa" + aa] = st.up[1] / 120;
+      // the shader alone: same uniforms, no uploads, wait for the GPU
+      const t3 = performance.now();
+      for (let i = 0; i < 120; i++) { gl.drawArrays(gl.TRIANGLES, 0, 3); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+      out["gpuOnly_aa" + aa] = ms(t3) / 120;
+      // the uploads alone, GPU drained after
+      const t4 = performance.now();
+      for (let i = 0; i < 120; i++) { [last, FL].forEach((c, j) => { gl.activeTexture(gl.TEXTURE0 + j); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); }); }
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      out["uploadsOnly_aa" + aa] = ms(t4) / 120;
     }
     let t = performance.now();
     for (let i = 0; i < 120; i++) tick(0);

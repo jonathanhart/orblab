@@ -7,6 +7,7 @@
 // `audio` is part of `check`: it compares the page's audio with the reference stand-in synth WAV.
 import { mkdir } from "node:fs/promises";
 
+const stamp = Date.now(); // tells this run's page from any older tab still posting
 const dir = import.meta.dir, root = `${dir}/..`, out = `${dir}/verify`;
 const mode = Bun.argv[2] ?? "check", args = Bun.argv[3] ?? "15,45,75";
 await mkdir(out, { recursive: true });
@@ -34,7 +35,7 @@ const server = Bun.serve({
     }
     else if (url.pathname === "/play") got.play = JSON.parse(text());
     else if (url.pathname === "/perf") got.perf = JSON.parse(text());
-    else if (url.pathname === "/error") { console.error("PAGE ERROR", text()); finish("error"); }
+    else if (url.pathname === "/error") { if (!text().includes(`r=${stamp}`)) console.error("(ignored an error from an older page)"); else { console.error("PAGE ERROR", text()); finish("error"); } }
     if (mode === "check" && got.check && got.audio) finish("ok");
     if (mode === "frames" && frames.every(t => got["frame" + t])) finish("ok");
     if (mode === "perf" && got.perf) finish("ok");
@@ -43,17 +44,19 @@ const server = Bun.serve({
   },
 });
 
-const page = `http://127.0.0.1:4321/demo/dist/track01.debug.html?r=${Date.now()}#${mode === "frames" ? "frames=" + args : mode}`;
+const page = `http://127.0.0.1:4321/demo/dist/track01.debug.html?r=${stamp}#${mode === "frames" ? "frames=" + args : mode}`;
 // HEADLESS=1: a separate headless Chrome with its own profile (never touches your windows); handy for timing, since a background tab is throttled.
 const prof = `/private/tmp/orblab-verify-profile-${Date.now()}`;
+let headless: ReturnType<typeof Bun.spawn> | undefined; // the headless Chrome, killed when the run ends
 const o = process.env.HEADLESS
-  ? (Bun.spawn(["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--headless=new", "--user-data-dir=" + prof, "--autoplay-policy=no-user-gesture-required", "--enable-gpu", page], { stdout: "ignore", stderr: "ignore" }), { exitCode: 0, stderr: "" })
+  ? (headless = Bun.spawn(["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--headless=new", "--user-data-dir=" + prof, "--autoplay-policy=no-user-gesture-required", "--enable-gpu", page], { stdout: "ignore", stderr: "ignore" }), { exitCode: 0, stderr: "" })
   : run(["open", "-g", "-a", "Google Chrome", page]);
 if (o.exitCode) throw new Error("could not open Chrome: " + o.stderr);
 const timer = setTimeout(() => { console.error("timed out waiting for the page"); finish("timeout"); }, 300_000);
 const result = await done;
 clearTimeout(timer);
 server.stop(true);
+headless?.kill();
 if (!process.env.HEADLESS) run(["osascript", `${root}/tools/close-render-tabs.applescript`, "demo/dist/track01.debug.html"]);
 console.log(result === "ok" ? "" : `result: ${result}`);
 console.log(JSON.stringify(got, null, 2));

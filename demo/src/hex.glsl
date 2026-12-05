@@ -120,31 +120,33 @@ vec3 trace(vec2 uv) {
   vec2 o = ro.xz - gPivot;
   ro.xz = gPivot + vec2(cs * o.x - sn * o.y, sn * o.x + cs * o.y);
   rd.xz = vec2(cs * rd.x - sn * rd.z, sn * rd.x + cs * rd.z);
-  vec2 c = cellCentre(ro.xz);
+  vec2 c = cellCentre(ro.xz), dn = vec2(0.0);
   float best = 1e9; vec3 bn = vec3(0.0), bp = vec3(0.0); vec2 bc = vec2(0.0);
   for (int k = 0; k < 70; k++) {
     // Leaving this cell: which wall, and how far.
     vec2 rel = ro.xz - c;
-    float tExit = 1e9; vec2 nextC = c;
+    float tExit = 1e9; vec2 nextC = c, nd = vec2(0.0);
     for (int i = 0; i < 3; i++) {
       vec2 N = i == 0 ? N0 : (i == 1 ? N1 : N2);
       float sp = dot(rd.xz, N);
       if (abs(sp) < 1e-6) continue;
       float te = ((sp > 0.0 ? 0.5 : -0.5) - dot(rel, N)) / sp;
-      if (te < tExit) { tExit = te; nextC = c + N * sign(sp); }
+      if (te < tExit) { tExit = te; nd = N * sign(sp); nextC = c + nd; }
     }
-    // This cell's prism and its six neighbours' (any of them may lean into this cell).
+    // This cell's prism and its six neighbours' (any of them may lean into this cell). The step before
+    // already tested four of those seven (the two cells and their two shared neighbours), so after the first
+    // cell only the three beyond the wall we just crossed are new: the cell ahead and the two beside it.
     for (int j = 0; j < 7; j++) {
       vec2 cc = c;
-      if (j == 1) cc += N0; if (j == 2) cc -= N0; if (j == 3) cc += N1;
-      if (j == 4) cc -= N1; if (j == 5) cc += N2; if (j == 6) cc -= N2;
+      if (k > 0) { if (j > 2) break; cc += j == 0 ? dn : (j == 1 ? vec2(dn.x * 0.5 - dn.y * 0.8660254, dn.x * 0.8660254 + dn.y * 0.5) : vec2(dn.x * 0.5 + dn.y * 0.8660254, dn.y * 0.5 - dn.x * 0.8660254)); }
+      else { if (j == 1) cc += N0; if (j == 2) cc -= N0; if (j == 3) cc += N1; if (j == 4) cc -= N1; if (j == 5) cc += N2; if (j == 6) cc -= N2; }
       vec3 n, p;
       float t = prism(cc, ro, rd, n, p);
       if (t > 0.0 && t < best) { best = t; bn = n; bp = p; bc = cc; }
     }
     if (best <= tExit) break;                         // nothing later can be nearer
     if (ro.y + rd.y * tExit < -3.5 || tExit > 40.0) break;
-    c = nextC;
+    c = nextC; dn = nd;
   }
   if (best < 1e8) return shade(bn, bp, best, bc);
   return mix(GAP, HAZE, clamp(1.0 + rd.y * 1.5, 0.0, 1.0));
