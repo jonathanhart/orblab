@@ -71,7 +71,7 @@ hook.paint = (level, nf) => {
   if (nb != beads()) geometry(nb = beads());
   gl.viewport(0, 0, W, W);
   use(orb); gl.activeTexture(gl.TEXTURE2); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TW, 4, gl.RGBA, gl.FLOAT, DATA);
-  u("uP", Math.cos(a/*s- dr[0]*/), Math.sin(a/*s- dr[0]*/), Math.cos(S.tilt/*s+ 0.6 * dr[1]*/), Math.sin(S.tilt/*s+ 0.6 * dr[1]*/)); u("uQ", S.dist, F, 1 - S.trails, S.lines); u("uR", S.curl, S.lineGlow, S.glow, S.glowGain); u("uT", S.t);
+  u("uP", Math.cos(a/*s- dr[0] + dr[9]*/), Math.sin(a/*s- dr[0] + dr[9]*/), Math.cos(S.tilt/*s+ 0.6 * dr[1] + dr[10]*/), Math.sin(S.tilt/*s+ 0.6 * dr[1] + dr[10]*/)); u("uQ", S.dist, F, 1 - S.trails, S.lines); u("uR", S.curl, S.lineGlow, S.glow, S.glowGain); u("uT", S.t);
   gl.enable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, fboA);
   gl.bindBuffer(gl.ARRAY_BUFFER, tri); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   u("uM", 0); gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -214,7 +214,8 @@ async function main() {
   // view (uPitch) and the orb a little with it, so the two stay locked. The ribbons are the music's, flat on the glass: they stay put.
   // Released, each eases home like a critically damped spring (about a second). Pointer events with capture, so mouse and touch are the same;
   // touch-action:none on the canvas (build.ts) keeps a phone from scrolling. Nothing here allocates per frame.
-  var dr = new Float64Array(9);
+  // 9 and 10: the orb's own turn (its grid), yaw and tip, on top of the camera's: unlimited, so you can spin the lattice right round.
+  var dr = new Float64Array(11);
   const lose = (e: PointerEvent) => { if (e.pointerId == dr[4]) { dr[4] = -1; document.body.style.cursor = "grab"; } };
   cv.addEventListener("pointerdown", e => {
     if (!dr[8] || dr[4] >= 0) return;
@@ -226,6 +227,7 @@ async function main() {
     const q = 3 / cv.clientWidth; // a drag across the picture is three radians
     dr[0] = Math.max(-1.3, Math.min(1.3, dr[0] - (e.clientX - dr[5]) * q)); // dragging right takes the near ground with it (a positive yaw swings it left)
     dr[1] = Math.max(-0.5, Math.min(0.4, dr[1] - (e.clientY - dr[6]) * q)); // the lower limit keeps the camera above the field; the upper keeps the pivot ahead of it
+    dr[9] += 2 * (e.clientX - dr[5]) * q; dr[10] += 2 * (e.clientY - dr[6]) * q; // the grid turns twice as far as the camera swings, and the way your hand goes
     dr[5] = e.clientX; dr[6] = e.clientY;
   });
   cv.addEventListener("pointerup", lose); cv.addEventListener("pointercancel", lose);
@@ -233,6 +235,8 @@ async function main() {
     if (dr[4] >= 0) return;
     const e = Math.exp(-6 * dt);
     for (let i = 0; i < 2; i++) { const x = dr[i], v = dr[i + 2], j = v + 6 * x; dr[i] = (x + j * dt) * e; dr[i + 2] = (v - 6 * j * dt) * e; }
+    // the grid unwinds the short way round (never several turns back) and a little slower than the camera
+    const g = Math.exp(-3 * dt); for (let i = 9; i < 11; i++) dr[i] = (dr[i] - 2 * Math.PI * Math.round(dr[i] / (2 * Math.PI))) * g;
   };
 }
 //#site-end
@@ -271,7 +275,7 @@ if (DEBUG) {
     const [list, px] = h.slice(8).split("@");
     if (px) { cv.width = cv.height = +px; W2 = +px; }
     screenOf(cv);
-    //#site { const d = new URLSearchParams(location.search).get("drag")?.split(",").map(Number); if (d) { dr[0] = d[0]; dr[1] = d[1]; } } // ?drag=yaw,pitch: render a dragged view
+    //#site { const d = new URLSearchParams(location.search).get("drag")?.split(",").map(Number); if (d) { dr[0] = d[0]; dr[1] = d[1]; dr[9] = d[2] || 0; dr[10] = d[3] || 0; } } // ?drag=yaw,pitch[,gridYaw,gridTip]: render a dragged view
     reset(); first();
     for (const sec of list.split(",").map(Number)) {
       advance(Math.round(sec * 60));
