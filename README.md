@@ -17,7 +17,7 @@ bun demo/build.ts          # rebuild it from demo/src (fails over 16384 bytes)
 
 See [demo/README.md](demo/README.md) for how it is put together.
 
-## Track 02: zeta zeros
+## Track 02: Zeta Seeking Zero
 
 **[track02/](track02/)** is Riemann's hypothesis as a 5-minute demo: *the primes are a drum pattern made of the zeta zeros.* At load it finds the first 2,177 nontrivial zeros of ζ (Riemann–Siegel Z(t), no stored table) and synthesises the music from them: each zero is a tone, and Riemann's explicit formula sums their waves into spikes at the primes, which play the drums. The picture floats through the math with no ground and no up: ζ's contours and phase lines as 3D wires that funnel into every zero, the critical line Re(s) = ½ as a glowing axis, the camera steered by S(t), the zeros' own wobble. Rare zeros (Gram's-law breaks, close pairs, wide gaps) shimmer, and getting close to a zero celebrates. The equations ride on screen as it plays.
 
