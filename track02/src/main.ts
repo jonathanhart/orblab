@@ -353,14 +353,14 @@ async function main() {
     gl.uniform4f(vTr, tx, ty, tz, 0);
     // a prime hit sets a numeral drifting in open space ahead of the camera; they slide past as it moves
     if (hi != lastHi) { if (hi > lastHi && lastHi >= 0 && hV[hi] > .3 && T - hT[hi] < .25 && T - spT > .3 && !spSeen.has(hN[hi])) { spSeen.add(hN[hi]);
-      const n = hN[hi], q = (spN++ % 12) * 8, h1 = Math.abs(Math.sin(n * 12.9898)) % 1, h2 = Math.abs(Math.sin(n * 78.233 + 1)) % 1, h3 = Math.abs(Math.sin(n * 39.346 + 2)) % 1, a1 = 3 + 3 * h1, a2 = (h2 - .5) * 7, a3 = (h3 - .5) * 5;
+      const n = hN[hi], q = (spN++ % 12) * 8, h1 = Math.abs(Math.sin(n * 12.9898)) % 1, h2 = Math.abs(Math.sin(n * 78.233 + 1)) % 1, h3 = Math.abs(Math.sin(n * 39.346 + 2)) % 1, a1 = 2 + 9 * h1, a2 = (h2 - .5) * 7, a3 = (h3 - .5) * 5;
       spA[q] = X + fx * a1 + rx * a2 + ux * a3; spA[q + 1] = cYv + fy * a1 + ry * a2 + uy * a3; spA[q + 2] = ct + fz * a1 + rz * a2 + uz * a3; spA[q + 3] = (h2 - .5) * .5; spA[q + 4] = (h3 - .5) * .5; spA[q + 5] = (h1 - .5) * .5; spA[q + 6] = T; spA[q + 7] = (NM.get(n) ?? 0) + 1; spT = T; }
       lastHi = hi; }
     for (let i = 0; i < 12; i++) {
       const q = i * 8, age = T - spA[q + 6]; let sz = 0, sx = 0, sy = 0, wv = 0;
       if (spA[q + 7] > 0 && age >= 0 && age < 7) {
         const dx = spA[q] + spA[q + 3] * age - X, dy = spA[q + 1] + spA[q + 4] * age - cYv, dz = spA[q + 2] + spA[q + 5] * age - ct, xx = dx * rx + dy * ry + dz * rz, yy = dx * ux + dy * uy + dz * uz, zz = dx * fx + dy * fy + dz * fz;
-        if (zz > .6) { sx = .5 + 1.15 * xx / zz; sy = .5 + 1.15 * yy / zz; sz = .8 * 1.15 / zz; wv = spA[q + 7] - 1 + Math.min(1, age * 3) * Math.max(0, 1 - age / 7) * .99; }
+        if (zz > .6) { sx = .5 + 1.15 * xx / zz; sy = .5 + 1.15 * yy / zz; sz = .8 * 1.15 / zz; wv = spA[q + 7] - 1 + Math.min(1, age * 3) * Math.max(0, 1 - age / 7) * .99 * Math.exp(-zz * .09); }
       }
       spU[i * 4] = sx; spU[i * 4 + 1] = sy; spU[i * 4 + 2] = sz; spU[i * 4 + 3] = wv;
     }

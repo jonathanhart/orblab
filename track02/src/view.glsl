@@ -78,32 +78,58 @@ vec3 fxp(vec2 w){ // the zero snaps' shockwave rings (up to 8 recent: pit positi
 //S   c+=(.5+.5*cos(6.28*(yd*.8+ya*.3+vec3(0,.33,.67))))*exp(-pow((yd-.6-ya*.25)*4.,2.))*(.5+.5*sin(yd*30.-ya*8.))*yk*.9; }
   return c;
 }
-// a sheet is the complex plane rolled by al about the flight axis (so its sigma axis runs along (cos al, sin al, 0)), hung at distance D from the camera along its normal; sheets are partial
-// (holes), finite (ext, in sigma) and fade with distance, and no two share an orientation, so none reads as a floor or a horizon
-vec3 sh(vec3 rd,float al,float D,float ext,float fi){
-  al+=.08*sin(uA.x*.07*(1.+fi*.3)+fi*2.);
-  vec3 a=vec3(cos(al),sin(al),0),n=vec3(-sin(al),cos(al),0);
-  float den=dot(rd,n);
-  if(abs(den)<.02)return vec3(0);
-  float t=D/den;
-  if(t<.25||t>22.)return vec3(0);
-  vec2 w=vec2(dot(rd,a)*t,rd.z*t);
+// The math as wires in space, no surface drawn. A ray marches through the volume over (sigma, t, height) and finds where it crosses two invisible surfaces over the same field:
+//   A: height = log|zeta| (0.5 per unit; it plunges toward -inf at every zero, so the lines funnel down into it). Wires on it: contours of |zeta| (each at its own height: a terraced stack) and the phase isolines (spokes into every zero).
+//   B: height = arg zeta, unwrapped in three turns (a helicoid winding round each zero, 0.3 per radian). Wires on it: the |zeta| contours, which become helices round the zero.
+// Each crossing is refined between the two march samples, so the wires stay thin and crisp whatever the step; the step grows with distance (so far wires are soft: depth of field) and light fades into the sky with distance.
+// Each zero is also a vertical glowing tube (the phase winding round it) from the bottom of the funnel up. Alone these are all that is drawn: no land.
+vec4 qf(vec2 w,out float mr){
 //S { vec2 dv=w-vec2(-uP.x,uB2.x);w+=dv*(.55+.6*uB.x)*exp(-dot(dv,dv)*.35); } // the nearest zero is a lens: the line-work behind it bends round it
-  float xa=w.x+uP.x,mr=step(xa,0.); // Re(s) = 1/2 is a mirror: the functional equation, zeta(s) <-> zeta(1-s); the far side is the reflection, a little wrong (its hue turned)
-  vec4 q=Z(vec2(w.x-2.*xa*mr,w.y));float ph=atan(q.w,q.z)+mr*2.1,lw=.05+.007*t;
+  float xa=w.x+uP.x;mr=step(xa,0.); // Re(s) = 1/2 is a mirror: zeta(s) <-> zeta(1-s), the far side the reflection a little wrong (its hue turned)
+  return Z(vec2(w.x-2.*xa*mr,w.y));
+}
+vec3 wl(vec4 q,float mr,float tc,vec2 w,float k,vec3 S){
+  float ph=atan(q.w,q.z)+mr*2.1,lw=.02+.007*tc,xa=w.x+uP.x;
   float sa=uM.x<.5?.4+.6*uJ.w:1.;
   vec3 hu=.5+.5*cos(6.2832*(ph/6.2832+vec3(0,.33,.67)));
   if(uM.x>1.5&&uM.x<2.5)hu=vec3(1,.5+.4*cos(ph),.2+.2*sin(ph));
   hu=mix(vec3(dot(hu,vec3(.33))),hu,sa);
-  float sp=1.-smoothstep(0.,lw*1.4,abs(fract(ph*1.9099+.5)-.5));
-  float io=1.-smoothstep(0.,lw,abs(fract(q.x*1.5+.5)-.5));
-  float ax=exp(-pow(xa*7.,2.)),gr=(1.-smoothstep(0.,lw*.6,abs(fract(xa+.5)-.5)))+(1.-smoothstep(0.,lw*.6,abs(fract(w.y*.5+.5)-.5)));
-  float zc=smoothstep(-1.4,-3.,q.x);
-  vec3 L=hu*sp*.85+vec3(.65,.9,1)*io*.4+vec3(1,.9,.7)*ax*.9+vec3(.5,.6,.9)*gr*.1+vec3(1,.95,.9)*zc*2.4+fxp(w);
-  float ho=smoothstep(-.15,.35,sin(w.y*.37+fi*2.1)*sin(xa*.8+fi*3.3)+.45);
-  float fd=exp(-t*.1)*smoothstep(15.,9.,abs(w.y))*smoothstep(ext,ext*.55,abs(xa))*ho*(.6+.4*sin(fi*1.7+uA.x*.3));
-  L*=fd*1.5;
-  return uM.x>2.5?-L*.9:L; // the climax's negative: the lines are ink on the white sky
+  float cn=1.-smoothstep(0.,lw*1.1,abs(fract(q.x*(k<.5?2.:1.5)+.5)-.5)/(k<.5?2.:1.5));
+  vec3 L;
+  if(k<.5){float sp=1.-smoothstep(0.,lw*1.4,abs(fract(ph*1.9099+.5)-.5));L=hu*sp*1.1+vec3(.7,.92,1)*cn*.6;}
+  else L=hu*cn*1.2*(.3+.7*smoothstep(-.4,-2.4,q.x));
+  float ax=exp(-pow(xa*18.,2.));L+=vec3(1,.9,.7)*ax*.35*(k<.5?1.:.3); // the critical line's glow where a wire crosses it
+  L=mix(L,S*1.3,1.-exp(-tc*.07)); // depth fog: far wires melt into the sky haze
+  return L*exp(-tc*.09)*smoothstep(5.4,3.9,abs(xa))*smoothstep(15.,10.,abs(w.y));
+}
+vec3 wires(vec3 ro,vec3 rd,vec3 S,out float wd,out vec2 wc){
+  float t=.3+.07*hs(dot(gl_FragCoord.xy,vec2(.731,1.337))+fract(uA.x*13.)*91.),tp=t,pp=0.,d0p=0.,d1p=0.,d2p=0.,d3p=0.,dsum=0.;
+  float y0=.85*uP.y-.5;vec3 acc=vec3(0),tube=vec3(0);vec2 wsum=vec2(0);
+  for(int i=0;i<56;i++){
+    vec3 p=ro+rd*t;vec2 w=p.xz;float mr;vec4 q=qf(w,mr);
+    float ph=atan(q.w,q.z)+mr*2.1,dt=.04+.05*t;
+    float d0=p.y-y0-.5*clamp(q.x,-4.5,2.2),d1=p.y-y0-2.-.3*(ph-6.2832),d2=p.y-y0-2.-.3*ph,d3=p.y-y0-2.-.3*(ph+6.2832);
+    if(i>0){
+      float s0=step(d0*d0p,0.),ok=step(abs(ph-pp),3.); // (a jump of the phase's branch cut is not a crossing)
+      float s1=step(d1*d1p,0.)*ok,s2=step(d2*d2p,0.)*ok,s3=step(d3*d3p,0.)*ok;
+      if(s0+s1+s2+s3>0.){
+        float f0=d0p/(d0p-d0+1e-6),f1=d1p/(d1p-d1+1e-6),f2=d2p/(d2p-d2+1e-6),f3=d3p/(d3p-d3+1e-6);
+        float tc=tp+(t-tp)*(s0>0.?f0:s1>0.?f1:s2>0.?f2:f3);
+        vec2 wq=ro.xz+rd.xz*tc;float m2;vec4 qc=qf(wq,m2);
+        vec3 L=wl(qc,m2,tc,wq,s0>0.?0.:1.,S);
+        // (the crossing's own surface decides its wire; if two surfaces cross in one step the nearer sample's wins, the other is a step away and caught on the next)
+        acc+=L*.55;wsum+=wq*dot(L,vec3(.33));dsum+=dot(L,vec3(.33));
+      }
+    }
+    // the zero's tube: a vertical column wherever the field is nearly 0, striped by the phase winding round it as it climbs
+    float zt=smoothstep(-.3,-3.,q.x)*.6*smoothstep(y0-2.5,y0-1.7,p.y)*smoothstep(y0+4.9,y0+3.9,p.y);
+    if(zt>0.){vec3 tl=vec3(1,.93,.75)*zt*dt*.7*(.55+.45*sin(ph*2.+p.y*5.-uA.x*2.5));tl*=exp(-t*.07);tube+=tl;wsum+=w*dot(tl,vec3(.33));dsum+=dot(tl,vec3(.33));}
+    tp=t;pp=ph;d0p=d0;d1p=d1;d2p=d2;d3p=d3;
+    t+=dt;
+  }
+  wd=dsum;wc=wsum/max(dsum,1e-3);
+  vec3 L=1.-exp(-(acc+tube)*1.3);
+  return uM.x>2.5?-L*.9:L; // the climax's negative: the wires are ink on the white sky
 }
 void main(){
   vec2 uv=(gl_FragCoord.xy-.5*uRes)/uRes.y;
@@ -115,12 +141,11 @@ void main(){
   vec3 fw=uD,up=uW,ro=vec3(0,uP.y,0),rd=normalize(uv.x*cross(up,fw)+uv.y*up+1.15*fw); // any orientation: upside down, sideways
   vec3 c,S=sk(rd,T,g,bk*.7+exp(-uJ.x*3.)*.6,WH,SA);
 //S S=mix(S,vec3(1,.9,.6),uB.x*.3);
-  // No ground: the picture is open space with the complex plane's structure floating in it as line-work. Five translucent partial sheets hang at different rolls and distances, each carrying
-  // log|zeta| contour lines, the phase isolines (they run into every zero like spokes into a hub, the zero's signature), a faint sigma-t grid and the critical line as a glowing axis;
-  // every zero is a bright point where the colours meet. Distance fades them into the sky. (The sheets are drawn from the same zeta texture the ground used to be.)
+  // No ground and no surface: only wires in space (see wires above), over the sky.
   c=S*.62;
-  // (orientations mod pi: .3 is the only near-horizontal one, the rest are 28 to 90 degrees from level)
-  c+=sh(rd,.3,-2.2,1.7,0.)+sh(rd,.8,1.7,3.6,1.)+sh(rd,1.35,-3.1,3.2,2.)+sh(rd,1.9,2.6,3.6,3.)+sh(rd,2.5,-1.5,3.,4.);
+  float wd;vec2 wc;
+  c+=wires(ro,rd,S,wd,wc);
+  c+=fxp(wc)*clamp(wd*1.5,0.,1.)*(uM.x>2.5?-.9:1.); // the snaps' rings, the celebration and the rare shimmer ride on the wires
   if(uA.w>=0.&&hs(uH.z)>.8&&g>.8&&uH.x<.07)c=1.-c;
   c*=1.-.3*dot(uv,uv);
   vec2 sc=gl_FragCoord.xy/uRes;
