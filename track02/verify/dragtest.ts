@@ -57,4 +57,14 @@ try {
   for (let i = 1; i <= 8; i++) { await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: cx - 12 * i, y: cy + 6 * i, id: 1 }] }); await sleep(16); }
   s = await state(); console.log("touch drag: turned", f3(ang(t0, s)), "rad, pointer", s[17]);
   await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await sleep(500); console.log("touch released: pointer", (await state())[17]);
+  // the dive: G (or space) held falls toward the nearest zero, and neither key skips to the credits
+  await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/track02.site.debug.html?r=${Date.now()}#drag=100` }); await sleep(3500);
+  const key = (type: string, k: string) => send("Input.dispatchKeyEvent", { type, key: k, code: k == " " ? "Space" : "KeyG", text: type == "keyDown" ? k : undefined, windowsVirtualKeyCode: k == " " ? 32 : 71 });
+  for (const k of ["g", " "]) {
+    await mouse("mousePressed", cx, cy); await mouse("mouseReleased", cx, cy); await sleep(200); // a touch: the flight is live, the autopilot off
+    let p = await state(); await sleep(2000); const idle = await state();
+    const near = (v: number[]) => Math.hypot(v[0] - p[0], v[1] - p[1], v[2] - p[2]);
+    await key("keyDown", k); await sleep(2000); const dv = await state(); await key("keyUp", k); await sleep(200);
+    console.log(`dive key '${k === " " ? "space" : k}': 2 s idle |X| ${f3(Math.abs(p[0]))} -> ${f3(Math.abs(idle[0]))}; 2 s held |X| ${f3(Math.abs(idle[0]))} -> ${f3(Math.abs(dv[0]))} (expect shrinking toward the critical line), height ${f3(idle[1])} -> ${f3(dv[1])}; still on the picture: ${await send("Runtime.evaluate", { expression: "String(!document.getElementById('c').hidden)" }).then(r => r.result.value)} (expect true)`);
+  }
 } finally { clearTimeout(guard); ws?.close(); chrome.kill(); web.stop(true); await sleep(300); Bun.spawnSync(["rm", "-rf", prof]); }
