@@ -81,7 +81,6 @@ export function* synth(p: Plan): Generator<number, Float32Array[]> {
     if (b >= 48 && (j == 4 || j == 12) && !brk) click(t, b >= SEC.climax ? 0.22 : 0.16, 0, s * 311);
     if (b >= SEC.climax && j == 15 && b % 2 == 0) click(t, 0.12, .4, s * 17);
     if (b >= 48 && j % 4 == 2 && !brk && !rs) { let ph = 0; add(t, at(0.2), u => { ph += 55 * (1 + 0.4 * Math.exp(-u / 0.01)) / SR; return tanh(2.5 * Math.sin(TAU * ph)) * Math.min(1, u / 0.003) * Math.exp(-u / 0.09) * 0.4; }); }
-    if (brk && j % 8 == 4 && b % 2 == 0) hat(t, 0.1, .15, sideAt(b) * .6, s * 7); // a thin open hat over the breakdown's drone
   }
   for (const c of CUE) { // the fill before each changeup, and its crash
     if (c < 14) continue;

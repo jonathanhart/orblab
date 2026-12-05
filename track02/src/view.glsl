@@ -8,10 +8,13 @@ uniform vec4 uH; // time since the last prime hit, its strength, its number, the
 uniform sampler2D uE,uF; // the equation lines, and the live rho ticker: Canvas2D text, uploaded when they change
 uniform vec4 uQ; // time since the equation changed, since the ticker changed
 uniform vec4 uM; // the look now (0 mono-to-hues, 1 phase wheel, 2 thermal, 3 negative), the lean (-1 left .. 1 right)
+uniform vec3 uD,uW; // the camera's forward and up (a free frame: no horizon)
+uniform vec4 uN[8],uTg[2]; // recent zero snaps (height above the camera, age, strength) and the two tags (screen x, y, age, strength)
+uniform sampler2D uG,uI; // the tags' text
 uniform vec4 uL,uK,uR,uP; // the equation panel and the ticker: left, bottom, width, height (screen units); uR: the panel's crop of its texture (u1, v0, v1); uP: the camera (x, height, -, pitch)
 uniform vec4 uJ; // time since the last zero joined, its height above the camera, number of zeros, 0
 float hs(float n){return fract(sin(n*127.1)*43758.5);}
-vec4 Z(vec2 w){return texture2D(uZ,vec2((w.x+3.)/6.,(w.y+4.)/28.));}
+vec4 Z(vec2 w){return texture2D(uZ,(w+14.)/28.);}
 float H(vec2 w){return clamp(Z(w).x,-3.,3.)*.2;}
 //E vec3 hv(float h){return clamp(abs(fract(h+vec3(0,.667,.333))*6.-3.)-1.,0.,1.);}
 //E // domain colouring: arg zeta is the hue (n > 0 quantises it to n hues), |zeta| the brightness in hard steps, s the saturation, r a hue rotation
@@ -40,15 +43,20 @@ float H(vec2 w){return clamp(Z(w).x,-3.,3.)*.2;}
 vec3 sk(vec3 d,float T,float g,float p,float wh,float sa){
   float y=clamp(d.y*2.2+.2,0.,1.);
   vec3 c=mix(vec3(.8,.97,1),vec3(.03,.2,1),pow(y,.55));
-  vec2 q=d.xy/(d.z+.7)*2.+vec2(T*.02,0);float n=0.,a=.5;
-  for(int i=0;i<3;i++){q=vec2(q.x*1.6-q.y*1.2,q.x*1.2+q.y*1.6)+1.3;n+=a*sin(q.x+sin(q.y+T*.1));a*=.5;}
-  c+=vec3(.5,.25,1)*smoothstep(0.,.7,n)*.3*y;
+  c+=vec3(.5,.25,1)*smoothstep(0.,.7,sin(d.x*5.+sin(d.z*4.+T*.1)*2.)*sin(d.z*3.+T*.05))*.25*y;
   c+=vec3(.2,1,.8)*exp(-pow((y-.55-.06*sin(d.x*6.+T*.6))*8.,2.))*(.2+.5*p);
-  vec2 s=floor(d.xy/(d.z+.8)*70.);float h=hs(s.x*13.+s.y*57.);
-  c+=step(.985,h)*(.5+.5*sin(T*7.+h*60.))*y*y;
+  vec3 s3=d*60.,fs=floor(s3);float h=hs(dot(fs,vec3(13.,57.,101.)));
+  c+=step(.985,h)*smoothstep(.3,.12,length(fract(s3)-.5))*(.5+.5*sin(T*7.+h*60.))*y*y*2.; // stars by direction: the same size whichever way it faces
   c=mix(c,c.zyx*vec3(1,.8,1),.35*g)*(1.+.5*g);
   c=mix(c,vec3(.9,.97,1),wh*.65);
   return mix(vec3(dot(c,vec3(.33))),c,sa);
+}
+// a zero's tag: a small dark glass with the text, split in colour while the snap is fresh
+vec3 tg(vec3 c,sampler2D s,vec4 t,vec2 sc){
+  vec2 g=(sc-t.xy)/vec2(.2,.03)+.5;float v=step(0.,t.z)*step(t.z,1.7)*(1.-smoothstep(1.1,1.7,t.z));
+  if(g.x>0.&&g.x<1.&&g.y>0.&&g.y<1.){float dx=.02*exp(-t.z*6.)+.004;
+    c*=1.-.65*v;c+=v*vec3(texture2D(s,g+vec2(dx,0)).a,texture2D(s,g).a,texture2D(s,g-vec2(dx,0)).a);}
+  return c;
 }
 void main(){
   vec2 uv=(gl_FragCoord.xy-.5*uRes)/uRes.y;
@@ -56,11 +64,7 @@ void main(){
   float T=uA.x,g=max(uH.y*exp(-uH.x/.16),uH.w),bk=uA.w<0.?0.:exp(-uA.w/.14);
   float row=floor(uv.y*18.),blk=step(.55,hs(row*3.+uH.z+floor(T*3.)));
   uv.x+=(hs(row+uH.z*7.)-.5)*.4*g*blk;
-  float roll=.05*sin(T*.13+.7)+.02*sin(T*.29),cr=cos(roll),sr=sin(roll);
-  uv=vec2(uv.x*cr-uv.y*sr,uv.x*sr+uv.y*cr);
-  vec3 ro=vec3(uP.x,uP.y,-3.2),rd=normalize(vec3(uv,1.15));
-  float cp=cos(uP.w),sp=sin(uP.w);rd=vec3(rd.x,rd.y*cp-rd.z*sp,rd.y*sp+rd.z*cp);
-  float cy=cos(uM.z),sy=sin(uM.z);rd=vec3(rd.x*cy+rd.z*sy,rd.y,rd.z*cy-rd.x*sy);ro=vec3(ro.x-4.*sy,ro.y,.8-4.*cy); // the camera swings round a point up the line, always looking at it: the landscape sweeps across the screen both ways
+  vec3 fw=uD,up=uW,ro=vec3(0,uP.y,0),rd=normalize(uv.x*cross(up,fw)+uv.y*up+1.15*fw); // any orientation: upside down, sideways
   float tt=.2;vec3 p;
   for(int i=0;i<72;i++){p=ro+rd*tt;float d=p.y-H(p.xz);if(d<.003*tt||tt>24.)break;tt+=max(.02,d*.5);}
   vec3 c,S=sk(rd,T,g,bk*.7+exp(-uJ.x*3.)*.6,WH,SA);
@@ -79,10 +83,14 @@ void main(){
     //P c*=smoothstep(-2.9,-2.3,q.x);
     //P c+=(C2+.25)*smoothstep(.2,0.,abs(q.x+2.5))*1.5; // the rings round the zeros
     //E if(RING)c+=vec3(1)*smoothstep(.2,0.,abs(q.x+2.5))*1.2;
-    c+=vec3(1)*smoothstep(.02+.004*tt,0.,abs(p.x))*.9;
-    float dz=uJ.y-0.0,f=exp(-uJ.x*4.)*exp(-(p.x*p.x*7.+(p.z-dz)*(p.z-dz)*.9));
-    c+=mix(vec3(1),FL,.5)*f*2.;
-    c=mix(S,c,exp(-tt*.11)*smoothstep(3.2,2.6,abs(p.x)));
+    float xa=p.x+uP.x; // sigma - 1/2, absolute
+    c+=vec3(1)*smoothstep(.02+.004*tt,0.,abs(xa))*.9;
+    // zero snaps: a shockwave ring bursts out of the pit (split in colour), and a flash; up to 8 recent ones, each from (pit position, age, strength)
+    vec3 rg=vec3(0);
+    for(int i=0;i<8;i++){vec4 n=uN[i];float dd=length(p.xz-vec2(-uP.x,n.x)),r=n.y*7.,k=n.z*step(0.,n.y);
+      rg+=vec3(exp(-pow((dd-r)*3.,2.)),exp(-pow((dd-r*.96)*3.,2.)),exp(-pow((dd-r*.92)*3.,2.)))*k*exp(-n.y*2.2)+k*exp(-n.y*7.-dd*dd*1.5)*1.6;}
+    c+=mix(vec3(1),FL,.4)*rg;
+    c=mix(S,c,exp(-tt*.11)*(1.-smoothstep(9.,13.,max(abs(p.x),abs(p.z))))*smoothstep(4.6,4.0,abs(xa)));
   }
   if(uA.w>=0.&&hs(uH.z)>.8&&g>.8&&uH.x<.07)c=1.-c;
   c*=1.-.3*dot(uv,uv);
@@ -92,7 +100,7 @@ void main(){
   // (the splits and tears keep their size in pixels whatever the panel's size: kq turns old panel widths into new ones)
   float kq=.74/uL.z;
   vec2 e=vec2((sc.x-uL.x)/uL.z,(sc.y-uL.y)/uL.w),f=vec2((sc.x-uK.x)/uK.z,(sc.y-uK.y)/uK.w);
-  c*=1.-.75*step(uL.x-.004,sc.x)*step(sc.x,uL.x+uL.z+.004)*step(uL.y-.004,sc.y)*step(sc.y,uL.y+uL.w+.004);
+  c*=1.-.75*step(uL.x-.004,sc.x)*step(sc.x,uL.x+uL.z+.004)*step((sc.x-uL.x)/uL.z,uQ.x*1.5+.03)*step(uL.y-.004,sc.y)*step(sc.y,uL.y+uL.w+.004);
   c*=1.-.75*step(uK.x-.004,sc.x)*step(sc.x,uK.x+uK.z+.004)*step(uK.y-.004,sc.y)*step(sc.y,uK.y+uK.w+.004);
   float rw=floor(e.y*uL.w*75.),tr=step(.5,hs(rw+uH.z))*(hs(rw*5.+uH.z)-.5)*.1*g*kq,rv=uQ.x*1.5,dd=(.002+.02*g+.05*exp(-uQ.x*4.))*kq;
   e.x+=tr;
@@ -105,6 +113,7 @@ void main(){
   c+=te;
   if(f.x>0.&&f.x<1.&&f.y>0.&&f.y<1.){float a=texture2D(uF,f+vec2(.004*exp(-uQ.y*6.),0)).a,b=texture2D(uF,f-vec2(.004*exp(-uQ.y*6.),0)).a;c+=vec3(a,texture2D(uF,f).a,b)*(.6+.4*step(.1,uQ.y));}
   c*=1.-.15*step(1.,mod(gl_FragCoord.y,2.))*step(uL.y-.004,sc.y)*step(sc.y,uL.y+uL.w+.004)*step(uL.x-.004,sc.x)*step(sc.x,uL.x+uL.z+.004);
+  c=tg(tg(c,uG,uTg[0],sc),uI,uTg[1],sc);
   c*=1.-.25*g*step(1.,mod(gl_FragCoord.y,3.));
   gl_FragColor=vec4(c*uA.z,1);
 }

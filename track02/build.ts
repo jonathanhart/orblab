@@ -60,7 +60,7 @@ async function bundle(debug: boolean) {
 async function font() {
   const vga: Record<string, number[]> = await Bun.file(`${dir}/../demo/src/vga.json`).json();
   let used = GROUP + "0123456789%";
-  for (const f of ["art", "show", "main"]) for (const m of (await Bun.file(`${dir}/src/${f}.ts`).text()).matchAll(/"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)) used += m[1] ?? m[2];
+  for (const f of ["art", "show", "main"]) for (const m of (await Bun.file(`${dir}/src/${f}.ts`).text()).split("\n").filter(l => f != "main" || /ui\.line/.test(l)).join("\n").matchAll(/"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)) used += m[1] ?? m[2];
   const cs = [...new Set(used)].filter(c => c in vga && c.charCodeAt(0) < 127).sort().join("");
   return { c: cs, d: [...cs].map(c => vga[c].slice(2, 15).map(b => b.toString(16).padStart(2, "0")).join("")).join("") };
 }
@@ -83,9 +83,8 @@ await Bun.write(`${dir}/dist/track02.html`, release); sizes("track02.html (relea
 
 // The executable: a shell header unpacks the gzipped page plus the end ANSI into a temp dir, opens the page in its own chromeless Chrome
 // (a throwaway profile, never your own), waits for the demo to log T2QUIT, closes that Chrome and prints the end ANSI. As Track 01's.
-const ans = await Bun.file(`${dir}/${GROUP ? "dist/" : ""}credits.utf8.ans`).text();
+const ans = (await Bun.file(`${dir}/${GROUP ? "dist/" : ""}credits.utf8.ans`).text()).split("\r\n").slice(0, 13).join("\r\n") + "\r\n"; // the top of the credits (title, the big RIEMANN, Bernhard Riemann 1859): the whole page would cost 400 bytes more
 const head = (n: number) => `#!/bin/sh
-# ${GROUP ? GROUP + ": " : ""}track 02. a 16K intro for macOS and Google Chrome. Esc quits.
 t=\`mktemp -d "\${TMPDIR:-/tmp}/track02-\${TRACK02_CHROME_FLAGS:+test-}XXXX"\`||exit 1
 q(){ pkill -f "user-data-dir=$t";sleep 1;rm -rf "$t";}
 trap 'q;exit 130' INT TERM

@@ -2,6 +2,7 @@
 // The picture is two GPU passes per frame and nothing else: a small float texture of zeta(s) over the window ahead of the camera (field.glsl),
 // then the landscape (view.glsl). The JS per frame sets a dozen uniforms from precomputed arrays; it allocates nothing.
 import { zeros, theta } from "./zeta";
+import { buildPath, R30, PIT } from "./cam";
 import { plan, synth, camT, gate, SR, ST, DUR, NS, SEC, EQB, MODES, LAYOUT, type Plan } from "./music";
 import FIELD from "./field.glsl";
 import VIEW from "./view.glsl";
@@ -29,7 +30,7 @@ const mk = (fs: string) => {
 const field = mk(FIELD), view = mk(VIEW);
 gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
 gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-const ZW = 192, ZH = 512;
+const ZW = 512, ZH = 512;
 const zt = gl.createTexture(), fbo = gl.createFramebuffer();
 gl.bindTexture(gl.TEXTURE_2D, zt);
 for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.LINEAR);
@@ -37,8 +38,8 @@ for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXT
 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ZW, ZH, 0, gl.RGBA, gl.FLOAT, null);
 gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, zt, 0);
 const loc = (pr: WebGLProgram, n: string) => gl.getUniformLocation(pr, n);
-const fC = loc(field, "uC"), fS = loc(field, "uS"), vR = loc(view, "uRes"), vA = loc(view, "uA"), vH = loc(view, "uH"), vJ = loc(view, "uJ"), vQ = loc(view, "uQ"), vM = loc(view, "uM"), vL = loc(view, "uL"), vK = loc(view, "uK"), vCr = loc(view, "uR"), vP = loc(view, "uP");
-gl.useProgram(view); gl.uniform1i(loc(view, "uZ"), 0); gl.uniform1i(loc(view, "uE"), 1); gl.uniform1i(loc(view, "uF"), 2);
+const fC = loc(field, "uC"), fS = loc(field, "uS"), vR = loc(view, "uRes"), vA = loc(view, "uA"), vH = loc(view, "uH"), vJ = loc(view, "uJ"), vQ = loc(view, "uQ"), vM = loc(view, "uM"), vL = loc(view, "uL"), vK = loc(view, "uK"), vCr = loc(view, "uR"), vP = loc(view, "uP"), vD = loc(view, "uD"), vW = loc(view, "uW"), vN = loc(view, "uN"), vTg = loc(view, "uTg");
+gl.useProgram(view); gl.uniform1i(loc(view, "uZ"), 0); gl.uniform1i(loc(view, "uE"), 1); gl.uniform1i(loc(view, "uF"), 2); gl.uniform1i(loc(view, "uG"), 3); gl.uniform1i(loc(view, "uI"), 4);
 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
 // ---------- the equations: text drawn with Canvas2D into two small canvases, uploaded only when the line changes (never per frame) ----------
 const text2d = (w: number, hh: number, unit: number) => {
@@ -66,9 +67,9 @@ const text2d = (w: number, hh: number, unit: number) => {
     return [cw, Math.max(0, y0 | 0), Math.min(hh, Math.ceil(y1))];
   };
 };
-const eqs = text2d(1024, 256, 1), tick = text2d(512, 128, 2);
+const eqs = text2d(1024, 256, 1), tick = text2d(512, 128, 2), tagA = text2d(256, 32, 3), tagB = text2d(256, 32, 4);
 /** The ticker: where the camera floats in the complex plane (s = sigma + it), the newest zero, and S(t) with the heading it makes. */
-const rho = (k: number, g: number, al: number, sg: number, tt: number, hdg: number) => tick([[`you are here  s = ${sg.toFixed(2)} + ${tt.toFixed(1)}i`, 8, 34, 30], [`ρ_{${k}} = ½ + ${g.toFixed(6)}i`, 8, 72, 30], [`S = ${(k - theta(g) / Math.PI - 1).toFixed(3)}   heading ${(hdg * 57.3).toFixed(0)}°`, 8, 110, 30]], al);
+const rho = (al: number, sg: number, tt: number, S: number, roll: number, k: number, g: number) => tick([[`you are here s = ${sg.toFixed(2)} + ${tt.toFixed(1)}i`, 8, 34, 30], [`ρ_{${k}} = ½ + ${g.toFixed(6)}i`, 8, 72, 30], [`S = ${S.toFixed(3)}   roll ${roll.toFixed(0)}°`, 8, 110, 30]], al);
 // The equations, one per cue bar in EQB (music.ts): each appears when its idea is heard. [text, x, baseline y, size]
 type Ln = [string, number, number, number];
 const EQ: [number, Ln[]][] = ([
@@ -80,21 +81,22 @@ const EQ: [number, Ln[]][] = ([
   [["N(t) = θ(t)/π + 1 + S(t)", 0, 110, 78], ["heading ∝ S(t) = (1/π) arg ζ(½ + it)", 0, 225, 48]],
   [["x = 2 + 4·bar + step", 0, 110, 90], ["a hit where −Σ cos(γ ln x) > ½", 0, 225, 80]],
   [["Z(t) = e^{iθ(t)} ζ(½ + it)", 0, 110, 90], ["Z(γ) = 0", 0, 225, 90]],
-  [["π(x) = Li(x) − Σ_{ρ} Li(x^{ρ}) − …", 0, 110, 72], ["the primes, counted by the zeros", 0, 225, 72]],
-  [["ζ(s) = 2^{s} π^{s−1} sin(πs/2) Γ(1−s) ζ(1−s)", 0, 110, 58], ["s ↔ 1 − s: the critical line is its mirror", 0, 225, 58]],
+  [["π(x) = Li(x) − Σ_{ρ} Li(x^{ρ}) − …", 0, 110, 72]],
+  [["ζ(s) = 2^{s} π^{s−1} sin(πs/2) Γ(1−s) ζ(1−s)", 0, 110, 58], ["Re(s) = ½ is its own mirror", 0, 225, 58]],
   [["ζ(½ + iγ) = 0", 0, 150, 110]],
-  [["Re(ρ) = ½ ?", 0, 110, 100], ["unproved since 1859", 0, 225, 80]],
+  [["Re(ρ) = ½ ?", 0, 110, 100], ["still unproved", 0, 225, 80]],
   [["ζ(s) = Σ n^{−s}", 0, 150, 110]],
 ] as Ln[][]).map((l, i) => [EQB[i], l]);
 // The look, by bar (MODES in music.ts): each cut flickers between the old look and the new for 0.4 s and spikes the tearing and colour split, and lands on a bar line.
 let ci = -1, mi = 0, li = -1, tkT = 0, ei = -1, tk = 0;
 const eqC: number[][] = []; // each equation state's crop [width px, top, bottom]
 const LT = LAYOUT.map(l => l[0] * 16 * ST), B16 = 16 * ST;
+let si = -1, tagN = 0; const tagEv = [-1, -1], UN = new Float32Array(32), UT = new Float32Array(8); // the snap events: the newest one passed, the tags' events, the shaders' arrays
 // Every state of the equation panel (each cue, each hop) is drawn and uploaded once, while loading, into its own texture; during the piece a hop only binds the next one.
 const EV = [...new Set([...EQ.map(e => e[0]), ...LAYOUT.map(l => l[0])])].sort((a, b) => a - b), eqT: WebGLTexture[] = [];
 
 // ---------- the piece's data, built at load ----------
-let P: Plan, hd: Float32Array, hT: Float32Array, hV: Float32Array, hN: Float32Array, hi = 0, ji = 0;
+let P: Plan, CP: Float32Array, NP = 0, SN: number[][] = [], hd: Float32Array, hT: Float32Array, hV: Float32Array, hN: Float32Array, hi = 0, ji = 0;
 function prepareEq() {
   for (const b of EV) {
     const t = gl.createTexture()!; eqT.push(t); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -108,16 +110,8 @@ function prepareEq() {
 function prepare() {
   if (!eqT.length) prepareEq();
   P = plan();
-  // HEADING = S(t), the zero-count wobble. N(t), the zeros up to height t, is theta(t)/pi + 1 + S(t): theta/pi is the smooth staircase, S(t) = (1/pi) arg zeta(1/2 + it) is what is left over,
-  // stepping +1 at each zero and drifting down between them, always hovering about 0 (the hypothesis keeps it small). Along the camera's path S = (zeros passed) - theta(t)/pi - 1.
-  // Band-passed (6 s minus 30 s one-pole lowpasses, so it has no bias), scaled by its own slow RMS, mapped to at most 40 degrees and slew-limited to 5 degrees a second.
-  hd = new Float32Array(P.kf.length);
-  { const dt = ST / 4, a1 = 1 - Math.exp(-dt / 6), a3 = 1 - Math.exp(-dt / 30), a2 = a3, lim = 5 * Math.PI / 180 * dt; let l1 = 0, l3 = 0, am = .02, h = 0;
-    for (let i = 0; i < hd.length; i++) {
-      const tc = camT(P, i * dt), S = tc < 10 ? 0 : Math.floor(P.kf[i]) - theta(tc) / Math.PI - 1;
-      l1 += (S - l1) * a1; l3 += (S - l3) * a3; const b = l1 - l3; am += (Math.abs(b) - am) * a2;
-      h += Math.max(-lim, Math.min(lim, Math.max(-1, Math.min(1, b / (.7 * am + .005))) * .7 - h)); hd[i] = h;
-    } }
+  // the camera's flight and the zero snaps, worked out once (cam.ts)
+  { const f = buildPath(P); CP = f.CP; NP = f.n; SN = f.EV; }
   hT = Float32Array.from(P.hits, x => x.s * ST); hV = Float32Array.from(P.hits, x => Math.min(1, x.a * 1.4) * gate(x.s / 16)); hN = Float32Array.from(P.hits, x => x.n);
 }
 /** Draw the frame for audio time T (seconds). */
@@ -134,39 +128,48 @@ function draw(T: number, n: number, fade = 1) {
   let ee = ei; while (ee + 1 < EV.length && EV[ee + 1] * B16 <= T) ee++;
   if (ee != ei) { ei = ee; gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, eqT[ei]); gl.activeTexture(gl.TEXTURE0); }
   if (li != li0) tkT = T + .1; // (the ticker's upload waits a few frames after the panel's: no frame does both)
-  const hi2 = Math.min(NS * 4 - 1, T / ST * 4), h0 = hd[hi2 | 0], yaw = h0 + (hd[(hi2 | 0) + 1] - h0) * (hi2 % 1); // heading: S(t), see prepare()
-  // ---- THE CAMERA IS UNTETHERED: it floats, with no route. Altitude is the drone's own waves (the three lowest zeros' cosines, at the slow pace of ln x), the drift in sigma
-  // follows the heading (S) and two slow sines, the height t wanders a few units about the newest zero; a pull towards the critical line and down between the pits swells at each
-  // changeup and holds through the climax, so it always comes back to visit the line and its zeros. Everything is a slow smooth function of T: no snapping.
-  let pl = 0; for (let q = 0; q < LT.length; q++) { const x = (T - LT[q]) / 2.2; pl = Math.max(pl, Math.exp(-x * x)); }
-  if (bar >= SEC.climax) pl = Math.max(pl, .85 * Math.min(1, (bar - SEC.climax) / 1.5) * Math.min(1, Math.max(0, (SEC.outro + 1 - bar) / 1.5)));
-  const u = Math.LN2 + .0075 * T, yd = .5 * Math.cos(P.G[0] * u) + .3 * Math.cos(P.G[1] * u) + .2 * Math.cos(P.G[2] * u);
-  const cy = 2.1 + 1.1 * yd + .3 * Math.sin(.05 * T), cyy = cy + (1 - cy) * pl * .8, cx = Math.max(-1.5, Math.min(1.5, -2.4 * yaw + .9 * Math.sin(.11 * T + .5) + .4 * Math.sin(.27 * T))) * (1 - pl);
-  const tw = tc + (5 * Math.sin(.043 * T) + 3 * Math.sin(.071 * T + 1)) * (1 - pl), pitch = Math.max(.12, Math.min(.45, .2 + .14 * (cyy - 1.2)));
-  if (!tk || T > tkT + .25) { tkT = T; tk = 1; const k = Math.max(1, ji); rho(k, P.G[k - 1], sd > 0 ? -1 : 1, .5 + cx, tw - 3.2, yaw); if (DEBUG) { const er = gl.getError(); if (er) throw new Error("GL error " + er); } }
+  // ---- THE CAMERA IS A FREE BODY (cam.ts): position and frame read back from the flight worked out at load; no horizon, no up. It tumbles about all three of its axes, flying wherever it faces.
+  const qi = Math.min(NP - 2, T * R30), j9 = (qi | 0) * 9, fr = qi % 1, cl = (o: number) => CP[j9 + o] + (CP[j9 + 9 + o] - CP[j9 + o]) * fr;
+  const cX = cl(0), cY = cl(1), ct = cl(2); let fx = cl(3), fy = cl(4), fz = cl(5), ux = cl(6), uy = cl(7), uz = cl(8);
+  { const l = Math.hypot(fx, fy, fz); fx /= l; fy /= l; fz /= l; const k = ux * fx + uy * fy + uz * fz; ux -= k * fx; uy -= k * fy; uz -= k * fz; const q = Math.hypot(ux, uy, uz); ux /= q; uy /= q; uz /= q; }
+  const rx = uy * fz - uz * fy, ry = uz * fx - ux * fz, rz = ux * fy - uy * fx;
+  // the snaps: each new zero (rate-limited) and each close pass over a pit; the last 8 feed the shader's rings, the last 2 get a tag pinned to the pit (at the screen's edge, pointing toward it, if it is off screen)
+  while (si + 1 < SN.length && SN[si + 1][0] <= T) { si++; if (T - SN[si][0] < .3) { const e = SN[si], sl = tagN++ & 1; tagEv[sl] = si; (sl ? tagB : tagA)([[`ρ_{${e[2]}} = ½ + ${e[1].toFixed(4)}i`, 8, 24, 21]], -1); } }
+  for (let q = 0; q < 8; q++) { const e = si - q >= 0 ? SN[si - q] : null, ag = e ? T - e[0] : 9; UN[q * 4] = e ? e[1] - ct : 0; UN[q * 4 + 1] = ag < 2.5 ? ag : -1; UN[q * 4 + 2] = e ? e[3] : 0; }
+  for (let s = 0; s < 2; s++) {
+    const e = tagEv[s] >= 0 ? SN[tagEv[s]] : null, ag = e ? T - e[0] : 9; UT[s * 4 + 2] = -1;
+    if (e && ag >= 0 && ag < 1.7) {
+      const dx = -cX, dy = PIT + .35 - cY, dz = e[1] - ct, xx = dx * rx + dy * ry + dz * rz, yy = dx * ux + dy * uy + dz * uz, zz = dx * fx + dy * fy + dz * fz;
+      let sx = zz > .05 ? 1.15 * xx / zz : xx * 99, sy = zz > .05 ? 1.15 * yy / zz : yy * 99;
+      const mm = Math.max(Math.abs(sx) / .3, Math.abs(sy) / .34, 1); sx /= mm; sy /= mm; // off screen: held at the edge, in its direction
+      UT[s * 4] = .5 + sx; UT[s * 4 + 1] = .5 + sy; UT[s * 4 + 2] = ag; UT[s * 4 + 3] = e[3];
+    }
+  }
+  if (!tk || T > tkT + .25) { tkT = T; tk = 1; let nzc = 0; for (let a = 0, b = P.G.length; a < b;) { const mid = (a + b) >> 1; if (P.G[mid] <= ct) a = mid + 1; else b = mid; nzc = a; }
+    const k = Math.max(1, ji); rho(sd > 0 ? -1 : 1, .5 + cX + .5 - .5, ct, ct < 10 ? 0 : nzc - theta(ct) / Math.PI - 1, Math.atan2(ry, uy) * 57.3, k, P.G[k - 1]); if (DEBUG) { const er = gl.getError(); if (er) throw new Error("GL error " + er); } }
   const qa = T - Math.max(tl, ci < 0 ? 0 : EQ[ci][0] * B16);
   const Kc = P.kf[Math.min(NS * 4, T / ST * 4 | 0)];
   while (mi + 1 < MODES.length && MODES[mi + 1][0] * B16 <= T) mi++;
   const ma = T - MODES[mi][0] * B16, look = ma < .4 && (ma * 18 | 0) & 1 ? MODES[Math.max(0, mi - 1)][1] : MODES[mi][1];
   const kick = bar >= 36 && bar < SEC.outro && !(bar >= SEC.brk && bar < SEC.climax - 4);
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, ZW, ZH); gl.useProgram(field);
-  gl.uniform3f(fC, tw, Math.ceil((tw + 24) / 4) + 14, 0); gl.uniform2f(fS, ZW, ZH); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.uniform3f(fC, ct, Math.ceil((Math.abs(ct) + 14) / 4) + 14, cX + .5); gl.uniform2f(fS, ZW, ZH); gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, n, n); gl.useProgram(view);
   gl.uniform2f(vR, n, n);
   gl.uniform4f(vA, T, tc, fade, kick ? T % beat : -1);
-  gl.uniform4f(vH, hage, hV[hi] || 0, hN[hi] || 0, Math.max(mi ? .9 * Math.exp(-ma / .25) : 0, li > 0 ? .9 * Math.exp(-(T - tl) / .25) : 0, bar >= SEC.outro ? .5 : bar >= SEC.climax || bar >= SEC.brk && bar < SEC.climax - 4 ? .25 : 0)); gl.uniform4f(vM, look, 0, yaw, 0);
+  gl.uniform4f(vH, hage, hV[hi] || 0, hN[hi] || 0, Math.max(mi ? .9 * Math.exp(-ma / .25) : 0, li > 0 ? .9 * Math.exp(-(T - tl) / .25) : 0, bar >= SEC.outro ? .5 : bar >= SEC.climax || bar >= SEC.brk && bar < SEC.climax - 4 ? .25 : 0)); gl.uniform4f(vM, look, 0, 0, 0);
   { // the panel's size is the text's: crop [cw, y0, y1] px of its 1024x256 canvas, scaled so the type is half what it was (the centred one 60%); the ticker opposite
     const [cw, y0, y1] = eqC[Math.max(ei, 0)] || [1024, 0, 256], sc = (sd ? .37 : .59) / 1024, w = cw * sc, hh = (y1 - y0) * sc, tw2 = .3, th = .075;
     gl.uniform4f(vL, sd < 0 ? .03 : sd ? .97 - w : (1 - w) / 2, row == 1 ? .965 - hh : row ? .5 - hh / 2 : .035, w, hh); gl.uniform4f(vCr, cw / 1024, 1 - y1 / 256, 1 - y0 / 256, 0);
     gl.uniform4f(vK, sd > 0 ? .03 : .97 - tw2, row == 1 ? .035 : .965 - th, tw2, th);
   }
-  gl.uniform4f(vP, cx, cyy, 0, pitch);
+  gl.uniform4f(vP, cX, cY, 0, 0); gl.uniform3f(vD, fx, fy, fz); gl.uniform3f(vW, ux, uy, uz); gl.uniform4fv(vN, UN); gl.uniform4fv(vTg, UT);
   gl.uniform4f(vQ, qa, ji ? jage : 99, Kc < 8 ? Math.max(1, Math.floor(Kc)) : 0, Math.min(1, Math.max(0, (bar - SEC.climax + .5) * .5)) * Math.min(1, Math.max(0, (SEC.outro + .5 - bar) * .5)));
-  gl.uniform4f(vJ, jage, ji ? P.G[ji - 1] - tw : 0, Kc * .011, Math.min(1, Kc / 8) * Math.min(1, Math.max(0, 1 - (bar - SEC.outro) / 9))); // (the palette follows the zero count the music uses: hues join one per zero, drain as they leave)
+  gl.uniform4f(vJ, jage, 0, Kc * .011, Math.min(1, Kc / 8) * Math.min(1, Math.max(0, 1 - (bar - SEC.outro) / 9))); // (the palette follows the zero count the music uses: hues join one per zero, drain as they leave)
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 let size = 1080;
-const reset = () => { hi = ji = mi = tkT = tk = 0; ci = li = ei = -1; };
+const reset = () => { hi = ji = mi = tkT = tk = tagN = 0; ci = li = ei = si = -1; tagEv[0] = tagEv[1] = -1; };
 
 // ---------- the show ----------
 const pause = () => new Promise<void>(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
