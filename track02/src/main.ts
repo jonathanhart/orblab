@@ -1,7 +1,7 @@
 // Track 02: setup > loading (zeros, then the sum, then the sound) > title card > the piece > credits > DOS.
 // The picture is two GPU passes per frame and nothing else: a small float texture of zeta(s) over the window ahead of the camera (field.glsl),
 // then the landscape (view.glsl). The JS per frame sets a dozen uniforms from precomputed arrays; it allocates nothing.
-import { zeros } from "./zeta";
+import { zeros, theta } from "./zeta";
 import { plan, synth, camT, SR, ST, DUR, NS, LAYOUT, type Plan } from "./music";
 import FIELD from "./field.glsl";
 import VIEW from "./view.glsl";
@@ -59,8 +59,8 @@ const text2d = (w: number, hh: number, unit: number) => {
     gl.activeTexture(gl.TEXTURE0 + unit); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.activeTexture(gl.TEXTURE0);
   };
 };
-const eqs = text2d(1024, 256, 1), tick = text2d(512, 64, 2);
-const rho = (k: number, g: number, al: number) => tick([[`ρ_{${k}} = ½ + ${g.toFixed(6)}i`, 8, 46, 40]], al);
+const eqs = text2d(1024, 256, 1), tick = text2d(512, 96, 2);
+const rho = (k: number, g: number, al: number) => tick([[`ρ_{${k}} = ½ + ${g.toFixed(6)}i`, 8, 40, 34], [`S = ${(k - theta(g) / Math.PI - 1).toFixed(3)}   heading ${(hd[Math.min(hd.length - 1, P.join[k - 1] / ST * 4 | 0)] * 57.3).toFixed(0)}°`, 8, 86, 34]], al);
 // [bar, lines]: each equation appears when its idea is heard
 const EQ: [number, [string, number, number, number][]][] = [
   [0.7, [["ζ(s) = Σ n^{−s}", 20, 150, 110]]],
@@ -68,6 +68,7 @@ const EQ: [number, [string, number, number, number][]][] = [
   [6, [["Re(s) = ½", 20, 100, 100], ["ρ = ½ + iγ,  ζ(ρ) = 0", 20, 215, 90]]],
   [9, [["ψ(x) = x − Σ x^{ρ}/ρ − log 2π − ½ log(1 − x^{−2})", 10, 100, 54], ["−Σ cos(γ ln x)  →  spikes at x = p^{k}", 10, 205, 70]]],
   [16, [["−Σ cos(γ ln x) ≈ Λ(x)/√x", 20, 110, 90], ["Λ(p^{k}) = ln p", 20, 225, 80]]],
+  [24, [["N(t) = θ(t)/π + 1 + S(t)", 14, 110, 78], ["heading ∝ S(t) = (1/π) arg ζ(½ + it)", 14, 225, 48]]],
   [28, [["Z(t) = e^{iθ(t)} ζ(½ + it)", 20, 110, 90], ["Z(γ) = 0", 20, 225, 90]]],
   [40, [["x = 2 + 4·bar + step", 20, 110, 90], ["a hit where −Σ cos(γ ln x) > ½", 20, 225, 80]]],
   [44, [["ζ(½ + iγ) = 0", 20, 150, 110]]],
@@ -79,10 +80,20 @@ const MODES = [[0, 0], [6, 1], [9, 2], [20, 1], [28, 0], [34, 2], [40, 1], [44, 
 let ci = -1, tk = 0, mi = 0, li = -1;
 
 // ---------- the piece's data, built at load ----------
-let P: Plan, hT: Float32Array, hV: Float32Array, hN: Float32Array, hi = 0, ji = 0;
+let P: Plan, hd: Float32Array, hT: Float32Array, hV: Float32Array, hN: Float32Array, hi = 0, ji = 0;
 const gate = (s: number) => Math.min(1, Math.max(0, (s / 16 - 3) / 5));
 function prepare() {
   P = plan(zeros(1000));
+  // HEADING = S(t), the zero-count wobble. N(t), the zeros up to height t, is theta(t)/pi + 1 + S(t): theta/pi is the smooth staircase, S(t) = (1/pi) arg zeta(1/2 + it) is what is left over,
+  // stepping +1 at each zero and drifting down between them, always hovering about 0 (the hypothesis keeps it small). Along the camera's path S = (zeros passed) - theta(t)/pi - 1.
+  // Band-passed (6 s minus 30 s one-pole lowpasses, so it has no bias), scaled by its own slow RMS, mapped to at most 40 degrees and slew-limited to 5 degrees a second.
+  hd = new Float32Array(P.kf.length);
+  { const dt = ST / 4, a1 = 1 - Math.exp(-dt / 6), a3 = 1 - Math.exp(-dt / 30), a2 = a3, lim = 5 * Math.PI / 180 * dt; let l1 = 0, l3 = 0, am = .02, h = 0;
+    for (let i = 0; i < hd.length; i++) {
+      const tc = camT(P, i * dt), S = tc < 10 ? 0 : Math.floor(P.kf[i]) - theta(tc) / Math.PI - 1;
+      l1 += (S - l1) * a1; l3 += (S - l3) * a3; const b = l1 - l3; am += (Math.abs(b) - am) * a2;
+      h += Math.max(-lim, Math.min(lim, Math.max(-1, Math.min(1, b / (.7 * am + .005))) * .7 - h)); hd[i] = h;
+    } }
   hT = Float32Array.from(P.hits, x => x.s * ST); hV = Float32Array.from(P.hits, x => Math.min(1, x.a * 1.4) * gate(x.s)); hN = Float32Array.from(P.hits, x => x.n);
 }
 /** Draw the frame for audio time T (seconds). */
@@ -98,7 +109,8 @@ function draw(T: number, n: number, fade = 1) {
   const [lb, sd, row] = LAYOUT[Math.max(li, 0)], W = sd ? .74 : .98, ts = sd || -1, tl = li < 0 ? 0 : lb * 16 * ST;
   if (ci >= 0 && (ci != ci0 || li != li0)) eqs(EQ[ci][1], sd);
   if (ji && (ji != tk || li != li0)) { tk = ji; rho(ji, P.G[ji - 1], -ts); }
-  const lean = (li > 0 ? -LAYOUT[li - 1][1] : 0) + (-sd - (li > 0 ? -LAYOUT[li - 1][1] : 0)) * (1 - Math.exp(-(T - tl) * 4));
+  const lean = (li > 0 ? -LAYOUT[li - 1][1] : 0) + (-sd - (li > 0 ? -LAYOUT[li - 1][1] : 0)) * (1 - Math.exp(-(T - tl) * .6)); // eases over a few seconds
+  const hi2 = Math.min(NS * 4 - 1, T / ST * 4), h0 = hd[hi2 | 0], yaw = h0 + (hd[(hi2 | 0) + 1] - h0) * (hi2 % 1) + .06 * lean; // heading: S(t), see prepare()
   const qa = T - Math.max(tl, ci < 0 ? 0 : EQ[ci][0] * 16 * ST);
   const Kc = P.kf[Math.min(NS * 4, T / ST * 4 | 0)];
   while (mi + 1 < MODES.length && MODES[mi + 1][0] * 16 * ST <= T) mi++;
@@ -109,7 +121,7 @@ function draw(T: number, n: number, fade = 1) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, n, n); gl.useProgram(view);
   gl.uniform2f(vR, n, n);
   gl.uniform4f(vA, T, tc, fade, kick ? T % beat : -1);
-  gl.uniform4f(vH, hage, hV[hi] || 0, hN[hi] || 0, Math.max(mi ? .9 * Math.exp(-ma / .25) : 0, li > 0 ? .9 * Math.exp(-(T - tl) / .25) : 0, bar >= 52 ? .5 : bar >= 44 || bar >= 32 && bar < 40 ? .25 : 0)); gl.uniform4f(vM, look, lean, 0, 0);
+  gl.uniform4f(vH, hage, hV[hi] || 0, hN[hi] || 0, Math.max(mi ? .9 * Math.exp(-ma / .25) : 0, li > 0 ? .9 * Math.exp(-(T - tl) / .25) : 0, bar >= 52 ? .5 : bar >= 44 || bar >= 32 && bar < 40 ? .25 : 0)); gl.uniform4f(vM, look, lean, yaw, 0);
   gl.uniform4f(vL, sd < 0 ? .03 : sd ? .97 - W : (1 - W) / 2, row == 1 ? .965 - W / 4 : row ? .5 - W / 8 : .12, W, 0); gl.uniform4f(vK, ts > 0 ? .46 : .04, row == 1 ? .03 : .9, 0, 0);
   gl.uniform4f(vQ, qa, ji ? jage : 99, Kc < 8 ? Math.max(1, Math.floor(Kc)) : 0, Math.min(1, Math.max(0, (bar - 43.5) * .5)) * Math.min(1, Math.max(0, (52.5 - bar) * .5)));
   gl.uniform4f(vJ, jage, ji ? P.G[ji - 1] - tc : 0, Kc * .011, Math.min(1, Kc / 8) * Math.min(1, Math.max(0, 1 - (bar - 52) / 3.5))); // (the palette follows the zero count the music uses: hues join one per zero, drain as they leave)

@@ -55,11 +55,12 @@ void main(){
   //X float M=uM.x;
   float T=uA.x,g=max(uH.y*exp(-uH.x/.16),uH.w),bk=uA.w<0.?0.:exp(-uA.w/.14);
   float row=floor(uv.y*18.),blk=step(.55,hs(row*3.+uH.z+floor(T*3.)));
-  uv.x+=(hs(row+uH.z*7.)-.5)*.4*g*blk+uM.y*.1;
-  float roll=.06*sin(T*.37)+uM.y*.07+(hs(uH.z)-.5)*.3*g*g,cr=cos(roll),sr=sin(roll);
+  uv.x+=(hs(row+uH.z*7.)-.5)*.4*g*blk;
+  float roll=.05*sin(T*.13+.7)+.02*sin(T*.29),cr=cos(roll),sr=sin(roll);
   uv=vec2(uv.x*cr-uv.y*sr,uv.x*sr+uv.y*cr);
-  vec3 ro=vec3(.55*sin(T*.21)+(hs(uH.z+2.)-.5)*.3*g,1.15-.22*bk,-3.2),rd=normalize(vec3(uv,1.15+.5*g*g));
+  vec3 ro=vec3(.55*sin(T*.21),1.15,-3.2),rd=normalize(vec3(uv,1.15));
   float cp=cos(.2),sp=sin(.2);rd=vec3(rd.x,rd.y*cp-rd.z*sp,rd.y*sp+rd.z*cp);
+  float cy=cos(uM.z),sy=sin(uM.z);rd=vec3(rd.x*cy+rd.z*sy,rd.y,rd.z*cy-rd.x*sy);vec3 o=ro-vec3(0,0,5);ro=vec3(o.x*cy+o.z*sy,ro.y,5.+o.z*cy-o.x*sy); // the camera swings round a point up the line, always looking at it: the landscape sweeps across the screen both ways
   float tt=.2;vec3 p;
   for(int i=0;i<72;i++){p=ro+rd*tt;float d=p.y-H(p.xz);if(d<.003*tt||tt>24.)break;tt+=max(.02,d*.5);}
   vec3 c,S=sk(rd,T,g,bk*.7+exp(-uJ.x*3.)*.6,WH,SA);
@@ -87,9 +88,9 @@ void main(){
   c*=1.-.3*dot(uv,uv);
   vec2 sc=gl_FragCoord.xy/uRes;
   // the equations: a dark terminal panel over the top of the picture, the text typed on with a block cursor, split in colour and torn in rows on every hit
-  vec2 e=vec2((sc.x-uL.x)/uL.z,(sc.y-uL.y)/(uL.z*.25)),f=vec2((sc.x-uK.x)/.5,(sc.y-uK.y)/.0625);
+  vec2 e=vec2((sc.x-uL.x)/uL.z,(sc.y-uL.y)/(uL.z*.25)),f=vec2((sc.x-uK.x)/.5,(sc.y-uK.y)/.09375);
   c*=1.-.75*step(uL.x-.02,sc.x)*step(sc.x,uL.x+uL.z+.02)*step(uL.y-.02,sc.y)*step(sc.y,uL.y+uL.z*.25+.02);
-  c*=1.-.75*step(uK.x-.01,sc.x)*step(sc.x,uK.x+.51)*step(uK.y-.01,sc.y)*step(sc.y,uK.y+.0725);
+  c*=1.-.75*step(uK.x-.01,sc.x)*step(sc.x,uK.x+.51)*step(uK.y-.01,sc.y)*step(sc.y,uK.y+.105);
   float rw=floor(e.y*14.),tr=step(.5,hs(rw+uH.z))*(hs(rw*5.+uH.z)-.5)*.1*g,rv=uQ.x*1.5,dd=.002+.02*g+.05*exp(-uQ.x*4.);
   e.x+=tr;
   vec3 te=vec3(0);
