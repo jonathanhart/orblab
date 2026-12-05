@@ -320,6 +320,8 @@ export function* play() {
   return notes;
 }
 export const tickNow = () => k;
+//#site // Read-only views of the sequencer for the equation overlay (eq.ts): the step just fired, the bass degree, the chord's last notes.
+//#site export const liveStep = () => SEQ.stepN, liveDeg = () => SEQ.bassDeg, liveKeys = () => SEQ.keysNote;
 
 /** The live flashes into the data texture, two texels each: the box centre in view space with its axis, then age, strength, 1. */
 function flashes(t: number) {

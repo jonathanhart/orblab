@@ -8,6 +8,7 @@
 // `audio` is part of `check`: it compares the page's audio with the reference stand-in synth WAV.
 import { mkdir } from "node:fs/promises";
 
+const SP = process.env.SERVE_PORT ?? 4321, LP = +(process.env.LISTEN_PORT ?? 4322); // SERVE_PORT / LISTEN_PORT: a second checkout can verify beside the first (serve.ts: PORT)
 const stamp = Date.now(); // tells this run's page from any older tab still posting
 const dir = import.meta.dir, root = `${dir}/..`, out = `${dir}/verify`;
 const mode = Bun.argv[2] ?? "check", args = Bun.argv[3] ?? "15,45,75";
@@ -21,7 +22,7 @@ const frames = mode === "frames" ? args.split("@")[0].split(",") : [];
 
 const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
 const server = Bun.serve({
-  hostname: "127.0.0.1", port: 4322,
+  hostname: "127.0.0.1", port: LP,
   async fetch(req) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
@@ -46,7 +47,7 @@ const server = Bun.serve({
 });
 
 // PAGE=site: the site build's debug page (demo/dist/track01.site.debug.html); QS=drag=0.6,-0.2 adds query parameters (the page reads them in debug builds only).
-const page = `http://127.0.0.1:4321/demo/dist/track01.${process.env.PAGE == "site" ? "site." : ""}debug.html?r=${stamp}${process.env.QS ? "&" + process.env.QS : ""}#${mode === "frames" ? "frames=" + args : mode === "run" ? "run=" + (Bun.argv[3] ?? "480") : mode}`;
+const page = `http://127.0.0.1:${SP}/demo/dist/track01.${process.env.PAGE == "site" ? "site." : ""}debug.html?r=${stamp}&lp=${LP}${process.env.QS ? "&" + process.env.QS : ""}#${mode === "frames" ? "frames=" + args : mode === "run" ? "run=" + (Bun.argv[3] ?? "480") : mode}`;
 // HEADLESS=1: a separate headless Chrome with its own profile (never touches your windows); handy for timing, since a background tab is throttled.
 const prof = `/private/tmp/orblab-verify-profile-${Date.now()}`;
 let headless: ReturnType<typeof Bun.spawn> | undefined; // the headless Chrome, killed when the run ends
