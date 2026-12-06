@@ -170,9 +170,10 @@ if (DEBUG && hs.length > 1 && !hs.startsWith("#record")) {
   console.log(`synja · mandelbrot meets julia · seed ${SEED} (play it again: ?seed=${SEED})`);
   // the clock never wraps: the dance goes on for ever
   // the audio clock is the clock: the synth is rendered a quarter second at a time, up to a second ahead, and the picture follows what is heard.
-  // Where the browser wants a click before it plays sound (synja.com), the piece waits on black for one.
+  // Sound is on by default: the piece starts at once, and the music with it where the browser allows (the app window does). Where it wants a
+  // touch first (synja.com), the picture runs on its own and the music joins, in step, at the first touch, drag, key or the sound button.
   // The synth runs in a worker; each quarter second it sends back is queued to play at its exact place, about a second ahead.
-  const ctx = new AudioContext({ sampleRate: SR }), hint = document.getElementById("h")!, wk = new Worker(URL.createObjectURL(new Blob([WORKER])));
+  const ctx = new AudioContext({ sampleRate: SR }), btn = document.getElementById("m")!, master = ctx.createGain(), wk = new Worker(URL.createObjectURL(new Blob([WORKER])));
   let from = 0, gen = 0, base = 0, k = 0, asked = 0, srcs: AudioBufferSourceNode[] = [];
   const restart = (f: number) => { for (const n of srcs) n.stop(); srcs = []; from = f; setLightFrom(f); gen++; base = ctx.currentTime + .5; k = 0; asked = 0; wk.postMessage({ from: f, gen, seed: SEED }); };
   wk.onmessage = e => { const m = e.data; if (m.gen != gen) return;
@@ -180,10 +181,17 @@ if (DEBUG && hs.length > 1 && !hs.startsWith("#record")) {
     // a quarter second that arrives late (the worker still warming up) would start at once, on top of the next ones: a loud scrape. So
     // if it is late, the whole schedule (and the picture with it) waits for it instead
     if (base + k * CH < ctx.currentTime + .03) base = ctx.currentTime + .08 - k * CH;
-    const n = ctx.createBufferSource(); n.buffer = b; n.connect(ctx.destination); if (DEBUG && tap) n.connect(tap); n.start(base + k * CH); k++;
+    const n = ctx.createBufferSource(); n.buffer = b; n.connect(master); if (DEBUG && tap) n.connect(tap); n.start(base + k * CH); k++;
     srcs.push(n); n.onended = () => { const i = srcs.indexOf(n); if (i >= 0) srcs.splice(i, 1); };
   };
   const pump = () => { while (base + asked * CH < ctx.currentTime + 1.2) { wk.postMessage({ more: 1 }); asked++; } };
+  master.connect(ctx.destination);
+  // the sound button (top right) and m: mute and unmute, gliding (no click); remembered for next time
+  let muted = false; try { muted = localStorage.getItem("synja-muted") == "1"; } catch {}
+  const show = () => { btn.textContent = ctx.state != "running" ? "♪ tap for sound" : muted ? "♪ off" : "♪ on"; btn.title = muted ? "unmute (m)" : "mute (m)"; };
+  const setMute = (m: boolean) => { muted = m; master.gain.setTargetAtTime(m ? 0 : 1, ctx.currentTime, .03); try { localStorage.setItem("synja-muted", m ? "1" : "0"); } catch {} show(); };
+  master.gain.value = muted ? 0 : 1;
+  const p0 = performance.now(); // the picture's own clock, until the music joins
   restart(0);
   let started = false;
   // #record=<s> (debug): the page's own audio, exactly as it plays (worker, scheduling and all), captured raw and posted as float PCM
@@ -193,10 +201,11 @@ if (DEBUG && hs.length > 1 && !hs.startsWith("#record")) {
     sp.onaudioprocess = e => { const a = e.inputBuffer.getChannelData(0), b = e.inputBuffer.getChannelData(1); for (let i = 0; i < a.length; i++) pcm.push(a[i], b[i]);
       if (pcm.length >= secs * SR * 2) { sp.onaudioprocess = null; fetch("http://127.0.0.1:4322/wav", { method: "POST", body: new Float32Array(pcm).buffer }).then(() => fetch("http://127.0.0.1:4322/perf", { method: "POST", body: JSON.stringify({ recorded: pcm.length / 2 / SR }) })); } };
   }
-  const go = () => { if (ctx.state == "running") { if (!started) { started = true; hint.hidden = true; restart(0); } pump(); }
-    const T = started ? Math.max(0, ctx.currentTime - base + from) : 0; draw(T, size); if (clock) document.title = T.toFixed(1); requestAnimationFrame(go); }; go();
-  const wake = () => { if (ctx.state != "running") ctx.resume(); };
-  addEventListener("pointerdown", wake);
+  const go = () => { if (ctx.state == "running") { if (!started) { started = true; restart((performance.now() - p0) / 1000 + .5); show(); } pump(); } // the music joins where the picture is
+    const T = started ? Math.max(0, ctx.currentTime - base + from) : (performance.now() - p0) / 1000; draw(T, size); if (clock) document.title = T.toFixed(1); requestAnimationFrame(go); }; go();
+  const wake = () => { if (ctx.state != "running") ctx.resume().then(show); };
+  addEventListener("pointerdown", wake); wake(); show(); // try at once: where autoplay is allowed, sound starts with the picture
+  btn.addEventListener("pointerdown", e => { e.stopPropagation(); if (ctx.state != "running") { ctx.resume().then(show); if (muted) setMute(false); } else setMute(!muted); });
   let held = -1, px = 0, py = 0, last = performance.now();
   cv.addEventListener("pointerdown", e => { held = e.pointerId; px = e.clientX; py = e.clientY; cv.setPointerCapture(e.pointerId); });
   // drag sideways to turn it, up and down to pitch the plane away from you (tilt it like a table you lean over)
@@ -207,5 +216,6 @@ if (DEBUG && hs.length > 1 && !hs.startsWith("#record")) {
   const ease = () => { const now = performance.now(), k = held < 0 ? Math.exp(-(now - last) / 900) : 1; last = now; drag.a *= k; drag.p *= k; requestAnimationFrame(ease); }; ease(); // let go: it drifts home
   addEventListener("keydown", e => { wake();
     if (e.key == "i" && started) restart(36); // i: straight to the kiss at c = i, music and all
+    if (e.key == "m") setMute(!muted);
     if (e.key == "Escape") console.log("T3QUIT"); }); // Esc: the executable closes its window
 }
