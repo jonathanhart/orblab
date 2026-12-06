@@ -36,7 +36,7 @@ At the DOS prompt after the credits, try `RIEMANN`, `ZETA 0.5+14.1347I` and `WHY
 
 The music is synthesized live from the same math: the Mandelbrot voice plays the orbit of the doorway's c, the Julia voice the orbit of a point beside it, as far away as the view is wide. Diving, the two shadow each other longer and longer; at the kiss they sing in unison. Every launch is a new journey (a random seed picks the opening walk, the tour, the colours and the melodies); `?seed=N` replays one, and `?seed=0` is the canonical journey of the video.
 
-Play it at **[synja.com/03](https://synja.com/03/)** (click to dive; press i for the kiss), watch the [video](https://media.synja.com/03/mandelbrot-meets-julia-1080p.mp4), or run the release: `track03/dist/TRACK03` (macOS and Google Chrome, 13,093 bytes, endless; Esc to leave). Downloading it? Take TRACK03.zip from the [release](https://github.com/jonathanhart/orblab/releases/tag/track-03) and double-click the TRACK03.command inside (first time: right-click, Open).
+Play it at **[synja.com](https://synja.com/)** (the homepage opens straight into it; click to dive; press i for the kiss), watch the [video](https://media.synja.com/03/mandelbrot-meets-julia-1080p.mp4), or run the release: `track03/dist/TRACK03` (macOS and Google Chrome, 13,608 bytes, endless; Esc to leave). Downloading it? Take TRACK03.zip from the [release](https://github.com/jonathanhart/orblab/releases/tag/track-03) and double-click the TRACK03.command inside (first time: right-click, Open).
 
 ```sh
 track03/dist/TRACK03       # run it
