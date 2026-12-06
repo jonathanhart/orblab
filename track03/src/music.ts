@@ -42,10 +42,10 @@ export function melody(s: number, from = 0) {
   const T = from + s * STEP, w = where(T), fl = state(T), c: C = T < T0 ? fl.B.c0 : door(w.n), eps = .6 * Math.hypot(...fl.A.m);
   const k = Math.min(16, (s % 16) + 1), bar = Math.floor(s / 16), th = w.n * 1.3 + bar * .9 + (SEED % 1000) * .37; // where beside c the Julia voice's point sits: turned by the seed
   const vIn = w.intro * (T < T0 ? ss(1.5, 5, T) : 1), jIn = T < T0 ? ss(8, 12, T) : 1; // the Julia voice comes in as its set does
-  if (w.kiss > .5) { if (s % 2) return { m: -1, j: -1, am: 0, aj: 0 }; const m = pitch(orbit([0, 0], c, 17)[k], w.key, w.chord); return { m, j: m, am: .36, aj: .3 }; } // the kiss: in unison
+  if (w.kiss > .5) { if (s % 2) return { m: -1, j: -1, am: 0, aj: 0 }; const m = pitch(orbit([0, 0], c, 17)[k], w.key, w.chord); return { m, j: m, am: .22, aj: .18 }; } // the kiss: in unison
   if (s % (w.full + w.build > .5 ? 1 : 2)) return { m: -1, j: -1, am: 0, aj: 0 }; // 16ths on the dive and the plunge, 8ths otherwise
   const mo = orbit([0, 0], c, 17), jo = orbit([c[0] + eps * Math.cos(th), c[1] + eps * Math.sin(th)], c, 17);
-  return { m: pitch(mo[k], w.key, w.chord), j: pitch(jo[k], w.key, w.chord), am: .32 * vIn * (1 + .4 * w.build), aj: .26 * vIn * jIn * (1 + .4 * w.full) };
+  return { m: pitch(mo[k], w.key, w.chord), j: pitch(jo[k], w.key, w.chord), am: .32 * vIn, aj: .26 * vIn * jIn };
 }
 /** The kick on step s (0: none) and the boom (the kiss lands on one, the plunge on another): shared by the synth and the picture's pulse. */
 export function kick(s: number, from = 0) {
@@ -53,7 +53,7 @@ export function kick(s: number, from = 0) {
   const boom = T >= T0 && Math.abs(w.u - 9) < STEP / 2 ? 1 : T >= T0 && Math.abs(w.u - 10.5) < STEP / 2 ? .8 : 0;
   let k = 0;
   if (w.full > .5) k = beat ? 1 : 0;
-  else if (w.build > .5) k = w.u > 7 && beat ? .8 : w.u > 7.8 && s % 2 == 1 ? .5 : 0;
+  else if (w.build > .5) k = w.u > 7 && beat ? .55 : w.u > 7.8 && s % 2 == 1 ? .3 : 0; // the build lifts, it doesn't blast
   else if (w.brk > .5) k = beat ? .55 * Math.max(.35, 1 - (w.u - 15) / 3) : 0;
   else if (T > 3) k = b16 == 0 || b16 == 8 ? .35 * w.intro : 0;
   return { k, boom };
@@ -96,8 +96,8 @@ export class Synth {
     const pf = [0, 2, 4, 6].map(d => mtof(w.key + deg(w.chord + d)));
     if (pf[0] != this.padF[0]) { this.padOld = this.padF.length ? this.padF : pf; this.padF = pf; this.padX = 0; }
     const mel = melody(s, this.from), kiss = w.kiss > .5;
-    if (mel.m >= 0) this.note(0, mel.m, mel.am, kiss ? -.15 : -.35, kiss ? 1.1 : .55 + .3 * w.calm, kiss ? .7 : .4);
-    if (mel.j >= 0) this.note(1, mel.j, mel.aj, kiss ? .15 : .35, kiss ? 1.1 : .45 + .3 * w.calm, kiss ? .7 : .4);
+    if (mel.m >= 0) this.note(0, mel.m, mel.am, kiss ? -.15 : -.35, kiss ? 1.1 : .55 + .3 * w.calm, kiss ? .45 : .4);
+    if (mel.j >= 0) this.note(1, mel.j, mel.aj, kiss ? .15 : .35, kiss ? 1.1 : .45 + .3 * w.calm, kiss ? .45 : .4);
     // bass: a note per chord when calm, 8ths on the dive and the plunge (octaves on the off-beats in the plunge), halves in the breakdown
     const root = w.key - 12 + deg(w.chord);
     if (w.full > .5) { if (s % 2 == 0) this.note(2, root + (s % 4 == 2 ? 12 : 0), .5, 0, .22, 0); }
@@ -108,7 +108,7 @@ export class Synth {
     // drums
     const kk = kick(s, this.from); if (kk.k) this.note(3, 0, kk.k, 0, 0, 0); if (kk.boom) this.note(6, 0, kk.boom, 0, 0, .8 - .3 * (kk.boom < 1 ? 1 : 0));
     if (w.full > .5) { if (b16 == 4 || b16 == 12) this.note(4, 0, .55, 0, 0, .3); if (s % 2 == 1) this.note(5, 0, .3 + .15 * (s % 4 == 2 ? 1 : 0), .2, 0, 0); }
-    else if (w.build > .5) { this.note(5, 0, .08 + .25 * (w.u - 5) / 4, -.2, 0, 0); }
+    else if (w.build > .5) { this.note(5, 0, .06 + .1 * (w.u - 5) / 4, -.2, 0, 0); }
     else if (w.brk > .5) { if (s % 2 == 1) this.note(5, 0, .14, .2, 0, 0); }
     else if (T > 3) { if (s % 2 == 1) this.note(5, 0, .1 * w.intro, .2, 0, 0); } // calm: a soft pulse keeps it moving
   }
@@ -140,7 +140,7 @@ export class Synth {
       }
       // the pad: four saws per chord, two detuned, crossfading to a new chord over a second, through a lowpass that opens on the dive
       this.padX = Math.min(1, this.padX + dt);
-      const pv = (.16 * w.calm + .1 * w.build + .3 * w.kiss + .07 * w.full + .22 * w.brk) * w.intro;
+      const pv = (.16 * w.calm + .1 * w.build + .18 * w.kiss + .07 * w.full + .22 * w.brk) * w.intro;
       let px = 0; const nf = this.padF, of = this.padOld, gx = this.padX;
       for (let q = 0; q < 4 && nf.length; q++) {
         this.pad[q * 2] = (this.pad[q * 2] + nf[q] * 1.003 * dt) % 1; px += (2 * this.pad[q * 2] - 1) * gx;
@@ -167,7 +167,7 @@ export class Synth {
         const a = this.al[q], p = this.ap[q], y = a[p]; a[p] = wl + y * .5; wl = y - wl * .5; this.ap[q] = (p + 1) % a.length;
         const b = this.ar[q], pr = this.ap[2 + q], yr = b[pr]; b[pr] = wr + yr * .5; wr = yr - wr * .5; this.ap[2 + q] = (pr + 1) % b.length;
       }
-      L[j] = Math.tanh((l + wl * .45) * .55); R[j] = Math.tanh((r + wr * .45) * .55); // gentle: less drive, more room
+      L[j] = .4 * Math.tanh((l + wl * .45) * .55); R[j] = .4 * Math.tanh((r + wr * .45) * .55); // gentle: less drive, more room; the output at .4 (20% down, then half again)
     }
   }
 }

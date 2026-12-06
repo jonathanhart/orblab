@@ -98,7 +98,7 @@ export function draw(T: number, size: number) {
 let size = 1080;
 const fit = () => { size = Math.min(2160, Math.round(Math.min(innerWidth, innerHeight) * devicePixelRatio)); cv.width = cv.height = size; };
 const hs = location.hash;
-if (DEBUG && hs.length > 1) {
+if (DEBUG && hs.length > 1 && !hs.startsWith("#record")) {
   const LISTEN = "http://127.0.0.1:4322", post = (p: string, b: BodyInit) => fetch(LISTEN + p, { method: "POST", body: b });
   const px = new Uint8Array(4), sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
   const seed = (n: number) => { cv.width = cv.height = size = n; };
@@ -168,15 +168,25 @@ if (DEBUG && hs.length > 1) {
   // The synth runs in a worker; each quarter second it sends back is queued to play at its exact place, about a second ahead.
   const ctx = new AudioContext({ sampleRate: SR }), hint = document.getElementById("h")!, wk = new Worker(URL.createObjectURL(new Blob([WORKER])));
   let from = 0, gen = 0, base = 0, k = 0, asked = 0, srcs: AudioBufferSourceNode[] = [];
-  const restart = (f: number) => { for (const n of srcs) n.stop(); srcs = []; from = f; setLightFrom(f); gen++; base = ctx.currentTime + .3; k = 0; asked = 0; wk.postMessage({ from: f, gen, seed: SEED }); };
+  const restart = (f: number) => { for (const n of srcs) n.stop(); srcs = []; from = f; setLightFrom(f); gen++; base = ctx.currentTime + .5; k = 0; asked = 0; wk.postMessage({ from: f, gen, seed: SEED }); };
   wk.onmessage = e => { const m = e.data; if (m.gen != gen) return;
     const b = ctx.createBuffer(2, CHN, SR); b.copyToChannel(m.L, 0); b.copyToChannel(m.R, 1);
-    const n = ctx.createBufferSource(); n.buffer = b; n.connect(ctx.destination); n.start(base + k * CH); k++;
+    // a quarter second that arrives late (the worker still warming up) would start at once, on top of the next ones: a loud scrape. So
+    // if it is late, the whole schedule (and the picture with it) waits for it instead
+    if (base + k * CH < ctx.currentTime + .03) base = ctx.currentTime + .08 - k * CH;
+    const n = ctx.createBufferSource(); n.buffer = b; n.connect(ctx.destination); if (DEBUG && tap) n.connect(tap); n.start(base + k * CH); k++;
     srcs.push(n); n.onended = () => { const i = srcs.indexOf(n); if (i >= 0) srcs.splice(i, 1); };
   };
   const pump = () => { while (base + asked * CH < ctx.currentTime + 1.2) { wk.postMessage({ more: 1 }); asked++; } };
   restart(0);
   let started = false;
+  // #record=<s> (debug): the page's own audio, exactly as it plays (worker, scheduling and all), captured raw and posted as float PCM
+  let tap: AudioNode | undefined;
+  if (DEBUG && hs.startsWith("#record")) {
+    const secs = +hs.slice(8) || 4, sp = ctx.createScriptProcessor(4096, 2, 2), pcm: number[] = []; tap = sp; sp.connect(ctx.destination);
+    sp.onaudioprocess = e => { const a = e.inputBuffer.getChannelData(0), b = e.inputBuffer.getChannelData(1); for (let i = 0; i < a.length; i++) pcm.push(a[i], b[i]);
+      if (pcm.length >= secs * SR * 2) { sp.onaudioprocess = null; fetch("http://127.0.0.1:4322/wav", { method: "POST", body: new Float32Array(pcm).buffer }).then(() => fetch("http://127.0.0.1:4322/perf", { method: "POST", body: JSON.stringify({ recorded: pcm.length / 2 / SR }) })); } };
+  }
   const go = () => { if (ctx.state == "running") { if (!started) { started = true; hint.hidden = true; restart(0); } pump(); }
     const T = started ? Math.max(0, ctx.currentTime - base + from) : 0; draw(T, size); if (clock) document.title = T.toFixed(1); requestAnimationFrame(go); }; go();
   const wake = () => { if (ctx.state != "running") ctx.resume(); };

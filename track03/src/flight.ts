@@ -87,7 +87,7 @@ export const CYC = 28, T0 = 30; // a doorway's dance: 14 bars at 120 bpm
 export function dance(T: number): { A: Layer; B: Layer } {
   const n = Math.floor((T - T0) / CYC), u = T - T0 - n * CYC;
   const c = door(n), prev = door(n - 1), L = lamAt(c);
-  const ls = keys([[0, Math.log(1.5)], [1.5, Math.log(1.4)], [9, Math.log(2.5e-3)], [10.5, Math.log(1.6e-3)], [14, Math.log(2e-5)], [15, Math.log(1.6e-5)], [19.5, Math.log(4e-3)], [26, Math.log(1.5)], [CYC, Math.log(1.5)]], u);
+  const ls = keys([[0, Math.log(1.5)], [1.5, Math.log(1.4)], [9, Math.log(2.5e-3)], [10.5, Math.log(1.6e-3)], [14, Math.log(2e-5)], [15, Math.log(1.6e-5)], [20, Math.log(4e-3)], [23.5, Math.log(1.5)], [CYC, Math.log(1.5)]], u); // the rise reaches Julia's whole shape by 23.5
   // pulled all the way back, the view drifts to the middle of the whole set and holds there a breath; diving, it comes back onto the doorway
   // the drift is linear in the scale, so on screen it never moves faster than the zoom; the glide between doorways happens while all the
   // way out, where the view is held on the middle of the set anyway
@@ -95,9 +95,17 @@ export function dance(T: number): { A: Layer; B: Layer } {
   const m = polar(Math.exp(ls), T * .03 + ROT - RARG / LR * (Math.log(1.35) - ls)); // turning as it goes deeper, unwinding as it pulls back
   // zoom depth IS the Julia set (Tan Lei): wide, the Mandelbrot set; diving into c it dissolves into c's Julia set, the two woven round the
   // kiss; deep, only Julia; pulling back, Julia dissolves into Mandelbrot again. A function of the scale, so it can never jump
-  const jd = ss(Math.log(4e-3), Math.log(2.5e-4), ls);
+  // On the rise she stays: the Julia set pulls all the way out until her whole shape fills the screen (each doorway's Julia set is her own),
+  // holds there a breath, and only then, both whole, hands back to Mandelbrot (25.6 .. 27.6) for the glide to the next doorway
+  const jd = Math.max(ss(Math.log(4e-3), Math.log(2.5e-4), ls), ss(14.5, 15.5, u) * (1 - ss(25.6, 27.6, u)));
   const A: Layer = { centre: t, m, k: 0, c0: [0, 0], on: 1 - jd };
-  const B: Layer = { centre: [c[0] + L[0] * (t[0] - c[0]) - L[1] * (t[1] - c[1]), c[1] + L[0] * (t[1] - c[1]) + L[1] * (t[0] - c[0])], m: cmul(L, m), k: 1, c0: c, on: jd };
+  // her view: laid on Mandelbrot's by Tan Lei's lam while deep; rising, it eases onto her whole set (centre 0), linear in the scale so it
+  // never outruns the zoom
+  const wj = Math.max(0, Math.min(1, (Math.exp(ls) - .003) / (1.4 - .003))), bc: C = [c[0] + L[0] * (t[0] - c[0]) - L[1] * (t[1] - c[1]), c[1] + L[0] * (t[1] - c[1]) + L[1] * (t[0] - c[0])];
+  const bd = cmul(L, m), bw = polar(Math.exp(ls) * 1.1, Math.atan2(m[1], m[0]));
+  const ad = Math.atan2(bd[1], bd[0]); let aw = Math.atan2(bw[1], bw[0]); aw += Math.round((ad - aw) / (2 * Math.PI)) * 2 * Math.PI;
+  const bm = polar(Math.exp(mix(Math.log(Math.hypot(...bd)), Math.log(Math.hypot(...bw)), wj)), mix(ad, aw, wj));
+  const B: Layer = { centre: [mix(bc[0], 0, wj), mix(bc[1], 0, wj)], m: bm, k: 1, c0: c, on: jd };
   return { A, B };
 }
 export const lerpL = (a: Layer, b: Layer, w: number): Layer => {
