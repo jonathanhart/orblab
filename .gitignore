@@ -21,3 +21,5 @@ track02/dist/*
 !track02/dist/TRACK02
 track02/group.txt
 track02/src/.cam-site.ts
+track03/verify/
+track03/dist/
