@@ -52,14 +52,14 @@ const text2d = (w: number, hh: number, unit: number) => {
   for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
   const x = c.getContext("2d")!; x.fillStyle = "#fff"; x.textBaseline = "alphabetic";
   gl.activeTexture(gl.TEXTURE0);
-  return (lines: [string, number, number, number][], al = -1, fit = false) => { // [text, x, baseline y, size]; x^{sup} and x_{sub} are laid out here; al: -1 left, 1 right, 0 centred; fit: crop to the text
+  return (lines: [string, number, number, number][], al = -1, fit = false, minW = 0) => { // [text, x, baseline y, size]; x^{sup} and x_{sub} are laid out here; al: -1 left, 1 right, 0 centred; fit: crop to the text
     x.clearRect(0, 0, w, hh);
     const rows = lines.map(([s, px, py, z]) => {
       const parts = s.split(/([\^_]\{[^}]*\})/).map(g => { const u = g[1] == "{"; return [u ? g.slice(2, -1) : g, u ? z * .62 : z, u ? (g[0] == "^" ? -.4 : .22) * z : 0] as const; });
       let wd = 0; for (const [q, sz] of parts) { x.font = sz + "px Times,serif"; wd += x.measureText(q).width; }
       return { parts, px, py, z, wd };
     });
-    const PAD = 22, cw = fit ? Math.min(w, Math.ceil(Math.max(...rows.map(q => q.wd)) + 2 * PAD)) : w;
+    const PAD = 22, cw = fit ? Math.min(w, Math.max(minW, Math.ceil(Math.max(...rows.map(q => q.wd)) + 2 * PAD))) : w;
     let y0 = hh, y1 = 0;
     for (let { parts, px, py, z, wd } of rows) {
       const p0 = fit ? PAD : px; px = al > 0 ? cw - p0 - wd : al == 0 ? (cw - wd) / 2 : p0;
@@ -230,18 +230,21 @@ async function compose() {
   return true;
 }
 
+let rst = false;
 function piece() {
-  screenOf(cv);
+  screenOf(cv);/*s lv[15] = 0; lv[21] = 1;*/
   cv.width = cv.height = size = opts.hi ? 540 : 1080; reset(); draw(0, size);
   const src = ctx.createBufferSource(), t0 = ctx.currentTime + 0.2;
   src.buffer = buf!; if (opts.snd < 2) src.connect(ctx.destination);
   src.start(t0);
-  h.key = e => { if ("key" in e/*s && e.key != "g" && e.key != " "*/) esc = true; }; esc = false;
+  h.key = e => { if ("key" in e) { if (e.key == "Enter") rst = true; else/*s if (e.key != "g" && e.key != " ")*/ esc = true; } }; esc = false; rst = false;
   return new Promise<boolean>(res => {
     let n = 0;
     const loop = () => {
       const T = ctx.currentTime - t0 - (ctx.outputLatency || 0);
       if (esc) { esc = false; src.stop(); return res(false); }
+      if (DEBUG) (window as any).__T = T;
+      if (rst) { src.stop(); return res(true); } // Enter: from the beginning (main starts the piece again)
       //#site live(T);
       if (T > 0) { if (T < hT[hi]) reset(); draw(T, size, Math.min(1, T / 1.5, (DUR - T) / 2.5)); }
       if (DEBUG) n++;
@@ -260,7 +263,7 @@ async function main() {
       ctx ||= new AudioContext({ sampleRate: SR }); ctx.resume();
       if (buf || await compose()) {
         await intro();
-        if (!esc) { do ended = await piece(); while (ended && opts.loop == 0); }
+        if (!esc) { do ended = await piece(); while (ended && (opts.loop == 0 || rst)); }
         screenOf(k);
         if (!esc || ended) await credits();
       }
@@ -349,7 +352,7 @@ async function main() {
     // the celebration
     if (armC && near && zv < .03) {
       armC = 0; cel = T; ding(1, j + 1, gz);
-      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, celTex); celC = eqs([["ζ(s) ≈ 0", 0, 150, 110], [`|ζ| = ${zv.toFixed(4)}`, 0, 225, 80]], 0, true); gl.activeTexture(gl.TEXTURE0); celOn = 1;
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, celTex); const zs = `|ζ| = ${zv.toFixed(4)}`, [bw, b0, b1] = eqs([["ζ(s) ≈ 0", 0, 150, 110], [zs, 0, 225, 80]], 0, true); eqs([["ζ(s) ≈ 0", 0, 132, 72], [zs, 0, 208, 52]], 0, true, bw); celC = [bw, b0, b1]; // the box keeps the size the 110/80 layout gives it; the text inside is drawn smaller gl.activeTexture(gl.TEXTURE0); celOn = 1;
     } else if (!armC && zv > .4) armC = 1;
     if (DEBUG && near && location.hash.startsWith("#frames")) fetch("http://127.0.0.1:4322/log", { method: "POST", body: `T=${T.toFixed(3)} d=${d.toFixed(3)} zv=${zv.toFixed(4)} armC=${armC} cel=${cel.toFixed(2)}` });
     const ca = T - cel;

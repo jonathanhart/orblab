@@ -88,5 +88,6 @@ export function intro(group: string): Cell[] {
   a.mid(17, "the primes are a drum pattern", 11);
   a.mid(18, "made of the zeta zeros", 11);
   a.mid(21, "press any key", 8);
+  a.mid(22, "ENTER restarts  |  any other key: credits", 8);
   return a.c;
 }

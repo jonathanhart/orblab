@@ -9,7 +9,7 @@ const TRACKS = [
   // One line per track: number, name, size, length, keywords for the jukebox prompt ("play the zeta one"), and its page.
   { n: "01", name: "orb lattice", size: "16K", len: "1:30", keys: "orb lattice beads amber hex field rhodes", page: `${root}/demo/dist/track01.site.html`, build: "bun demo/build.ts --site",
     desc: "A 16K intro: the music and the picture come from one set of equations." },
-  { n: "02", name: "zeta seeking zero", size: "17K", len: "5:00", keys: "zeta seeking zero zeros riemann hypothesis primes prime critical line math", page: `${root}/track02/dist/track02.site.html`, build: "bun track02/build.ts --site",
+  { n: "02", name: "zeta seeking zero", size: "18K", len: "5:00", keys: "zeta seeking zero zeros riemann hypothesis primes prime critical line math", page: `${root}/track02/dist/track02.site.html`, build: "bun track02/build.ts --site",
     desc: "A 16K intro: the primes are a drum pattern made of the zeta zeros." },
 ];
 const slogan = "watch from your ears, listen from your eyes";

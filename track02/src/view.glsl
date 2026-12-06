@@ -53,7 +53,10 @@ vec3 sk(vec3 d,float T,float g,float p,float wh,float sa){
   c+=hv.zxy*smoothstep(0.,.7,sin(d.x*5.+sin(d.z*4.+T*.1)*2.)*sin(d.z*3.+T*.05))*.4*y;
   c+=hv.yzx*1.4*exp(-pow((y-.55-.06*sin(d.x*6.+T*.6+uY.x*1.2))*8.,2.))*(.3+.9*p);
   vec3 s3=d*60.,fs=floor(s3);float h=hs(dot(fs,vec3(13.,57.,101.)));
-  c+=step(.985,h)*smoothstep(.3,.12,length(fract(s3)-.5))*(.5+.5*sin(T*7.+h*60.))*y*y*2.; // stars by direction: the same size whichever way it faces
+  vec3 q=fs/60.;float sw=.5+.5*sin(dot(q,vec3(3.1,1.7,2.3))*2.+sin(dot(q,vec3(-1.3,2.9,.7))*1.6+T*.31)*1.4-T*1.1+uY.x*1.5), // a rolling surface over the star field: the fades sweep across it in swells, never all at once
+    rp=step(0.,uA.w)*exp(-pow((uA.w-sw*.4)*9.,2.)); // each kick runs across that surface as a ring: the stars flare and swell one after another
+  float l=length(fract(s3)-.5); // stars by direction: the same size whichever way it faces; dim, a soft gaussian glow round a small core (faded to 0 before the cell edge)
+  c+=step(.985,h)*(exp(-l*l*(18.-8.*rp))*smoothstep(.5,.3,l)*.6+exp(-l*l*300.)*.4)*((.1+.9*sw*sw)*(.75+.25*sin(T*7.+h*60.))+1.5*rp)*(.4+.6*y)*.8;
   c=mix(c,c.zyx*vec3(1,.8,1),.35*g)*(1.+.5*g);
   c=mix(c,vec3(.9,.97,1),wh*.65);
   return mix(vec3(dot(c,vec3(.33))),c,sa);
@@ -122,10 +125,10 @@ vec3 wl(vec4 q,float mr,float tc,vec2 w,float k,vec3 S){
 }
 vec3 wires(vec3 ro,vec3 rd,vec3 S,out float wd,out vec2 wc){
   float t=.3+.07*hs(dot(gl_FragCoord.xy,vec2(.731,1.337))+fract(uA.x*13.)*91.),tp=t,pp=0.,d0p=0.,d1p=0.,d2p=0.,d3p=0.,dsum=0.;
-  vec2 of=vec2(0);float y0=.85*uP.y-.5,g=uY.z,kk=uX.x,sA=.5*(1.+.22*g*uY.x),pb=.3*(1.+.35*g*sin(uA.x*8.04)),phBp=0.;vec3 acc=vec3(0),tube=vec3(0);vec2 wsum=vec2(0);
+  vec2 of=vec2(0);float y0=.85*uP.y-.5,g=uY.z,kk=uX.x,sA=.5*(1.+.22*g*uY.x),pb=.3*(1.+.35*g*sin(uA.x*8.04)),phBp=0.;vec3 acc=vec3(0),tube=vec3(0),cord=vec3(0);vec2 wsum=vec2(0);float sn=0.;
   for(int i=0;i<36;i++){
     vec3 p=ro+rd*t;
-    if(mod(float(i),2.)<.5)of=sw(p.y)+dwp(p.xz); // (the warp is smooth: worked out on every other step)
+    if(mod(float(i),2.)<.5){of=sw(p.y)+dwp(p.xz);float wy=p.z+of.y;sn=(.18*sin(wy*.4+uA.x*.4)+.1*sin(wy*1.1+uY.y*2.))*(1.+g*kk);} // (the warp is smooth: worked out on every other step)
     vec2 w=p.xz+of;float mr;vec4 q=qf(w,mr);
     float ph=atan(q.w,q.z)+mr*2.1,dt=.06+.08*t,pr=ph+uX.w;pr-=6.2832*floor((pr+3.1416)/6.2832);
     float d0=p.y-y0-sA*clamp(q.x,-4.5,2.2)+kk*g*.9*smoothstep(-1.5,-4.,q.x),d1=p.y-y0-2.-pb*(pr-6.2832),d2=p.y-y0-2.-pb*pr,d3=p.y-y0-2.-pb*(pr+6.2832);
@@ -146,11 +149,13 @@ vec3 wires(vec3 ro,vec3 rd,vec3 S,out float wd,out vec2 wc){
     // the zero's tube: a vertical column wherever the field is nearly 0, striped by the phase winding round it as it climbs
     float zt=smoothstep(-.3,-3.,q.x)*.6*(.65+.35*sin(p.y*1.7+ph))*smoothstep(y0-2.5,y0-1.7,p.y)*smoothstep(y0+4.9*(1.+.25*g*kk),y0+3.9*(1.+.25*g*kk),p.y);
     if(zt>0.){vec3 tl=vec3(1,.72,.28)*zt*dt*.7*(1.+.5*g*kk)*(.55+.45*sin(ph*2.+p.y*(5.+3.*g*kk)-uY.w));tl*=exp(-t*.07);tube+=tl;wsum+=w*dot(tl,vec3(.33));dsum+=dot(tl,vec3(.33));}
+    // the cord: the critical line itself glows, a soft gold filament through the volume that snakes with the thread and swells with the groove
+    float xs=w.x+uP.x-sn;cord+=exp(-xs*xs*160.-pow(p.y-y0+.3,2.)*4.)*dt*exp(-t*.07)*smoothstep(.6,2.5,t)*(1.+.5*g*kk);
     tp=t;pp=pr;d0p=d0;d1p=d1;d2p=d2;d3p=d3;
     t+=dt;
   }
   wd=dsum;wc=wsum/max(dsum,1e-3);
-  vec3 L=1.-exp(-(acc+tube)*2.6); // additive light: overlapping hues mix, the soft knee keeps the brights luminous and coloured
+  vec3 L=1.-exp(-(acc+tube+cord*vec3(1,.85,.6)*2.2)*2.6); // additive light: overlapping hues mix, the soft knee keeps the brights luminous and coloured
   return uM.x>2.5?-L*.9:L; // the climax's negative: the wires are ink on the white sky
 }
 void main(){
