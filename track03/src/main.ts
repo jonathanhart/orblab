@@ -53,7 +53,7 @@ const bump = (T: number, c: number, w: number) => Math.exp(-((T - c) / w) * ((T 
 export function high(T: number) {
   const u = ((T - FT0) % FCYC + FCYC) % FCYC, door = ss(34, 38, T) * (bump(u, 37.5, 2) * .7 + bump(u, 41, 2.5) * .8 + bump(u, 52, 2.5) * .5); // the kiss, the plunge, the rise: gentler // each doorway: the kiss, the plunge, the pull back
   const p = bump(T, 11, 2.2) * .8 + bump(T, 20, 2) * .6 + bump(T, 27, 2) * .6 + bump(T, 36, 3) * 1.3 + door;
-  return [.03 + .07 * p, (.9 + 2.6 * p) * Math.sin(T * .25), .02 + .05 * p, 1.4 * p * Math.sin(T * .2) + .25 * Math.sin(T * .06) + HUE]; // slow: the swirl and the hue drift
+  return [.03 + .07 * p, (.5 + 1.4 * p) * Math.sin(T * .1), .02 + .05 * p, 1.4 * p * Math.sin(T * .2) + .25 * Math.sin(T * .06) + HUE]; // slow: the swirl and the hue drift
 }
 /** The Christmas lights: each of the lovers' notes lights its pitch class's bulbs, swelling in over 150 ms and glowing out. */
 const mels = new Map<number, ReturnType<typeof melody>>(), lights = new Float32Array(12);

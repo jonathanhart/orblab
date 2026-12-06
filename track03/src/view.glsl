@@ -84,7 +84,7 @@ void main() {
   uv = vec2(uv.x, uv.y / pc) / den; gJ = 1. / (den * den);
   uv = mat2(cos(uG.z), sin(uG.z), -sin(uG.z), cos(uG.z)) * uv;
   // the fabric is liquid: a slow two-octave drift, a swirl at the heart that winds up in the transitions, and a breath
-  float T = uT.x * .25, r2 = dot(uv, uv), sw = uW.y * exp(-r2 * 1.2) + T * .07 + .45 * sin(T * .31); // plus a dizzy spin and sway that never stops
+  float T = uT.x * .25, r2 = dot(uv, uv), sw = uW.y * exp(-r2 * 1.2) + T * .035 + .3 * sin(T * .2); // plus a dizzy spin and sway that never stops
   uv = mat2(cos(sw), sin(sw), -sin(sw), cos(sw)) * uv;
   uv += uW.x * vec2(sin(uv.y * 3.1 + T * .7) + .5 * sin(uv.y * 7.3 + uv.x * 2. - T * 1.1), cos(uv.x * 2.7 - T * .6) + .5 * cos(uv.x * 6.1 + uv.y * 1.7 + T * .9));
   uv *= 1. + uW.z * sin(T * 1.3 + r2 * 2.);
