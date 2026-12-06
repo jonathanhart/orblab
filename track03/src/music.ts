@@ -35,7 +35,10 @@ function orbit(z0: C, c: C, k: number) {
   return o;
 }
 
-type Voice = { kind: number; f: number; t: number; a: number; pan: number; dk: number; e: number; g: number; gk: number; ph: number; lp: number; rv: number };
+type Voice = { kind: number; f: number; t: number; a: number; pan: number; dk: number; e: number; g: number; gk: number; ph: number; lp: number; rv: number; gate: number; ai: number; sus: number; rk: number };
+/** The melodic voices' ADSR: attack (s), decay (s, to 1/e of the way down to sustain), sustain (level), release (s, to 1/e).
+ *  The Mandelbrot bell, the Julia pluck, the bass. */
+const ADSR = [[.03, .35, .4, .3], [.02, .28, .35, .25], [.025, .3, .7, .15]];
 /** The synth: a continuous stream from time `from`, rendered a block at a time. Same input, same samples, every run. */
 export class Synth {
   i = 0; step = -1; vs: Voice[] = []; from: number; w = where(0);
@@ -47,8 +50,10 @@ export class Synth {
   constructor(from = 0) { this.from = from; }
   /** A note: its amplitude decays by dk each sample (dec seconds to 1/e), its second envelope by gk. */
   note(kind: number, m: number, a: number, pan: number, dec: number, rv: number) {
-    const per = [dec, dec, dec, 1 / 7, 1 / 18, 1 / 60, 1 / 1.6][kind], sec = [dec, dec, 1, 1 / 28, 1, 1, 1 / 6][kind];
-    this.vs.push({ kind, f: mtof(m), t: 0, a, pan, dk: Math.exp(-1 / (per * SR)), e: 1, g: 1, gk: Math.exp(-1 / (sec * SR)), ph: 0, lp: 0, rv });
+    // drums: one exponential decay (and a second for pitch); melodic voices: the ADSR, held for .6 of dec, then released
+    const per = [1, 1, 1, 1 / 7, 1 / 18, 1 / 60, 1 / 1.6][kind], sec = [1, 1, 1, 1 / 28, 1, 1, 1 / 6][kind], env = ADSR[kind];
+    this.vs.push({ kind, f: mtof(m), t: 0, a, pan, dk: Math.exp(-1 / ((env ? env[1] : per) * SR)), e: env ? 0 : 1, g: 1, gk: Math.exp(-1 / (sec * SR)), ph: 0, lp: 0, rv,
+      gate: env ? dec * .6 : 0, ai: env ? 1 / (env[0] * SR) : 0, sus: env ? env[2] : 0, rk: env ? Math.exp(-1 / (env[3] * SR)) : 0 });
   }
   /** What starts on step s (a 16th). */
   schedule(s: number) {
@@ -94,17 +99,21 @@ export class Synth {
       const w = this.w;
       let l = 0, r = 0, sl = 0, sr = 0;
       for (let v = this.vs.length - 1; v >= 0; v--) {
-        const o = this.vs[v], at = Math.min(1, o.t * 300), e = o.e * at; let x = 0;
-        if (o.kind == 0) { o.ph += o.f * dt; x = Math.sin(TAU * o.ph + 2.2 * e * Math.sin(TAU * 2 * o.ph)) * e; } // the Mandelbrot voice: an FM bell
-        else if (o.kind == 1) { o.ph = (o.ph + o.f * dt) % 1; o.lp += (.05 + .5 * e) * ((2 * o.ph - 1) - o.lp); x = o.lp * e * 1.3; } // the Julia voice: a warm plucked saw
-        else if (o.kind == 2) { o.ph = (o.ph + o.f * dt) % 1; o.lp += .08 * ((2 * o.ph - 1) - o.lp); x = (o.lp * .7 + .6 * Math.sin(TAU * o.ph)) * e; } // bass
-        else if (o.kind == 3) { o.ph += (45 + 110 * o.g) * dt; x = Math.sin(TAU * o.ph) * o.e * 1.2 + (o.t < .01 ? NZ[(this.i + v * 977) & 65535] * .2 : 0); } // kick
-        else if (o.kind == 4) { const n = NZ[(this.i * 3 + v) & 65535]; o.lp += .35 * (n - o.lp); x = (n - o.lp) * o.e * 1.4; } // clap
-        else if (o.kind == 5) { const n = NZ[(this.i * 7 + v * 31) & 65535]; o.lp += .6 * (n - o.lp); x = (n - o.lp) * o.e; } // hat
+        const o = this.vs[v], e = o.e; let x = 0;
+        if (o.kind == 0) { o.ph += o.f * dt; x = Math.sin(TAU * o.ph + 1.3 * e * Math.sin(TAU * 2 * o.ph)) * e; } // the Mandelbrot voice: a soft FM bell
+        else if (o.kind == 1) { o.ph = (o.ph + o.f * dt) % 1; o.lp += (.04 + .28 * e) * ((2 * o.ph - 1) - o.lp); x = o.lp * e * 1.4; } // the Julia voice: a warm, dark plucked saw
+        else if (o.kind == 2) { o.ph = (o.ph + o.f * dt) % 1; o.lp += .08 * ((2 * o.ph - 1) - o.lp); x = (o.lp * .4 + .8 * Math.sin(TAU * o.ph)) * e; } // bass, rounder
+        else if (o.kind == 3) { o.ph += (45 + 110 * o.g) * dt; x = Math.sin(TAU * o.ph) * o.e * .9; } // kick, soft, no click
+        else if (o.kind == 4) { const n = NZ[(this.i * 3 + v) & 65535]; o.lp += .35 * (n - o.lp); x = (n - o.lp) * o.e; } // clap
+        else if (o.kind == 5) { const n = NZ[(this.i * 7 + v * 31) & 65535]; o.lp += .6 * (n - o.lp); x = (n - o.lp) * o.e * .65; } // hat
         else { o.ph += (32 + 40 * o.g) * dt; x = Math.sin(TAU * o.ph) * o.e * 1.1 + NZ[(this.i * 5) & 65535] * o.g * .25; } // boom
-        x *= o.a; o.t += dt; o.e *= o.dk; o.g *= o.gk;
+        x *= o.a; o.t += dt; o.g *= o.gk;
+        if (o.ai == 0) o.e *= o.dk; // drums
+        else if (o.t * SR * o.ai < 1) o.e = o.t * SR * o.ai; // attack: a straight rise
+        else if (o.t < o.gate) o.e = o.sus + (o.e - o.sus) * o.dk; // decay towards sustain while held
+        else o.e *= o.rk; // release
         l += x * (1 - o.pan) * .7; r += x * (1 + o.pan) * .7; sl += x * o.rv; sr += x * o.rv;
-        if (o.e < 2e-3) { this.vs[v] = this.vs[this.vs.length - 1]; this.vs.pop(); }
+        if (o.e < 2e-3 && (o.ai == 0 || o.t > o.gate)) { this.vs[v] = this.vs[this.vs.length - 1]; this.vs.pop(); }
       }
       // the pad: four saws per chord, two detuned, crossfading to a new chord over a second, through a lowpass that opens on the dive
       this.padX = Math.min(1, this.padX + dt);
@@ -135,7 +144,7 @@ export class Synth {
         const a = this.al[q], p = this.ap[q], y = a[p]; a[p] = wl + y * .5; wl = y - wl * .5; this.ap[q] = (p + 1) % a.length;
         const b = this.ar[q], pr = this.ap[2 + q], yr = b[pr]; b[pr] = wr + yr * .5; wr = yr - wr * .5; this.ap[2 + q] = (pr + 1) % b.length;
       }
-      L[j] = Math.tanh((l + wl * .35) * .7); R[j] = Math.tanh((r + wr * .35) * .7);
+      L[j] = Math.tanh((l + wl * .45) * .55); R[j] = Math.tanh((r + wr * .45) * .55); // gentle: less drive, more room
     }
   }
 }
