@@ -2,6 +2,7 @@
 //   /        the jukebox (site/jukebox.html): a DOS/BBS menu of the tracks
 //   /01/     Track 01's site page (demo/dist/track01.site.html, from `bun demo/build.ts --site`: the release plus drag and equations)
 //   /02/     Track 02's site page (track02/dist/track02.site.html, from `bun track02/build.ts --site`: the release plus drag)
+//   /03/     Track 03 (track03/dist/track03.html, from `bun track03/build.ts`)
 // Each track page gets the corner menu (site/menu.html) and its share tags; none of that is in the 16K releases.
 // Deploy with `bunx wrangler deploy` from site/.
 const dir = import.meta.dir, root = dir + "/..";
@@ -11,6 +12,8 @@ const TRACKS = [
     desc: "A 16K intro: the music and the picture come from one set of equations." },
   { n: "02", name: "zeta seeking zero", size: "18K", len: "5:00", keys: "zeta seeking zero zeros riemann hypothesis primes prime critical line math", page: `${root}/track02/dist/track02.site.html`, build: "bun track02/build.ts --site",
     desc: "A 16K intro: the primes are a drum pattern made of the zeta zeros." },
+  { n: "03", name: "z² + c", size: "8K", len: "1:00", keys: "z squared plus c mandelbrot julia fractal set sets love lovers kiss tan lei waves threads", page: `${root}/track03/dist/track03.html`, build: "bun track03/build.ts",
+    desc: "Mandelbrot and Julia, one equation, two lovers, drawn only as woven waves." },
 ];
 const slogan = "watch from your ears, listen from your eyes";
 const og = (title: string, desc: string, url: string) =>
