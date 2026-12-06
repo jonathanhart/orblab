@@ -5,7 +5,7 @@
 // A note's pitch is where its orbit point lies: its angle picks the chord tone, its distance from 0 the octave.
 // Around them: the groove follows the dance (a build on the dive, a drop for the kiss, all in on the plunge, a breakdown on the pull back),
 // a pad on the chords, a bass, risers on the zoom, and a reverb. Every doorway is in its own key.
-import { state, DOORS, CYC, T0, ss, type C } from "./flight";
+import { state, door, SEED, CYC, T0, ss, type C } from "./flight";
 
 export const SR = 44100, STEP = 0.125, CH = 0.25, CHN = SR * CH; // a 16th at 120 bpm; the audio is made a quarter second at a time
 const TAU = 2 * Math.PI;
@@ -17,7 +17,8 @@ const deg = (d: number) => SCALE[((d % 7) + 7) % 7] + 12 * Math.floor(d / 7);
 /** Where the music is at time T: the doorway, the place in its dance, the key, the chord, and how much of each section is sounding. */
 function where(T: number) {
   const n = T < T0 ? 0 : Math.floor((T - T0) / CYC), u = T < T0 ? T - T0 : T - T0 - n * CYC;
-  const key = 50 + KEYS[n % KEYS.length], slot = T < T0 ? Math.floor(((T - T0) / 4 % 7 + 7) % 7) : Math.min(6, Math.floor(u / 4)), chord = PROG[slot];
+  const key = 50 + KEYS[(n + SEED % 7) % KEYS.length], // the seed starts the key walk somewhere else
+    slot = T < T0 ? Math.floor(((T - T0) / 4 % 7 + 7) % 7) : Math.min(6, Math.floor(u / 4)), chord = PROG[slot];
   const build = T < T0 ? 0 : ss(5, 6, u) * (1 - ss(8.6, 9, u)), kiss = T < T0 ? 0 : ss(8.8, 9.1, u) * (1 - ss(10.3, 10.6, u));
   const full = T < T0 ? 0 : ss(10.4, 10.6, u) * (1 - ss(14.8, 15.2, u)), brk = T < T0 ? 0 : ss(14.8, 15.2, u) * (1 - ss(19.3, 19.7, u));
   const intro = T < T0 ? ss(0, 3, T) : 1; // the music flows from the first seconds and never stops
@@ -58,12 +59,12 @@ export class Synth {
   /** What starts on step s (a 16th). */
   schedule(s: number) {
     const T = this.from + s * STEP, w = where(T), b16 = s % 16, beat = b16 % 4 == 0;
-    const fl = state(T), c: C = T < T0 ? fl.B.c0 : DOORS[w.n % DOORS.length], eps = .6 * Math.hypot(...fl.A.m);
+    const fl = state(T), c: C = T < T0 ? fl.B.c0 : door(w.n), eps = .6 * Math.hypot(...fl.A.m);
     // the chord: the pad turns to it when it changes
     const pf = [0, 2, 4, 6].map(d => mtof(w.key + deg(w.chord + d)));
     if (pf[0] != this.padF[0]) { this.padOld = this.padF.length ? this.padF : pf; this.padF = pf; this.padX = 0; }
     // the lovers: each bar starts both orbits again, so c's preperiod comes back as a pickup and its cycle as the ostinato
-    const k = Math.floor((s % 16) / 1) + 1, bar = Math.floor(s / 16), th = w.n * 1.3 + bar * .9;
+    const k = Math.floor((s % 16) / 1) + 1, bar = Math.floor(s / 16), th = w.n * 1.3 + bar * .9 + (SEED % 1000) * .37; // where beside c the Julia voice's point sits: turned by the seed
     const mo = orbit([0, 0], c, 17), jo = orbit([c[0] + eps * Math.cos(th), c[1] + eps * Math.sin(th)], c, 17);
     const vIn = w.intro * (T < T0 ? ss(1.5, 5, T) : 1), jIn = T < T0 ? ss(8, 12, T) : 1; // the Julia voice comes in as its set does
     const every = w.full + w.build > .5 ? 1 : 2; // 16ths on the dive and the plunge, 8ths otherwise

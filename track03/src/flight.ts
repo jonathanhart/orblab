@@ -46,7 +46,27 @@ export const DOORS: C[] = [[0, 1], [-0.101096363846, 0.956286510809], [-0.228155
 export const lam = (c: C): C => { let z: C = [...c], dc: C = [1, 0], dz: C = [1, 0];
   for (let n = 0; n < 120 && Math.hypot(...dz) < 1e9; n++) { dc = cmul([2 * z[0], 2 * z[1]], dc); dc[0] += 1; dz = cmul([2 * z[0], 2 * z[1]], dz); z = cmul(z, z); z[0] += c[0]; z[1] += c[1]; }
   const q = dz[0] * dz[0] + dz[1] * dz[1]; return [(dc[0] * dz[0] + dc[1] * dz[1]) / q, (dc[1] * dz[0] - dc[0] * dz[1]) / q]; };
-export const LAMS = DOORS.map(lam);
+/** More doorways, for the seeded tours: low-preperiod Misiurewicz points round the set (a seed may take any of them, or its mirror image). */
+const EXTRA: C[] = [[-1.222863787130, 0.316882263887], [-0.636754346582, 0.685031297084], [-0.506294458196, 0.683991968089], [-0.238434140427, 0.886444399894],
+  [-0.173006716092, 1.062752280849], [0.037133672330, 0.806378316492], [0.164679751708, 0.630301832272], [-1.052512804250, 0.356273677113],
+  [-1.771257023356, 0.066161509080], [-1.419116186458, 0.125695435849], [-0.696240968615, 0.438754598050]];
+const POOL: C[] = [...DOORS.slice(1), ...EXTRA];
+/** The seed: 0 is the canonical journey (the seven doorways in order, the video, the tests); any other seed is its own journey, the same
+ *  every time it is played (?seed=N), and every launch picks a new one. */
+export let SEED = 0;
+export const rng = (s: number) => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; // mulberry32
+const laps = new Map<number, C[]>(), lams = new Map<C, C>(); // lams keyed by the doorway array itself: no allocation per frame
+export function setSeed(s: number) { SEED = s >>> 0; laps.clear(); }
+/** Doorway n of the dance (n = 0 is always i, where the meeting ends): seeded, each lap of the pool shuffled again, each doorway maybe mirrored. */
+export function door(n: number): C {
+  if (SEED == 0) return DOORS[((n % DOORS.length) + DOORS.length) % DOORS.length];
+  if (n <= 0) return DOORS[0];
+  const L = POOL.length, lap = Math.floor((n - 1) / L);
+  let o = laps.get(lap);
+  if (!o) { const r = rng(SEED * 7919 + lap); o = POOL.map(c => [c[0], r() < .5 ? -c[1] : c[1]] as C); for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } laps.set(lap, o); }
+  return o[(n - 1) % L];
+}
+export const lamAt = (c: C): C => { let l = lams.get(c); if (!l) lams.set(c, l = lam(c)); return l; };
 /** Piecewise smoothstep through keys [u, v]: still at every key (the slowdowns), never a kink. */
 export const keys = (k: number[][], u: number) => { let i = 0; while (i < k.length - 2 && u > k[i + 1][0]) i++; return mix(k[i][1], k[i + 1][1], ss(k[i][0], k[i + 1][0], u)); };
 export const CYC = 28, T0 = 30; // a doorway's dance: 14 bars at 120 bpm
@@ -54,8 +74,8 @@ export const CYC = 28, T0 = 30; // a doorway's dance: 14 bars at 120 bpm
  *  Julia set weaves in, the Mandelbrot set lets go and the Julia set dives on, deeper, a stop, a brief pull back as the Mandelbrot set
  *  returns, then out wide for the next glide. */
 export function dance(T: number): { A: Layer; B: Layer } {
-  const n = Math.floor((T - T0) / CYC), u = T - T0 - n * CYC, N = DOORS.length;
-  const c = DOORS[n % N], prev = DOORS[(n + N - 1) % N], next = DOORS[(n + 1) % N], L = LAMS[n % N];
+  const n = Math.floor((T - T0) / CYC), u = T - T0 - n * CYC;
+  const c = door(n), prev = door(n - 1), L = lamAt(c);
   const ls = keys([[0, Math.log(1.5)], [1.5, Math.log(1.4)], [9, Math.log(2.5e-3)], [10.5, Math.log(1.6e-3)], [14, Math.log(2e-5)], [15, Math.log(1.6e-5)], [19.5, Math.log(4e-3)], [26, Math.log(1.5)], [CYC, Math.log(1.5)]], u);
   // pulled all the way back, the view drifts to the middle of the whole set and holds there a breath; diving, it comes back onto the doorway
   // the drift is linear in the scale, so on screen it never moves faster than the zoom; the glide between doorways happens while all the

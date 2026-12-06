@@ -5,13 +5,15 @@
 // (lanczos), so the one-pixel threads come out smooth instead of stair-stepped. Needs: bun track03/build.ts, ffmpeg.
 import { mkdir, rm } from "node:fs/promises";
 import { Synth, SR, CHN } from "../src/music";
+import { setSeed } from "../src/flight";
 const dir = import.meta.dir + "/..", root = dir + "/..", stamp = Date.now();
-const SS = +(process.env.SS ?? 2), secs = +(Bun.argv[2] ?? 170), fps = +(Bun.argv[3] ?? 60), px = +(Bun.argv[4] ?? 1080), out = Bun.argv[5] ?? `${root}/takes/synja-03-mandelbrot-meets-julia.mp4`;
+const SEED = +(process.env.SEED ?? 0), SS = +(process.env.SS ?? 2), secs = +(Bun.argv[2] ?? 170), fps = +(Bun.argv[3] ?? 60), px = +(Bun.argv[4] ?? 1080), out = Bun.argv[5] ?? `${root}/takes/synja-03-mandelbrot-meets-julia.mp4`;
 const tmp = `/private/tmp/orblab-t03-video-${stamp}`, prof = `/private/tmp/orblab-t03-vprofile-${stamp}`;
 await mkdir(tmp, { recursive: true }); await mkdir(out.replace(/\/[^/]+$/, ""), { recursive: true });
 let chrome: ReturnType<typeof Bun.spawn> | undefined, listen: ReturnType<typeof Bun.serve> | undefined, web: ReturnType<typeof Bun.serve> | undefined;
 try {
-  // 1. the sound
+  // 1. the sound (journey SEED, default 0: the canonical one)
+  setSeed(SEED);
   const n = Math.ceil(secs * SR / CHN), sy = new Synth(0), L = new Float32Array(CHN), R = new Float32Array(CHN), pcm = new Int16Array(n * CHN * 2);
   for (let i = 0; i < n; i++) { sy.render(L, R); for (let j = 0; j < CHN; j++) { pcm[(i * CHN + j) * 2] = Math.max(-1, Math.min(1, L[j])) * 32767; pcm[(i * CHN + j) * 2 + 1] = Math.max(-1, Math.min(1, R[j])) * 32767; } }
   const hd = new DataView(new ArrayBuffer(44)), w = (o: number, x: string) => [...x].forEach((c, i) => hd.setUint8(o + i, c.charCodeAt(0)));
@@ -33,7 +35,7 @@ try {
   } });
   web = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async req => { const f = Bun.file(`${dir}/dist${new URL(req.url).pathname}`); return (await f.exists()) ? new Response(f) : new Response("", { status: 404 }); } });
   chrome = Bun.spawn(["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--headless=new", `--user-data-dir=${prof}`, "--enable-gpu",
-    `http://127.0.0.1:${web.port}/track03.debug.html?r=${stamp}#video=${fps}@${px * SS}@${secs}`], { stdout: "ignore", stderr: "ignore" });
+    `http://127.0.0.1:${web.port}/track03.debug.html?r=${stamp}&seed=${SEED}#video=${fps}@${px * SS}@${secs}`], { stdout: "ignore", stderr: "ignore" });
   const timer = setTimeout(() => finish("timeout"), 3 * 3600 * 1000);
   const result = await done; clearTimeout(timer);
   enc.stdin.end(); await enc.exited;

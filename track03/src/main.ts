@@ -23,7 +23,7 @@ gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 
 const U = (n: string) => gl.getUniformLocation(prog, n);
 const uRes = U("uRes"), uT = U("uT"), uAP = U("uAP"), uAQ = U("uAQ"), uBP = U("uBP"), uBQ = U("uBQ"), uZ = U("uZ"), uY = U("uY"), uW = U("uW");
 
-import { ss, mix, type C, type Layer, state, T0, CYC } from "./flight";
+import { ss, mix, type C, type Layer, state, T0, CYC, setSeed, SEED, rng } from "./flight";
 import { Synth, SR, CH, CHN } from "./music"; // Synth here only for the #bounce hook
 import WORKER from "worker:./worker.ts";
 const refA = new Float32Array(400), refB = new Float32Array(400);
@@ -40,12 +40,16 @@ function reference(L: Layer, ref: Float32Array): [number, number, number] {
   return [cx, cy, Math.min(n + 1, 200)];
 }
 
+// The seed: ?seed=N plays journey N; the page picks a new one at every launch; the test hooks (#...) play 0, the canonical one, unless given ?seed
+const qs = new URLSearchParams(location.search);
+setSeed(qs.has("seed") ? +qs.get("seed")! : location.hash.length > 1 ? 0 : (crypto.getRandomValues(new Uint32Array(1))[0] || 1));
+const HUE = SEED ? rng(SEED)() * 2 * Math.PI : 0; // and its colours turned round the wheel
 /** The highs: peaks of warp, swirl and hue at each turn of the story (Julia arrives, the dance turns, the kiss), a little each loop of the dive. */
 const bump = (T: number, c: number, w: number) => Math.exp(-((T - c) / w) * ((T - c) / w));
 export function high(T: number) {
   const u = (T - T0) % CYC, door = ss(34, 38, T) * (bump(u, 10, 1.5) * .9 + bump(u, 13, 1.5) * 1.1 + bump(u, 19.5, 2) * .6); // each doorway: the kiss, the plunge, the pull back
   const p = bump(T, 11, 2.2) * .8 + bump(T, 20, 2) * .6 + bump(T, 27, 2) * .6 + bump(T, 36, 3) * 1.3 + door;
-  return [.03 + .07 * p, (.9 + 2.6 * p) * Math.sin(T * .45), .02 + .05 * p, 1.4 * p * Math.sin(T * .37) + .25 * Math.sin(T * .11)];
+  return [.03 + .07 * p, (.9 + 2.6 * p) * Math.sin(T * .45), .02 + .05 * p, 1.4 * p * Math.sin(T * .37) + .25 * Math.sin(T * .11) + HUE];
 }
 export function draw(T: number, size: number) {
   const { A, B } = state(T), qa = reference(A, refA), qb = reference(B, refB);
@@ -70,9 +74,10 @@ if (DEBUG && hs.length > 1) {
     for (const sec of list.split(",").map(Number)) { draw(sec, size); sync(); await post(`/frame?t=${sec}`, cv.toDataURL("image/png").split(",")[1]); }
   })();
   // #perf: ms per frame, waiting for the GPU, at 1080 and 2160 at several moments
-  if (hs === "#perf") (async () => {
+  if (hs.startsWith("#perf")) (async () => { // #perf[=t1,t2,...]: those moments instead of the standard five
     const out: Record<string, number> = {};
-    for (const n of [1080, 2160]) for (const sec of [5, 20, 33, 45, 55]) {
+    const at = hs.length > 6 ? hs.slice(6).split(",").map(Number) : [5, 20, 33, 45, 55];
+    for (const n of [1080, 2160]) for (const sec of at) {
       seed(n); draw(sec, n); sync();
       const t = performance.now(); for (let i = 0; i < 20; i++) { draw(sec, n); sync(); }
       out[`frame_${n}_t${sec}`] = Math.round((performance.now() - t) / 20 * 100) / 100;
@@ -121,13 +126,14 @@ if (DEBUG && hs.length > 1) {
 } else {
   fit(); addEventListener("resize", fit);
   const clock = location.search.includes("clock"); // ?clock: the second in the tab title, to say where something happens
+  console.log(`synja · mandelbrot meets julia · seed ${SEED} (play it again: ?seed=${SEED})`);
   // the clock never wraps: the dance goes on for ever
   // the audio clock is the clock: the synth is rendered a quarter second at a time, up to a second ahead, and the picture follows what is heard.
   // Where the browser wants a click before it plays sound (synja.com), the piece waits on black for one.
   // The synth runs in a worker; each quarter second it sends back is queued to play at its exact place, about a second ahead.
   const ctx = new AudioContext({ sampleRate: SR }), hint = document.getElementById("h")!, wk = new Worker(URL.createObjectURL(new Blob([WORKER])));
   let from = 0, gen = 0, base = 0, k = 0, asked = 0, srcs: AudioBufferSourceNode[] = [];
-  const restart = (f: number) => { for (const n of srcs) n.stop(); srcs = []; from = f; gen++; base = ctx.currentTime + .3; k = 0; asked = 0; wk.postMessage({ from: f, gen }); };
+  const restart = (f: number) => { for (const n of srcs) n.stop(); srcs = []; from = f; gen++; base = ctx.currentTime + .3; k = 0; asked = 0; wk.postMessage({ from: f, gen, seed: SEED }); };
   wk.onmessage = e => { const m = e.data; if (m.gen != gen) return;
     const b = ctx.createBuffer(2, CHN, SR); b.copyToChannel(m.L, 0); b.copyToChannel(m.R, 1);
     const n = ctx.createBufferSource(); n.buffer = b; n.connect(ctx.destination); n.start(base + k * CH); k++;
