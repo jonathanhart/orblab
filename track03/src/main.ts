@@ -14,6 +14,7 @@ const sh = (type: number, src: string) => {
   if (DEBUG && !gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)!);
   return o;
 };
+gl.getExtension("OES_standard_derivatives"); // fwidth, for round Christmas-light bulbs
 const prog = gl.createProgram()!;
 gl.attachShader(prog, sh(gl.VERTEX_SHADER, "attribute vec2 p;void main(){gl_Position=vec4(p,0,1);}"));
 gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, VIEW)); gl.linkProgram(prog); gl.useProgram(prog);
@@ -21,10 +22,10 @@ if (DEBUG && !gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.g
 gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
 gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 const U = (n: string) => gl.getUniformLocation(prog, n);
-const uRes = U("uRes"), uT = U("uT"), uAP = U("uAP"), uAQ = U("uAQ"), uBP = U("uBP"), uBQ = U("uBQ"), uZ = U("uZ"), uY = U("uY"), uW = U("uW");
+const uRes = U("uRes"), uT = U("uT"), uAP = U("uAP"), uAQ = U("uAQ"), uBP = U("uBP"), uBQ = U("uBQ"), uZ = U("uZ"), uY = U("uY"), uW = U("uW"), uN = U("uN");
 
 import { ss, mix, type C, type Layer, state, T0, CYC, setSeed, SEED, rng } from "./flight";
-import { Synth, SR, CH, CHN } from "./music"; // Synth here only for the #bounce hook
+import { Synth, SR, CH, CHN, melody, STEP } from "./music"; // Synth here only for the #bounce hook
 import WORKER from "worker:./worker.ts";
 const refA = new Float32Array(400), refB = new Float32Array(400);
 /** A layer's reference: its view centre's orbit in doubles. Returns the reference's c and its length (entries before it escaped). */
@@ -51,10 +52,25 @@ export function high(T: number) {
   const p = bump(T, 11, 2.2) * .8 + bump(T, 20, 2) * .6 + bump(T, 27, 2) * .6 + bump(T, 36, 3) * 1.3 + door;
   return [.03 + .07 * p, (.9 + 2.6 * p) * Math.sin(T * .45), .02 + .05 * p, 1.4 * p * Math.sin(T * .37) + .25 * Math.sin(T * .11) + HUE];
 }
+/** The Christmas lights: each of the lovers' notes lights its pitch class's bulbs, swelling in over 150 ms and glowing out. */
+const mels = new Map<number, ReturnType<typeof melody>>(), lights = new Float32Array(12);
+let lightFrom = 0; // the time the music started from (0, or 36 after the i key), so the lights follow the notes being heard
+export const setLightFrom = (f: number) => { lightFrom = f; mels.clear(); };
+function light(T: number) {
+  lights.fill(0); const s0 = Math.floor((T - lightFrom) / STEP);
+  for (let s = s0; s > s0 - 24 && s >= 0; s--) {
+    let mel = mels.get(s); if (!mel) { mel = melody(s, lightFrom); mels.set(s, mel); if (mels.size > 64) mels.delete(mels.keys().next().value!); }
+    const age = T - lightFrom - s * STEP, e = ss(0, .15, age) * Math.exp(-age / .6); // they swell in (no flash: no jumps) and glow out
+    if (mel.m >= 0) lights[mel.m % 12] += mel.am * e * 1.8;
+    if (mel.j >= 0) lights[mel.j % 12] += mel.aj * e * 1.8;
+  }
+  for (let i = 0; i < 12; i++) lights[i] = Math.min(1.5, lights[i]);
+  return lights;
+}
 export function draw(T: number, size: number) {
   const { A, B } = state(T), qa = reference(A, refA), qb = reference(B, refB);
   gl.viewport(0, 0, size, size);
-  gl.uniform2f(uRes, size, size); gl.uniform4f(uT, T, 0, 1, Math.min(1, T / 1.5)); gl.uniform4fv(uW, high(T)); // w: the fade in from black and out to black
+  gl.uniform2f(uRes, size, size); gl.uniform4f(uT, T, 0, 1, Math.min(1, T / 1.5)); gl.uniform4fv(uW, high(T)); gl.uniform4fv(uN, light(T)); // w: the fade in from black and out to black
   gl.uniform4f(uAP, A.m[0], A.m[1], A.k, A.on); gl.uniform4f(uAQ, qa[0], qa[1], qa[2], 0); gl.uniform2fv(uZ, refA);
   gl.uniform4f(uBP, B.m[0], B.m[1], B.k, B.on); gl.uniform4f(uBQ, qb[0], qb[1], qb[2], 0); gl.uniform2fv(uY, refB);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -133,7 +149,7 @@ if (DEBUG && hs.length > 1) {
   // The synth runs in a worker; each quarter second it sends back is queued to play at its exact place, about a second ahead.
   const ctx = new AudioContext({ sampleRate: SR }), hint = document.getElementById("h")!, wk = new Worker(URL.createObjectURL(new Blob([WORKER])));
   let from = 0, gen = 0, base = 0, k = 0, asked = 0, srcs: AudioBufferSourceNode[] = [];
-  const restart = (f: number) => { for (const n of srcs) n.stop(); srcs = []; from = f; gen++; base = ctx.currentTime + .3; k = 0; asked = 0; wk.postMessage({ from: f, gen, seed: SEED }); };
+  const restart = (f: number) => { for (const n of srcs) n.stop(); srcs = []; from = f; setLightFrom(f); gen++; base = ctx.currentTime + .3; k = 0; asked = 0; wk.postMessage({ from: f, gen, seed: SEED }); };
   wk.onmessage = e => { const m = e.data; if (m.gen != gen) return;
     const b = ctx.createBuffer(2, CHN, SR); b.copyToChannel(m.L, 0); b.copyToChannel(m.R, 1);
     const n = ctx.createBufferSource(); n.buffer = b; n.connect(ctx.destination); n.start(base + k * CH); k++;

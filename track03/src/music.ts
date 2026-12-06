@@ -36,6 +36,17 @@ function orbit(z0: C, c: C, k: number) {
   return o;
 }
 
+/** The lovers' notes on step s (-1: none), and how loud: shared by the synth and by the picture (each note lights its own bulbs).
+ *  Each bar starts both orbits again, so c's preperiod comes back as a pickup and its cycle as the ostinato. */
+export function melody(s: number, from = 0) {
+  const T = from + s * STEP, w = where(T), fl = state(T), c: C = T < T0 ? fl.B.c0 : door(w.n), eps = .6 * Math.hypot(...fl.A.m);
+  const k = Math.min(16, (s % 16) + 1), bar = Math.floor(s / 16), th = w.n * 1.3 + bar * .9 + (SEED % 1000) * .37; // where beside c the Julia voice's point sits: turned by the seed
+  const vIn = w.intro * (T < T0 ? ss(1.5, 5, T) : 1), jIn = T < T0 ? ss(8, 12, T) : 1; // the Julia voice comes in as its set does
+  if (w.kiss > .5) { if (s % 2) return { m: -1, j: -1, am: 0, aj: 0 }; const m = pitch(orbit([0, 0], c, 17)[k], w.key, w.chord); return { m, j: m, am: .36, aj: .3 }; } // the kiss: in unison
+  if (s % (w.full + w.build > .5 ? 1 : 2)) return { m: -1, j: -1, am: 0, aj: 0 }; // 16ths on the dive and the plunge, 8ths otherwise
+  const mo = orbit([0, 0], c, 17), jo = orbit([c[0] + eps * Math.cos(th), c[1] + eps * Math.sin(th)], c, 17);
+  return { m: pitch(mo[k], w.key, w.chord), j: pitch(jo[k], w.key, w.chord), am: .32 * vIn * (1 + .4 * w.build), aj: .26 * vIn * jIn * (1 + .4 * w.full) };
+}
 type Voice = { kind: number; f: number; t: number; a: number; pan: number; dk: number; e: number; g: number; gk: number; ph: number; lp: number; rv: number; gate: number; ai: number; sus: number; rk: number };
 /** The melodic voices' ADSR: attack (s), decay (s, to 1/e of the way down to sustain), sustain (level), release (s, to 1/e).
  *  The Mandelbrot bell, the Julia pluck, the bass. */
@@ -63,17 +74,9 @@ export class Synth {
     // the chord: the pad turns to it when it changes
     const pf = [0, 2, 4, 6].map(d => mtof(w.key + deg(w.chord + d)));
     if (pf[0] != this.padF[0]) { this.padOld = this.padF.length ? this.padF : pf; this.padF = pf; this.padX = 0; }
-    // the lovers: each bar starts both orbits again, so c's preperiod comes back as a pickup and its cycle as the ostinato
-    const k = Math.floor((s % 16) / 1) + 1, bar = Math.floor(s / 16), th = w.n * 1.3 + bar * .9 + (SEED % 1000) * .37; // where beside c the Julia voice's point sits: turned by the seed
-    const mo = orbit([0, 0], c, 17), jo = orbit([c[0] + eps * Math.cos(th), c[1] + eps * Math.sin(th)], c, 17);
-    const vIn = w.intro * (T < T0 ? ss(1.5, 5, T) : 1), jIn = T < T0 ? ss(8, 12, T) : 1; // the Julia voice comes in as its set does
-    const every = w.full + w.build > .5 ? 1 : 2; // 16ths on the dive and the plunge, 8ths otherwise
-    if (w.kiss > .5) { if (s % 2 == 0) { const m = pitch(mo[Math.min(16, k)], w.key, w.chord); this.note(0, m, .36, -.15, 1.1, .7); this.note(1, m, .3, .15, 1.1, .7); } } // the kiss: still flowing, in unison
-    else if (s % every == 0) {
-      const idx = Math.min(16, k);
-      this.note(0, pitch(mo[idx], w.key, w.chord), .32 * vIn * (1 + .4 * w.build), -.35, .55 + .3 * w.calm, .4);
-      this.note(1, pitch(jo[idx], w.key, w.chord), .26 * vIn * jIn * (1 + .4 * w.full), .35, .45 + .3 * w.calm, .4);
-    }
+    const mel = melody(s, this.from), kiss = w.kiss > .5;
+    if (mel.m >= 0) this.note(0, mel.m, mel.am, kiss ? -.15 : -.35, kiss ? 1.1 : .55 + .3 * w.calm, kiss ? .7 : .4);
+    if (mel.j >= 0) this.note(1, mel.j, mel.aj, kiss ? .15 : .35, kiss ? 1.1 : .45 + .3 * w.calm, kiss ? .7 : .4);
     // bass: a note per chord when calm, 8ths on the dive and the plunge (octaves on the off-beats in the plunge), halves in the breakdown
     const root = w.key - 12 + deg(w.chord);
     if (w.full > .5) { if (s % 2 == 0) this.note(2, root + (s % 4 == 2 ? 12 : 0), .5, 0, .22, 0); }
