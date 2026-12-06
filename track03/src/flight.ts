@@ -1,4 +1,5 @@
 // The flight: where both sets are seen from at every moment. Pure functions of time, shared by the picture (main.ts) and the music (music.ts).
+import { deep } from "./hp";
 export const ss = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 export type C = [number, number];
@@ -15,7 +16,7 @@ export const LAM = (() => { let z: C = [0, 0], dc: C = [0, 0], w: C = [0, 1], dw
   for (let n = 0; n < 24; n++) { dc = cmul([2 * z[0], 2 * z[1]], dc); dc[0] += 1; z = cmul(z, z); z[1] += 1; if (n) { dw = cmul([2 * w[0], 2 * w[1]], dw); w = cmul(w, w); w[1] += 1; } }
   const q = dw[0] * dw[0] + dw[1] * dw[1]; return [(dc[0] * dw[0] + dc[1] * dw[1]) / q, (dc[1] * dw[0] - dc[0] * dw[1]) / q] as C; })();
 
-export type Layer = { centre: C; m: C; k: number; c0: C; on: number };
+export type Layer = { centre: C; m: C; k: number; c0: C; on: number; hp?: C }; // hp: centred on this doorway: use its high-precision orbit (hp.ts)
 /** The meeting (T < 43). A, the Mandelbrot set; B, the Julia set of c0. They meet, B dances as c0 walks A's edge, and both dive into c = i. */
 export function meeting(T: number): { A: Layer; B: Layer } {
   const dive = ss(30, 36, T);
@@ -24,7 +25,7 @@ export function meeting(T: number): { A: Layer; B: Layer } {
   // never jerks, turning arg rho per |rho| of depth. It never steps back: the references at c = i are exact (0, i, -1+i, -i, ...), so the
   // offsets keep full precision as deep as a float goes (1e-30 and more), a true zoom with no loop and no seam
   const depth = LR / LOOP * iss(33, 36, T) + .6 * (iss(33, 37, T) - iss(40, 46, T));
-  let lsA = Math.log(1.35) - depth, rA = T * .03 - RARG * depth / LR;
+  let lsA = Math.log(1.35) - depth, rA = T * .03 - .12 * RARG * depth / LR;
   const sA = Math.exp(lsA);
   const d0 = door(0), L0 = SEED ? lamAt(d0) : LAM; rA += ROT; // seed 0: i, the canonical meeting
   const A: Layer = { centre: [mix(-0.6, d0[0], dive), mix(0, d0[1], dive)], m: polar(sA, rA), k: 0, c0: [0, 0], on: 1 - ss(Math.log(4e-3), Math.log(2.5e-4), lsA) }; // the same rule as the dance: wide is Mandelbrot, deep is Julia
@@ -80,38 +81,44 @@ export function door(n: number): C {
 export const lamAt = (c: C): C => { let l = lams.get(c); if (!l) lams.set(c, l = lam(c)); return l; };
 /** Piecewise smoothstep through keys [u, v]: still at every key (the slowdowns), never a kink. */
 export const keys = (k: number[][], u: number) => { let i = 0; while (i < k.length - 2 && u > k[i + 1][0]) i++; return mix(k[i][1], k[i + 1][1], ss(k[i][0], k[i + 1][0], u)); };
-export const CYC = 28, T0 = 30; // a doorway's dance: 14 bars at 120 bpm
+export const CYC = 28, T0 = 30; // the music's cycle: 14 bars at 120 bpm
+// The picture's cycle: one doorway every two music cycles (56 s), slow; offset so a doorway's kiss (u = 37) lands on the music's kiss at 40 s
+export const FCYC = 56, FT0 = 3;
 /** One doorway's dance (u = 0 .. CYC): glide over from the last doorway while wide, an over-the-top dive, a slowdown for the kiss as the
  *  Julia set weaves in, the Mandelbrot set lets go and the Julia set dives on, deeper, a stop, a brief pull back as the Mandelbrot set
  *  returns, then out wide for the next glide. */
 export function dance(T: number): { A: Layer; B: Layer } {
-  const n = Math.floor((T - T0) / CYC), u = T - T0 - n * CYC;
+  const n = Math.floor((T - FT0) / FCYC), u = T - FT0 - n * FCYC;
   const c = door(n), prev = door(n - 1), L = lamAt(c);
-  const ls = keys([[0, Math.log(1.5)], [1.5, Math.log(1.4)], [9, Math.log(2.5e-3)], [10.5, Math.log(1.6e-3)], [14, Math.log(2e-5)], [15, Math.log(1.6e-5)], [20, Math.log(4e-3)], [23.5, Math.log(1.5)], [CYC, Math.log(1.5)]], u); // the rise reaches Julia's whole shape by 23.5
+  // deeper and deeper: each doorway's plunge goes five orders of magnitude further than the last (1e-5, 1e-10, ... 1e-25), as deep as its
+  // orbit allows within the shader's iterations
+  const D = Math.max(deep(c).floor, Math.pow(10, -5 * Math.min(5, n + 1)));
+  const ls = keys([[0, Math.log(1.5)], [1.5, Math.log(1.4)], [37, Math.log(2.5e-3)], [38.5, Math.log(1.6e-3)], [48, Math.log(D)], [49, Math.log(D * 1.3)], [52.5, Math.log(4e-3)], [54, Math.log(1.5)], [FCYC, Math.log(1.5)]], u); // a long slow glide down into the doorway, the kiss on the music's kiss, a 10 s plunge, the rise // the rise reaches Julia's whole shape by 23.5
   // pulled all the way back, the view drifts to the middle of the whole set and holds there a breath; diving, it comes back onto the doorway
   // the drift is linear in the scale, so on screen it never moves faster than the zoom; the glide between doorways happens while all the
   // way out, where the view is held on the middle of the set anyway
-  const g = ss(0, 1.5, u), wd = Math.max(0, Math.min(1, (Math.exp(ls) - .003) / (1.4 - .003))), t: C = [mix(mix(prev[0], c[0], g), -.6, wd), mix(mix(prev[1], c[1], g), 0, wd)];
-  const m = polar(Math.exp(ls), T * .03 + ROT - RARG / LR * (Math.log(1.35) - ls)); // turning as it goes deeper, unwinding as it pulls back
+  const g = ss(0, 1.5, u), wd = Math.max(0, Math.min(1, (Math.exp(ls) - .003) / (1.4 - .003))), on = g >= 1 && wd == 0; // on: exactly on the doorway
+  const t: C = on ? c : [mix(mix(prev[0], c[0], g), -.6, wd), mix(mix(prev[1], c[1], g), 0, wd)];
+  const m = polar(Math.exp(ls), T * .03 + ROT - .12 * RARG / LR * (Math.log(1.35) - ls)); // turning (gently) as it goes deeper, unwinding as it pulls back
   // zoom depth IS the Julia set (Tan Lei): wide, the Mandelbrot set; diving into c it dissolves into c's Julia set, the two woven round the
   // kiss; deep, only Julia; pulling back, Julia dissolves into Mandelbrot again. A function of the scale, so it can never jump
   // On the rise she stays: the Julia set pulls all the way out until her whole shape fills the screen (each doorway's Julia set is her own),
   // holds there a breath, and only then, both whole, hands back to Mandelbrot (25.6 .. 27.6) for the glide to the next doorway
-  const jd = Math.max(ss(Math.log(4e-3), Math.log(2.5e-4), ls), ss(14.5, 15.5, u) * (1 - ss(25.6, 27.6, u)));
-  const A: Layer = { centre: t, m, k: 0, c0: [0, 0], on: 1 - jd };
+  const jd = Math.max(ss(Math.log(4e-3), Math.log(2.5e-4), ls), ss(48, 49, u) * (1 - ss(54.6, 55.9, u)));
+  const A: Layer = { centre: t, m, k: 0, c0: [0, 0], on: 1 - jd, hp: on ? c : undefined };
   // her view: laid on Mandelbrot's by Tan Lei's lam while deep; rising, it eases onto her whole set (centre 0), linear in the scale so it
   // never outruns the zoom
   const wj = Math.max(0, Math.min(1, (Math.exp(ls) - .003) / (1.4 - .003))), bc: C = [c[0] + L[0] * (t[0] - c[0]) - L[1] * (t[1] - c[1]), c[1] + L[0] * (t[1] - c[1]) + L[1] * (t[0] - c[0])];
   const bd = cmul(L, m), bw = polar(Math.exp(ls) * 1.1, Math.atan2(m[1], m[0]));
   const ad = Math.atan2(bd[1], bd[0]); let aw = Math.atan2(bw[1], bw[0]); aw += Math.round((ad - aw) / (2 * Math.PI)) * 2 * Math.PI;
   const bm = polar(Math.exp(mix(Math.log(Math.hypot(...bd)), Math.log(Math.hypot(...bw)), wj)), mix(ad, aw, wj));
-  const B: Layer = { centre: [mix(bc[0], 0, wj), mix(bc[1], 0, wj)], m: bm, k: 1, c0: c, on: jd };
+  const B: Layer = { centre: [mix(bc[0], 0, wj), mix(bc[1], 0, wj)], m: bm, k: 1, c0: c, on: jd, hp: on && wj == 0 ? c : undefined };
   return { A, B };
 }
 export const lerpL = (a: Layer, b: Layer, w: number): Layer => {
   const la = Math.log(Math.hypot(...a.m)), lb = Math.log(Math.hypot(...b.m)), aa = Math.atan2(a.m[1], a.m[0]);
   let ab = Math.atan2(b.m[1], b.m[0]); ab += Math.round((aa - ab) / (2 * Math.PI)) * 2 * Math.PI;
-  return { centre: [mix(a.centre[0], b.centre[0], w), mix(a.centre[1], b.centre[1], w)], m: polar(Math.exp(mix(la, lb, w)), mix(aa, ab, w)), k: b.k, c0: b.c0, on: mix(a.on, b.on, w) };
+  return { centre: [mix(a.centre[0], b.centre[0], w), mix(a.centre[1], b.centre[1], w)], m: polar(Math.exp(mix(la, lb, w)), mix(aa, ab, w)), k: b.k, c0: b.c0, on: mix(a.on, b.on, w), hp: b.hp };
 };
 /** The flight at time T: the meeting, handing over (40 .. 43, both at i) to the doorways' dance, which goes on for ever. */
 export function state(T: number): { A: Layer; B: Layer } {

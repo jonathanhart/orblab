@@ -5,7 +5,16 @@
 // A note's pitch is where its orbit point lies: its angle picks the chord tone, its distance from 0 the octave.
 // Around them: the groove follows the dance (a build on the dive, a drop for the kiss, all in on the plunge, a breakdown on the pull back),
 // a pad on the chords, a bass, risers on the zoom, and a reverb. Every doorway is in its own key.
-import { state, door, SEED, CYC, T0, ss, type C } from "./flight";
+import { meeting, door, keys, mix, SEED, CYC, T0, ss, type C } from "./flight";
+/** The music keeps its own clock, whatever the picture does: its doorway changes every 28 s, and the Julia voice's distance from c follows
+ *  the zoom the music was written against (the published 28 s dance), so the slower picture never slows the melody. */
+function musicView(T: number): [C, number] {
+  const mt = meeting(T), lm = Math.log(Math.hypot(...mt.A.m));
+  if (T < 40) return [T < T0 ? mt.B.c0 : door(0), .6 * Math.exp(lm)]; // the meeting (40 .. 43: handing over to the dance, as the picture did)
+  const n = Math.floor((T - T0) / CYC), u = T - T0 - n * CYC;
+  const ld = keys([[0, Math.log(1.5)], [1.5, Math.log(1.4)], [9, Math.log(2.5e-3)], [10.5, Math.log(1.6e-3)], [14, Math.log(2e-5)], [15, Math.log(1.6e-5)], [20, Math.log(4e-3)], [23.5, Math.log(1.5)], [CYC, Math.log(1.5)]], u);
+  return [door(n), .6 * Math.exp(mix(lm, ld, ss(40, 43, T)))];
+}
 
 export const SR = 44100, STEP = 0.125, CH = 0.25, CHN = SR * CH; // a 16th at 120 bpm; the audio is made a quarter second at a time
 const TAU = 2 * Math.PI;
@@ -39,7 +48,7 @@ function orbit(z0: C, c: C, k: number) {
 /** The lovers' notes on step s (-1: none), and how loud: shared by the synth and by the picture (each note lights its own bulbs).
  *  Each bar starts both orbits again, so c's preperiod comes back as a pickup and its cycle as the ostinato. */
 export function melody(s: number, from = 0) {
-  const T = from + s * STEP, w = where(T), fl = state(T), c: C = T < T0 ? fl.B.c0 : door(w.n), eps = .6 * Math.hypot(...fl.A.m);
+  const T = from + s * STEP, w = where(T), [c, eps] = musicView(T);
   const k = Math.min(16, (s % 16) + 1), bar = Math.floor(s / 16), th = w.n * 1.3 + bar * .9 + (SEED % 1000) * .37; // where beside c the Julia voice's point sits: turned by the seed
   const vIn = w.intro * (T < T0 ? ss(1.5, 5, T) : 1), jIn = T < T0 ? ss(8, 12, T) : 1; // the Julia voice comes in as its set does
   if (w.kiss > .5) { if (s % 2) return { m: -1, j: -1, am: 0, aj: 0 }; const m = pitch(orbit([0, 0], c, 17)[k], w.key, w.chord); return { m, j: m, am: .22, aj: .18 }; } // the kiss: in unison
@@ -91,7 +100,6 @@ export class Synth {
   /** What starts on step s (a 16th). */
   schedule(s: number) {
     const T = this.from + s * STEP, w = where(T), b16 = s % 16, beat = b16 % 4 == 0;
-    const fl = state(T), c: C = T < T0 ? fl.B.c0 : door(w.n), eps = .6 * Math.hypot(...fl.A.m);
     // the chord: the pad turns to it when it changes
     const pf = [0, 2, 4, 6].map(d => mtof(w.key + deg(w.chord + d)));
     if (pf[0] != this.padF[0]) { this.padOld = this.padF.length ? this.padF : pf; this.padF = pf; this.padX = 0; }

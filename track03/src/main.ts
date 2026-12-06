@@ -6,7 +6,7 @@
 import VIEW from "./view.glsl";
 declare const DEBUG: boolean;
 
-export const DUR = 30 + 28 * 8; // for the test hooks: the meeting and eight doorways. The page itself never ends
+export const DUR = 3 + 56 * 5; // for the test hooks: the meeting and eight doorways. The page itself never ends
 const cv = document.getElementById("c") as HTMLCanvasElement;
 const gl = cv.getContext("webgl", { antialias: false, alpha: false, preserveDrawingBuffer: DEBUG })!;
 const sh = (type: number, src: string) => {
@@ -24,12 +24,15 @@ gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 
 const U = (n: string) => gl.getUniformLocation(prog, n);
 const uRes = U("uRes"), uT = U("uT"), uAP = U("uAP"), uAQ = U("uAQ"), uBP = U("uBP"), uBQ = U("uBQ"), uZ = U("uZ"), uY = U("uY"), uW = U("uW"), uN = U("uN"), uK = U("uK");
 
-import { ss, mix, type C, type Layer, state, T0, CYC, setSeed, SEED, rng } from "./flight";
+import { deep } from "./hp";
+import { ss, mix, type C, type Layer, state, T0, CYC, FCYC, FT0, setSeed, SEED, rng } from "./flight";
 import { Synth, SR, CH, CHN, melody, kick, energy, chordHue, STEP } from "./music"; // Synth here only for the #bounce hook
 import WORKER from "worker:./worker.ts";
 const refA = new Float32Array(400), refB = new Float32Array(400);
 /** A layer's reference: its view centre's orbit in doubles. Returns the reference's c and its length (entries before it escaped). */
-function reference(L: Layer, ref: Float32Array): [number, number, number] {
+function reference(L: Layer, ref: Float32Array): number[] {
+  // deep on a doorway: its high-precision orbit (the Julia set's z0 = c is the same orbit one step on)
+  if (L.hp) { const d = deep(L.hp), o = L.k ? 2 : 0; ref.fill(0); ref.set(d.orbit.subarray(o, 400)); return [d.c[0], d.c[1], d.n - L.k, 1]; }
   let [zx, zy] = [L.k * L.centre[0], L.k * L.centre[1]];
   const cx = mix(L.centre[0], L.c0[0], L.k), cy = mix(L.centre[1], L.c0[1], L.k);
   ref.fill(0); let n = 0;
@@ -38,7 +41,7 @@ function reference(L: Layer, ref: Float32Array): [number, number, number] {
     if (zx * zx + zy * zy > 1e5) break;
     [zx, zy] = [zx * zx - zy * zy + cx, 2 * zx * zy + cy];
   }
-  return [cx, cy, Math.min(n + 1, 200)];
+  return [cx, cy, Math.min(n + 1, 200), 0];
 }
 
 // The seed: ?seed=N plays journey N; the page picks a new one at every launch; the test hooks (#...) play 0, the canonical one, unless given ?seed
@@ -48,9 +51,9 @@ const HUE = SEED ? rng(SEED)() * 2 * Math.PI : 0; // and its colours turned roun
 /** The highs: peaks of warp, swirl and hue at each turn of the story (Julia arrives, the dance turns, the kiss), a little each loop of the dive. */
 const bump = (T: number, c: number, w: number) => Math.exp(-((T - c) / w) * ((T - c) / w));
 export function high(T: number) {
-  const u = (T - T0) % CYC, door = ss(34, 38, T) * (bump(u, 10, 1.5) * .9 + bump(u, 13, 1.5) * 1.1 + bump(u, 19.5, 2) * .6); // each doorway: the kiss, the plunge, the pull back
+  const u = ((T - FT0) % FCYC + FCYC) % FCYC, door = ss(34, 38, T) * (bump(u, 37.5, 2) * .7 + bump(u, 41, 2.5) * .8 + bump(u, 52, 2.5) * .5); // the kiss, the plunge, the rise: gentler // each doorway: the kiss, the plunge, the pull back
   const p = bump(T, 11, 2.2) * .8 + bump(T, 20, 2) * .6 + bump(T, 27, 2) * .6 + bump(T, 36, 3) * 1.3 + door;
-  return [.03 + .07 * p, (.9 + 2.6 * p) * Math.sin(T * .45), .02 + .05 * p, 1.4 * p * Math.sin(T * .37) + .25 * Math.sin(T * .11) + HUE];
+  return [.03 + .07 * p, (.9 + 2.6 * p) * Math.sin(T * .25), .02 + .05 * p, 1.4 * p * Math.sin(T * .2) + .25 * Math.sin(T * .06) + HUE]; // slow: the swirl and the hue drift
 }
 /** The Christmas lights: each of the lovers' notes lights its pitch class's bulbs, swelling in over 150 ms and glowing out. */
 const mels = new Map<number, ReturnType<typeof melody>>(), lights = new Float32Array(12);
@@ -88,10 +91,10 @@ export function draw(T: number, size: number) {
   const { A, B } = state(T), qa = reference(A, refA), qb = reference(B, refB);
   gl.viewport(0, 0, size, size);
   gl.uniform2f(uRes, size, size); const lk = lastKick(T); gl.uniform4f(uK, lk[0], lk[1], 0, 0);
-  const hw = high(T), pu = pulse(T); hw[3] += chordHue(T) + .7 * pu; // colour on the beat: the chord's hue, and each kick swings it round and back
+  const hw = high(T), pu = pulse(T); hw[3] += chordHue(T) + .3 * pu; // colour on the beat: the chord's hue, and each kick swings it round and back
   gl.uniform4f(uT, T, pu, .7 + .9 * energy(T), Math.min(1, T / 1.5)); gl.uniform4fv(uW, hw); gl.uniform4fv(uN, light(T)); // T.w: the fade in from black
-  gl.uniform4f(uAP, A.m[0], A.m[1], A.k, A.on); gl.uniform4f(uAQ, qa[0], qa[1], qa[2], 0); gl.uniform2fv(uZ, refA);
-  gl.uniform4f(uBP, B.m[0], B.m[1], B.k, B.on); gl.uniform4f(uBQ, qb[0], qb[1], qb[2], 0); gl.uniform2fv(uY, refB);
+  gl.uniform4f(uAP, A.m[0], A.m[1], A.k, A.on); gl.uniform4f(uAQ, qa[0], qa[1], qa[2], qa[3]); gl.uniform2fv(uZ, refA);
+  gl.uniform4f(uBP, B.m[0], B.m[1], B.k, B.on); gl.uniform4f(uBQ, qb[0], qb[1], qb[2], qb[3]); gl.uniform2fv(uY, refB);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
