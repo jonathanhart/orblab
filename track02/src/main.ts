@@ -323,7 +323,7 @@ async function main() {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cvs); gl.activeTexture(gl.TEXTURE0);
     gl.useProgram(view); gl.uniform1i(loc(view, "uNm"), 7); gl.uniform2f(vAt, 16, rows);
   };
-  var cel = -9, celC = [1024, 0, 256], celOn = 0, armC = 1, armR = 1, rT = -9, rIdx = -1, zT = -9, zv = 1, lastT = 0;
+  var cel = -9, celC = [1024, 0, 256], celOn = 0, armC = 1, armR = 1, rT = -9, rIdx = -1, zT = -9, zv = 1, lastT = 0, vid = 0;
   /** kind 1: the celebration, a bright arpeggio in A (the track's key) from the zero's number, ending in a swell; kind 0: a soft airy shimmer pitched from gamma. */
   var ding = (kind: number, k: number, g: number) => {
     if (!ctx || opts.snd > 1) return;
@@ -340,6 +340,7 @@ async function main() {
         y = (y * .09 + w * .05) * e; L[q] = y * (1 + Math.sin(t * 4)) * .6; R[q] = y * (1 - Math.sin(t * 4)) * .6; }
     }
     for (let q = 0; q < n; q++) { L[q] = Math.tanh(L[q] * 1.5) * .7; R[q] = Math.tanh(R[q] * 1.5) * .7; }
+    if (DEBUG && vid) { const f = new Float32Array(2 * n); f.set(L); f.set(R, n); for (let q = 0; q < 2 * n; q++) f[q] *= kind ? .8 : .5; fetch(`http://127.0.0.1:4322/ding?t=${lastT}`, { method: "POST", body: f }); return; } // (#video: the sound goes to tools/video.ts, at its time in the piece)
     const s = ctx.createBufferSource(), gn = ctx.createGain(); gn.gain.value = kind ? .8 : .5; s.buffer = b; s.connect(gn); gn.connect(ctx.destination); s.start();
   };
   var siteFx = (T: number, X: number, ct: number, fx: number, fy: number, fz: number, ux: number, uy: number, uz: number, rx: number, ry: number, rz: number) => {
@@ -464,6 +465,7 @@ if (DEBUG) {
     document.title = "run done";
   })();
   //#site if (hs.startsWith("#drag")) { /* the picture screen up with the live flight and the drag, for verify/dragtest.ts (real input events); #drag=<seconds> picks the moment; the title shows the live state */ seed(540); const p0 = performance.now(), s0 = +hs.slice(6) || 120; const l = () => { const T = s0 + (performance.now() - p0) / 1000; live(T); draw(T, 540); document.title = Array.from(lv, v => v.toFixed(3)).join(" "); requestAnimationFrame(l); }; l(); }
+  //#site if (hs.startsWith("#video=")) (async () => { /* the site's whole flight (the dives, the celebrations, the rare zeros) frame by frame for tools/video.ts: #video=<fps>@<px>; each frame a JPEG, each ding's sound posted with its time */ const [f, p, e] = hs.slice(7).split("@"), fps = +f || 60, end = +e || DUR; seed(+p || 1080); vid = 1; ctx ||= new AudioContext({ sampleRate: SR }); for (let i = 0; i <= end * fps; i++) { const T = i / fps; live(T); draw(T, size, Math.max(0, Math.min(1, T / 1.5, (DUR - T) / 2.5))); await post(`/vframe?i=${i}`, cv.toDataURL("image/jpeg", .93).split(",")[1]); } await post("/vdone", ""); document.title = "video done"; })();
   addEventListener("error", e => post("/error", String(e.error?.stack || e.message)));
   addEventListener("unhandledrejection", e => post("/error", String(e.reason?.stack || e.reason)));
 }
