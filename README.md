@@ -34,9 +34,9 @@ At the DOS prompt after the credits, try `RIEMANN`, `ZETA 0.5+14.1347I` and `WHY
 
 **[track03/](track03/)** is z² + c as a love story that never ends. The Mandelbrot set and a Julia set, one equation, drawn only as woven threads: each set's equipotentials and external rays, crossing over and under, never a filled pixel. They meet, the Julia set dances as its c walks the Mandelbrot set's edge, and they dive together into c = i. From there the dance tours doorways for ever: Misiurewicz points, where (Tan Lei, 1990) the Mandelbrot set and that point's Julia set are, deep enough, the same picture. At each one: an over-the-top dive, a slowdown for the kiss as the Julia set weaves in, the Julia set plunging deeper, a slow pull back out to the whole Mandelbrot set.
 
-The music is synthesized live from the same math: the Mandelbrot voice plays the orbit of the doorway's c, the Julia voice the orbit of a point beside it, as far away as the view is wide. Diving, the two shadow each other longer and longer; at the kiss they sing in unison. Every launch is a new journey (a random seed picks the tour, the colours and the melodies); `?seed=N` replays one, and `?seed=0` is the canonical journey of the video.
+The music is synthesized live from the same math: the Mandelbrot voice plays the orbit of the doorway's c, the Julia voice the orbit of a point beside it, as far away as the view is wide. Diving, the two shadow each other longer and longer; at the kiss they sing in unison. Every launch is a new journey (a random seed picks the opening walk, the tour, the colours and the melodies); `?seed=N` replays one, and `?seed=0` is the canonical journey of the video.
 
-Play it at **[synja.com/03](https://synja.com/03/)** (click to dive; press i for the kiss), watch the [video](https://media.synja.com/03/mandelbrot-meets-julia-1080p.mp4), or run the release: `track03/dist/TRACK03` (macOS and Google Chrome, 11,995 bytes, endless; Esc to leave).
+Play it at **[synja.com/03](https://synja.com/03/)** (click to dive; press i for the kiss), watch the [video](https://media.synja.com/03/mandelbrot-meets-julia-1080p.mp4), or run the release: `track03/dist/TRACK03` (macOS and Google Chrome, 12,208 bytes, endless; Esc to leave).
 
 ```sh
 track03/dist/TRACK03       # run it
