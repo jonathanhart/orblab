@@ -27,7 +27,7 @@ export function meeting(T: number): { A: Layer; B: Layer } {
   let lsA = Math.log(1.35) - depth, rA = T * .03 - RARG * depth / LR;
   const sA = Math.exp(lsA);
   const d0 = door(0), L0 = SEED ? lamAt(d0) : LAM; rA += ROT; // seed 0: i, the canonical meeting
-  const A: Layer = { centre: [mix(-0.6, d0[0], dive), mix(0, d0[1], dive)], m: polar(sA, rA), k: 0, c0: [0, 0], on: 1 };
+  const A: Layer = { centre: [mix(-0.6, d0[0], dive), mix(0, d0[1], dive)], m: polar(sA, rA), k: 0, c0: [0, 0], on: 1 - ss(Math.log(4e-3), Math.log(2.5e-4), lsA) }; // the same rule as the dance: wide is Mandelbrot, deep is Julia
   // Julia's c walks the cardioid's edge to the root of the 1/3 bulb, into the bulb's heart, then out its antenna to i (whose rays, 1/6 and
   // ..., sit in the 1/3 limb): it stays on or near the set all the way, so the Julia set never shatters in one frame
   // Seeded, c walks a stretch of the edge that the seed picks, then (hidden: off the set the Julia set turns to dust) to the first doorway
@@ -35,8 +35,9 @@ export function meeting(T: number): { A: Layer; B: Layer } {
   const B3: C = [-0.12256, 0.74486], s1 = SEED ? 0 : ss(26, 30, T), s2 = ss(30, 35.5, T);
   c0 = [mix(mix(c0[0], B3[0], s1), d0[0], s2), mix(mix(c0[1], B3[1], s1), d0[1], s2)];
   // B's view eases from its own into A's turned by Tan Lei's lam, in log scale and angle, so it never rushes through zero
-  const j = ss(34, 40, T), ls = mix(Math.log(1.3), lsA + Math.log(Math.hypot(...L0)), j), ang = mix(-T * .05 + ROT, rA + Math.atan2(L0[1], L0[0]), j);
-  const B: Layer = { centre: [mix(0, d0[0], dive), mix(0, d0[1], dive)], m: polar(Math.exp(ls), ang), k: 1, c0, on: ss(8, 14, T) * (SEED ? Math.max(1 - ss(28.8, 30, T), ss(35.6, 37.6, T)) : Math.max(1 - ss(30.6, 31.8, T), ss(33.2, 35.6, T))) }; // seeded: gone before c leaves the edge // they part for a breath while c leaves the bulb (the Julia set turns to dust there), and meet again at i
+  // B, the Julia set: only seen deep (zoom depth is Julia), so it is always laid onto A by Tan Lei's lam at the first doorway; c walks the
+  // cardioid for the Julia voice's melody and reaches the doorway (35.5 s) long before the zoom is deep enough to show it (about 40.5 s)
+  const B: Layer = { centre: [d0[0] + L0[0] * (A.centre[0] - d0[0]) - L0[1] * (A.centre[1] - d0[1]), d0[1] + L0[0] * (A.centre[1] - d0[1]) + L0[1] * (A.centre[0] - d0[0])], m: cmul(L0, A.m), k: 1, c0, on: 1 - A.on };
   return { A, B };
 }
 
@@ -92,8 +93,11 @@ export function dance(T: number): { A: Layer; B: Layer } {
   // way out, where the view is held on the middle of the set anyway
   const g = ss(0, 1.5, u), wd = Math.max(0, Math.min(1, (Math.exp(ls) - .003) / (1.4 - .003))), t: C = [mix(mix(prev[0], c[0], g), -.6, wd), mix(mix(prev[1], c[1], g), 0, wd)];
   const m = polar(Math.exp(ls), T * .03 + ROT - RARG / LR * (Math.log(1.35) - ls)); // turning as it goes deeper, unwinding as it pulls back
-  const A: Layer = { centre: t, m, k: 0, c0: [0, 0], on: 1 - ss(11, 12, u) + ss(16, 17.5, u) };
-  const B: Layer = { centre: [c[0] + L[0] * (t[0] - c[0]) - L[1] * (t[1] - c[1]), c[1] + L[0] * (t[1] - c[1]) + L[1] * (t[0] - c[0])], m: cmul(L, m), k: 1, c0: c, on: ss(9, 10.5, u) * (1 - ss(17.5, 19, u)) };
+  // zoom depth IS the Julia set (Tan Lei): wide, the Mandelbrot set; diving into c it dissolves into c's Julia set, the two woven round the
+  // kiss; deep, only Julia; pulling back, Julia dissolves into Mandelbrot again. A function of the scale, so it can never jump
+  const jd = ss(Math.log(4e-3), Math.log(2.5e-4), ls);
+  const A: Layer = { centre: t, m, k: 0, c0: [0, 0], on: 1 - jd };
+  const B: Layer = { centre: [c[0] + L[0] * (t[0] - c[0]) - L[1] * (t[1] - c[1]), c[1] + L[0] * (t[1] - c[1]) + L[1] * (t[0] - c[0])], m: cmul(L, m), k: 1, c0: c, on: jd };
   return { A, B };
 }
 export const lerpL = (a: Layer, b: Layer, w: number): Layer => {

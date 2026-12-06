@@ -7,7 +7,8 @@ precision highp float;
 // set of c0. A layer's view is a centre (done on the CPU, in doubles: the reference orbit uZ / uY) plus the complex factor m: w = centre + m uv.
 // Pixels iterate only their offset from the reference (perturbation), so the dive into c = i can go on for ever without losing precision.
 uniform vec2 uRes;
-uniform vec4 uT;              // time, the beat flash, the wave amount, the fade
+uniform vec4 uT;              // time, the pulse (each kick swells the fabric), the wave amount (the music's energy), the fade
+uniform vec4 uK;              // the last kick: its age (s), its strength
 uniform vec4 uW;              // the high: liquid warp, the swirl, the breath, the hue drift
 uniform vec4 uAP, uAQ, uBP, uBQ; // per layer, P: m (x, y), k, presence; Q: the reference's c (for after it escapes), its length, -
 uniform vec2 uZ[200], uY[200]; // the two references' orbits (zero past their ends)
@@ -15,8 +16,9 @@ uniform vec4 uN[3]; // the Christmas lights: how lit each of the 12 notes' bulbs
 const float TAU = 6.2831853, R2 = 1e5;
 vec2 cm(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
 /** A thread across the field x (a line at each integer); g = how much x changes per pixel. Core, soft halo, faded out where too dense. */
+float lit(float c) { vec4 k = vec4(0., 1., 2., 3.); return dot(uN[0], vec4(equal(k, vec4(c)))) + dot(uN[1], vec4(equal(k + 4., vec4(c)))) + dot(uN[2], vec4(equal(k + 8., vec4(c)))); } // note c's light, without a loop
 float thread(float x, float g, float wob) { // wob: the phase of the stroke's swell; it must not jump across escape bands
-  float d = abs(fract(x + .5) - .5) / max(g, 1e-6) / (1. + .55 * sin(wob)); // the stroke swells and thins along the thread, like ink
+  float d = abs(fract(x + .5) - .5) / max(g, 1e-6) / (1. + .55 * sin(wob)) / (1. + .6 * uT.y); // every fibre thickens on the beat // the stroke swells and thins along the thread, like ink
   return (smoothstep(1.3, .2, d) + .2 * exp(-d * .3)) * smoothstep(.45, .1, g);
 }
 /** One set at this pixel. Out: its threads' light (rays, equipotentials or inner contours), the edge glow, and the thread index for the weave. */
@@ -24,7 +26,7 @@ void set(bool b, vec2 uv, vec4 P, vec4 Q, out float ray, out float eq, out float
   float T = uT.x, k = P.z, pix = length(P.xy) / (.5 * uRes.y);
   vec2 w = cm(P.xy, uv), d = k * w, dc = (1. - k) * w, dz = vec2(k, 0.), z = vec2(0.), zt = vec2(1.), dt = vec2(1.);
   float n = -1., tr = 1e9, acc = 0., per = 8.; vec2 zs = vec2(1e9); // zs: z saved at iterations 8, 16, 32, ... (the periodicity check)
-  for (int i = 0; i < 200; i++) {
+  for (int i = 0; i < 120; i++) { // 120: a pixel still going by then is drawn as inside anyway (see late)
     float fi = float(i), m = step(Q.z - 1., fi); // m: past the reference's end, the pixel iterates z itself
     vec2 Z = b ? uY[i] : uZ[i];
     z = Z + d;
@@ -49,9 +51,9 @@ void set(bool b, vec2 uv, vec4 P, vec4 Q, out float ray, out float eq, out float
     float a = atan(z.y, z.x) / TAU + .5, ga = az / length(z) / TAU * pix;
     float wav = uT.z * sin(3.14159 * t);              // waves vanish at the band edges, so the threads stay joined across them (the ray count must be even: going in, ray j becomes ray 2j)
     float ax = a * 8. + wav * (.5 + uW.x * 4.) * sin(TAU * (nu * .5 - T * .3) + sin(T * .7 + nu)), j = floor(ax + .5);
-    ray = thread(ax, ga * 8., TAU * (nu * .7 - T * .8)) * mix(1., smoothstep(0., .7, t), mod(j, 2.)); // the new half of the rays grows in
+    ray = thread(ax, ga * 8., TAU * (nu * .7 - T * .8)) * mix(1., smoothstep(0., .7, t), mod(j, 2.)) ; if (ray > .01) ray *= 1. + 1.4 * lit(mod(j * 7., 12.)); // the new half of the rays grows in; each ray belongs to a note and flares when it sounds
     float ex = nu * 2. - T * .45 + wav * (.35 + uW.x * 3.) * sin(TAU * (a * 3. + T * .2) + 1.5 * sin(T * .5 + a * TAU)), l = floor(ex + .5);
-    eq = thread(ex, gn * 2., TAU * T * .4 + sin(3.14159 * t) * TAU * a * 5.) * (1. + .6 * smoothstep(.85, 1., fract(ex * .5 + .25)));
+    eq = thread(ex, gn * 2., TAU * T * .4 + sin(3.14159 * t) * TAU * a * 5.) * (1. + .6 * smoothstep(.85, 1., fract(ex * .5 + .25))) ; if (eq > .01) eq *= 1. + .9 * lit(mod(l * 5., 12.)); // and each equipotential (looked up only on a fibre)
     // within one set: chequered over and under at each crossing
     // a bulb at every knot of the net (where a ray crosses an equipotential); each of the 12 notes owns a scattering of them
     // a round bulb, sized in pixels: how far this pixel is from the knot along each thread; gone where the net is too dense to hang lights on
@@ -65,11 +67,10 @@ void set(bool b, vec2 uv, vec4 P, vec4 Q, out float ray, out float eq, out float
     id = j + l;
     // a pixel that took very long to escape looks like an inside one, so when c steps off the set the inside dissolves gradually instead
     // of flashing into glow in one frame
-    float late = smoothstep(70., 190., n);
+    float late = smoothstep(50., 116., n);
     ray *= 1. - late; glow *= 1. - late; bulb *= 1. - late; eq = mix(eq, inner, late); id = mix(id, floor(x + .5), step(.5, late));
   } else { eq = inner; id = floor(x + .5); }
 }
-float lit(float c) { vec4 k = vec4(0., 1., 2., 3.); return dot(uN[0], vec4(equal(k, vec4(c)))) + dot(uN[1], vec4(equal(k + 4., vec4(c)))) + dot(uN[2], vec4(equal(k + 8., vec4(c)))); } // note c's light, without a loop
 /** The bulbs' colours: red, green, gold, blue, white. */
 vec3 xmas(float c) { float i = mod(c, 5.); return i < .5 ? vec3(1., .12, .1) : i < 1.5 ? vec3(.15, 1., .25) : i < 2.5 ? vec3(1., .72, .12) : i < 3.5 ? vec3(.25, .45, 1.) : vec3(1., .96, .85); }
 void main() {
@@ -87,8 +88,11 @@ void main() {
   float sa = 1. - (1. - over) * .9 * smoothstep(.15, .8, B), sb = 1. - over * .9 * smoothstep(.15, .8, A);
   vec3 mv = vec3(.3, .38, 1.), gold = vec3(1., .72, .3), rose = vec3(1., .2, .5), peach = vec3(1., .62, .55), edge = vec3(1., .85, .92);
   vec3 col = (mv * ra + gold * ea * .9) * uAP.w * sa + (rose * rb + peach * eb * .9) * uBP.w * sb;
+  // the beat: the fibres swell, and a ring of light runs out through them from the middle with each kick
+  float rr = length(uv) - uK.x * 2.4, ring = uK.y * exp(-rr * rr * 18.) * exp(-uK.x * 1.5);
+  col *= 1. + .25 * uT.y + 1.6 * ring;
   col += edge * (ga * uAP.w + gb * uBP.w) * (1. + uT.y);
-  if (ba + bb > .002) col += (xmas(ca) * ba * lit(ca) * uAP.w + xmas(cb) * bb * lit(cb) * uBP.w) * 2.4; // most pixels are nowhere near a bulb
+  if (ba + bb > .002) col += (xmas(ca) * ba * lit(ca) * uAP.w + xmas(cb) * bb * lit(cb) * uBP.w) * 2.4 * (1. + 1.2 * uT.y); // most pixels are nowhere near a bulb; the bulbs flare on the beat
   // the hue drifts in the highs (a rotation about the grey axis)
   float h = uW.w, ch = cos(h), sh = sin(h); vec3 kk = vec3(.57735);
   col = col * ch + cross(kk, col) * sh + kk * dot(kk, col) * (1. - ch);

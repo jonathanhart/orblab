@@ -47,6 +47,27 @@ export function melody(s: number, from = 0) {
   const mo = orbit([0, 0], c, 17), jo = orbit([c[0] + eps * Math.cos(th), c[1] + eps * Math.sin(th)], c, 17);
   return { m: pitch(mo[k], w.key, w.chord), j: pitch(jo[k], w.key, w.chord), am: .32 * vIn * (1 + .4 * w.build), aj: .26 * vIn * jIn * (1 + .4 * w.full) };
 }
+/** The kick on step s (0: none) and the boom (the kiss lands on one, the plunge on another): shared by the synth and the picture's pulse. */
+export function kick(s: number, from = 0) {
+  const T = from + s * STEP, w = where(T), b16 = s % 16, beat = b16 % 4 == 0;
+  const boom = T >= T0 && Math.abs(w.u - 9) < STEP / 2 ? 1 : T >= T0 && Math.abs(w.u - 10.5) < STEP / 2 ? .8 : 0;
+  let k = 0;
+  if (w.full > .5) k = beat ? 1 : 0;
+  else if (w.build > .5) k = w.u > 7 && beat ? .8 : w.u > 7.8 && s % 2 == 1 ? .5 : 0;
+  else if (w.brk > .5) k = beat ? .55 * Math.max(.35, 1 - (w.u - 15) / 3) : 0;
+  else if (T > 3) k = b16 == 0 || b16 == 8 ? .35 * w.intro : 0;
+  return { k, boom };
+}
+/** How much is going on at time T (0 calm .. 1 the plunge): how wildly the fibres wave. */
+export function energy(T: number) { const w = where(T); return w.intro * (.25 * w.calm + .7 * w.build + .5 * w.kiss + 1 * w.full + .55 * w.brk); }
+/** Harmony as colour: each chord (i VI III VII iv v VII) turns the palette its own way round the wheel; the change glides over .4 s
+ *  (a circular mean of the last .4 s of chords), so a new chord repaints the fabric without a jump. */
+const CHORD_HUE = [0, 2.2, 4.1, 1.1, 3.2, 5.3, 1.1];
+export function chordHue(T: number) {
+  let x = 0, y = 0;
+  for (let i = 0; i < 9; i++) { const w = where(T - i * .05), h = CHORD_HUE[PROG.indexOf(w.chord)] ?? 0; x += Math.cos(h); y += Math.sin(h); }
+  return Math.atan2(y, x);
+}
 type Voice = { kind: number; f: number; t: number; a: number; pan: number; dk: number; e: number; g: number; gk: number; ph: number; lp: number; rv: number; gate: number; ai: number; sus: number; rk: number };
 /** The melodic voices' ADSR: attack (s), decay (s, to 1/e of the way down to sustain), sustain (level), release (s, to 1/e).
  *  The Mandelbrot bell, the Julia pluck, the bass. */
@@ -85,13 +106,11 @@ export class Synth {
     else if (w.kiss > .5) { if (b16 == 0) this.note(2, root, .4, 0, 1.6, 0); }
     else if (s % 8 == 0) this.note(2, root, .35 * w.intro, 0, 1.4, 0); // calm: a bass note every half bar, so it never thins out
     // drums
-    if (w.full > .5) { if (beat) this.note(3, 0, 1, 0, 0, 0); if (b16 == 4 || b16 == 12) this.note(4, 0, .55, 0, 0, .3); if (s % 2 == 1) this.note(5, 0, .3 + .15 * (s % 4 == 2 ? 1 : 0), .2, 0, 0); }
-    else if (w.build > .5) { if (w.u > 7 && beat) this.note(3, 0, .8, 0, 0, 0); if (w.u > 7.8 && s % 2 == 1) this.note(3, 0, .5, 0, 0, 0); this.note(5, 0, .08 + .25 * (w.u - 5) / 4, -.2, 0, 0); }
-    else if (w.brk > .5) { if (beat) this.note(3, 0, .55 * Math.max(.35, 1 - (w.u - 15) / 3), 0, 0, 0); if (s % 2 == 1) this.note(5, 0, .14, .2, 0, 0); }
-    else if (T > 3) { if (b16 == 0 || b16 == 8) this.note(3, 0, .35 * w.intro, 0, 0, 0); if (s % 2 == 1) this.note(5, 0, .1 * w.intro, .2, 0, 0); } // calm: a soft pulse keeps it moving
-    // the kiss lands on a boom; the plunge on a hit
-    if (T >= T0 && Math.abs(w.u - 9) < STEP / 2) this.note(6, 0, 1, 0, 0, .8);
-    if (T >= T0 && Math.abs(w.u - 10.5) < STEP / 2) this.note(6, 0, .8, 0, 0, .5);
+    const kk = kick(s, this.from); if (kk.k) this.note(3, 0, kk.k, 0, 0, 0); if (kk.boom) this.note(6, 0, kk.boom, 0, 0, .8 - .3 * (kk.boom < 1 ? 1 : 0));
+    if (w.full > .5) { if (b16 == 4 || b16 == 12) this.note(4, 0, .55, 0, 0, .3); if (s % 2 == 1) this.note(5, 0, .3 + .15 * (s % 4 == 2 ? 1 : 0), .2, 0, 0); }
+    else if (w.build > .5) { this.note(5, 0, .08 + .25 * (w.u - 5) / 4, -.2, 0, 0); }
+    else if (w.brk > .5) { if (s % 2 == 1) this.note(5, 0, .14, .2, 0, 0); }
+    else if (T > 3) { if (s % 2 == 1) this.note(5, 0, .1 * w.intro, .2, 0, 0); } // calm: a soft pulse keeps it moving
   }
   /** Render the next block into L and R. */
   render(L: Float32Array, R: Float32Array) {

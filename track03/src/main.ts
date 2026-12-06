@@ -22,10 +22,10 @@ if (DEBUG && !gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.g
 gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
 gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 const U = (n: string) => gl.getUniformLocation(prog, n);
-const uRes = U("uRes"), uT = U("uT"), uAP = U("uAP"), uAQ = U("uAQ"), uBP = U("uBP"), uBQ = U("uBQ"), uZ = U("uZ"), uY = U("uY"), uW = U("uW"), uN = U("uN");
+const uRes = U("uRes"), uT = U("uT"), uAP = U("uAP"), uAQ = U("uAQ"), uBP = U("uBP"), uBQ = U("uBQ"), uZ = U("uZ"), uY = U("uY"), uW = U("uW"), uN = U("uN"), uK = U("uK");
 
 import { ss, mix, type C, type Layer, state, T0, CYC, setSeed, SEED, rng } from "./flight";
-import { Synth, SR, CH, CHN, melody, STEP } from "./music"; // Synth here only for the #bounce hook
+import { Synth, SR, CH, CHN, melody, kick, energy, chordHue, STEP } from "./music"; // Synth here only for the #bounce hook
 import WORKER from "worker:./worker.ts";
 const refA = new Float32Array(400), refB = new Float32Array(400);
 /** A layer's reference: its view centre's orbit in doubles. Returns the reference's c and its length (entries before it escaped). */
@@ -55,7 +55,7 @@ export function high(T: number) {
 /** The Christmas lights: each of the lovers' notes lights its pitch class's bulbs, swelling in over 150 ms and glowing out. */
 const mels = new Map<number, ReturnType<typeof melody>>(), lights = new Float32Array(12);
 let lightFrom = 0; // the time the music started from (0, or 36 after the i key), so the lights follow the notes being heard
-export const setLightFrom = (f: number) => { lightFrom = f; mels.clear(); };
+export const setLightFrom = (f: number) => { lightFrom = f; mels.clear(); kicks.clear(); };
 function light(T: number) {
   lights.fill(0); const s0 = Math.floor((T - lightFrom) / STEP);
   for (let s = s0; s > s0 - 24 && s >= 0; s--) {
@@ -67,10 +67,29 @@ function light(T: number) {
   for (let i = 0; i < 12; i++) lights[i] = Math.min(1.5, lights[i]);
   return lights;
 }
+/** The pulse: each kick (and the booms) swells the whole fabric over 120 ms and lets it breathe out, so it never jumps. */
+const kicks = new Map<number, ReturnType<typeof kick>>();
+function pulse(T: number) {
+  const s0 = Math.floor((T - lightFrom) / STEP); let p = 0;
+  for (let s = s0; s > s0 - 12 && s >= 0; s--) {
+    let k = kicks.get(s); if (!k) { k = kick(s, lightFrom); kicks.set(s, k); if (kicks.size > 64) kicks.delete(kicks.keys().next().value!); }
+    const age = T - lightFrom - s * STEP, e = ss(0, .12, age);
+    p += k.k * e * Math.exp(-age / .3) + k.boom * e * Math.exp(-age / .8) * 1.4;
+  }
+  return Math.min(1.6, p);
+}
+/** The last kick (its age, its strength) for the ring that runs out through the fibres, and the music's energy for how wildly they wave. */
+function lastKick(T: number) {
+  const s0 = Math.floor((T - lightFrom) / STEP);
+  for (let s = s0; s > s0 - 16 && s >= 0; s--) { const k = kicks.get(s) ?? kick(s, lightFrom); if (k.k + k.boom > 0) return [T - lightFrom - s * STEP, Math.min(1.2, k.k + k.boom)]; }
+  return [9, 0];
+}
 export function draw(T: number, size: number) {
   const { A, B } = state(T), qa = reference(A, refA), qb = reference(B, refB);
   gl.viewport(0, 0, size, size);
-  gl.uniform2f(uRes, size, size); gl.uniform4f(uT, T, 0, 1, Math.min(1, T / 1.5)); gl.uniform4fv(uW, high(T)); gl.uniform4fv(uN, light(T)); // w: the fade in from black and out to black
+  gl.uniform2f(uRes, size, size); const lk = lastKick(T); gl.uniform4f(uK, lk[0], lk[1], 0, 0);
+  const hw = high(T), pu = pulse(T); hw[3] += chordHue(T) + .7 * pu; // colour on the beat: the chord's hue, and each kick swings it round and back
+  gl.uniform4f(uT, T, pu, .7 + .9 * energy(T), Math.min(1, T / 1.5)); gl.uniform4fv(uW, hw); gl.uniform4fv(uN, light(T)); // T.w: the fade in from black
   gl.uniform4f(uAP, A.m[0], A.m[1], A.k, A.on); gl.uniform4f(uAQ, qa[0], qa[1], qa[2], 0); gl.uniform2fv(uZ, refA);
   gl.uniform4f(uBP, B.m[0], B.m[1], B.k, B.on); gl.uniform4f(uBQ, qb[0], qb[1], qb[2], 0); gl.uniform2fv(uY, refB);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
