@@ -26,15 +26,17 @@ export function meeting(T: number): { A: Layer; B: Layer } {
   const depth = LR / LOOP * iss(33, 36, T) + .6 * (iss(33, 37, T) - iss(40, 46, T));
   let lsA = Math.log(1.35) - depth, rA = T * .03 - RARG * depth / LR;
   const sA = Math.exp(lsA);
-  const A: Layer = { centre: [mix(-0.6, 0, dive), mix(0, 1, dive)], m: polar(sA, rA), k: 0, c0: [0, 0], on: 1 };
+  const d0 = door(0), L0 = SEED ? lamAt(d0) : LAM; rA += ROT; // seed 0: i, the canonical meeting
+  const A: Layer = { centre: [mix(-0.6, d0[0], dive), mix(0, d0[1], dive)], m: polar(sA, rA), k: 0, c0: [0, 0], on: 1 };
   // Julia's c walks the cardioid's edge to the root of the 1/3 bulb, into the bulb's heart, then out its antenna to i (whose rays, 1/6 and
   // ..., sit in the 1/3 limb): it stays on or near the set all the way, so the Julia set never shatters in one frame
-  let c0 = card(mix(0.15, 2 / 3, ss(10, 26, T)) * Math.PI);
-  const B3: C = [-0.12256, 0.74486], s1 = ss(26, 30, T), s2 = ss(30, 35.5, T);
-  c0 = [mix(mix(c0[0], B3[0], s1), 0, s2), mix(mix(c0[1], B3[1], s1), 1, s2)];
+  // Seeded, c walks a stretch of the edge that the seed picks, then (hidden: off the set the Julia set turns to dust) to the first doorway
+  let c0 = card(mix(WALK[0], WALK[1], ss(10, SEED ? 30 : 26, T)) * Math.PI);
+  const B3: C = [-0.12256, 0.74486], s1 = SEED ? 0 : ss(26, 30, T), s2 = ss(30, 35.5, T);
+  c0 = [mix(mix(c0[0], B3[0], s1), d0[0], s2), mix(mix(c0[1], B3[1], s1), d0[1], s2)];
   // B's view eases from its own into A's turned by Tan Lei's lam, in log scale and angle, so it never rushes through zero
-  const j = ss(34, 40, T), ls = mix(Math.log(1.3), lsA + Math.log(Math.hypot(...LAM)), j), ang = mix(-T * .05, rA + Math.atan2(LAM[1], LAM[0]), j);
-  const B: Layer = { centre: [0, mix(0, 1, dive)], m: polar(Math.exp(ls), ang), k: 1, c0, on: ss(8, 14, T) * Math.max(1 - ss(30.6, 31.8, T), ss(33.2, 35.6, T)) }; // they part for a breath while c leaves the bulb (the Julia set turns to dust there), and meet again at i
+  const j = ss(34, 40, T), ls = mix(Math.log(1.3), lsA + Math.log(Math.hypot(...L0)), j), ang = mix(-T * .05 + ROT, rA + Math.atan2(L0[1], L0[0]), j);
+  const B: Layer = { centre: [mix(0, d0[0], dive), mix(0, d0[1], dive)], m: polar(Math.exp(ls), ang), k: 1, c0, on: ss(8, 14, T) * (SEED ? Math.max(1 - ss(28.8, 30, T), ss(35.6, 37.6, T)) : Math.max(1 - ss(30.6, 31.8, T), ss(33.2, 35.6, T))) }; // seeded: gone before c leaves the edge // they part for a breath while c leaves the bulb (the Julia set turns to dust there), and meet again at i
   return { A, B };
 }
 
@@ -56,11 +58,19 @@ const POOL: C[] = [...DOORS.slice(1), ...EXTRA];
 export let SEED = 0;
 export const rng = (s: number) => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; // mulberry32
 const laps = new Map<number, C[]>(), lams = new Map<C, C>(); // lams keyed by the doorway array itself: no allocation per frame
-export function setSeed(s: number) { SEED = s >>> 0; laps.clear(); }
+export let ROT = 0, WALK = [0.15, 2 / 3], FIRST: C = [0, 1];
+export function setSeed(s: number) {
+  SEED = s >>> 0; laps.clear(); ROT = 0; WALK = [0.15, 2 / 3]; FIRST = [0, 1];
+  if (!SEED) return;
+  const r = rng(SEED * 31 + 17), a = .1 + r() * 1.8, dir = r() < .5 ? -1 : 1, p = POOL[Math.floor(r() * POOL.length)];
+  // never across angle 1 (c = -3/4, where the cardioid pinches and the Julia set pinches off in an instant): each walk keeps to one side
+  const lo = a < 1 ? .05 : 1.1, hi = a < 1 ? .9 : 1.95, a0 = Math.max(lo, Math.min(hi, a));
+  WALK = [a0, Math.max(lo, Math.min(hi, a0 + dir * (.35 + r() * .3)))]; ROT = r() * 2 * Math.PI; FIRST = [p[0], r() < .5 ? -p[1] : p[1]];
+}
 /** Doorway n of the dance (n = 0 is always i, where the meeting ends): seeded, each lap of the pool shuffled again, each doorway maybe mirrored. */
 export function door(n: number): C {
   if (SEED == 0) return DOORS[((n % DOORS.length) + DOORS.length) % DOORS.length];
-  if (n <= 0) return DOORS[0];
+  if (n <= 0) return FIRST; // the first doorway: where the meeting's kiss happens
   const L = POOL.length, lap = Math.floor((n - 1) / L);
   let o = laps.get(lap);
   if (!o) { const r = rng(SEED * 7919 + lap); o = POOL.map(c => [c[0], r() < .5 ? -c[1] : c[1]] as C); for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } laps.set(lap, o); }
@@ -81,7 +91,7 @@ export function dance(T: number): { A: Layer; B: Layer } {
   // the drift is linear in the scale, so on screen it never moves faster than the zoom; the glide between doorways happens while all the
   // way out, where the view is held on the middle of the set anyway
   const g = ss(0, 1.5, u), wd = Math.max(0, Math.min(1, (Math.exp(ls) - .003) / (1.4 - .003))), t: C = [mix(mix(prev[0], c[0], g), -.6, wd), mix(mix(prev[1], c[1], g), 0, wd)];
-  const m = polar(Math.exp(ls), T * .03 - RARG / LR * (Math.log(1.35) - ls)); // turning as it goes deeper, unwinding as it pulls back
+  const m = polar(Math.exp(ls), T * .03 + ROT - RARG / LR * (Math.log(1.35) - ls)); // turning as it goes deeper, unwinding as it pulls back
   const A: Layer = { centre: t, m, k: 0, c0: [0, 0], on: 1 - ss(11, 12, u) + ss(16, 17.5, u) };
   const B: Layer = { centre: [c[0] + L[0] * (t[0] - c[0]) - L[1] * (t[1] - c[1]), c[1] + L[0] * (t[1] - c[1]) + L[1] * (t[0] - c[0])], m: cmul(L, m), k: 1, c0: c, on: ss(9, 10.5, u) * (1 - ss(17.5, 19, u)) };
   return { A, B };

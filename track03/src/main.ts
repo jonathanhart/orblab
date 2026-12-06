@@ -90,12 +90,12 @@ if (DEBUG && hs.length > 1) {
     for (let i = 0; i < end * fps; i++) { draw(i / fps, size); await post(`/vframe?i=${i}`, cv.toDataURL("image/jpeg", .95).split(",")[1]); }
     await post("/vdone", "");
   })();
-  // #jumps=<fps>@<px>[@from]: the jump detector. Every frame of the piece, and how much each differs from the one before (mean |diff| per channel,
+  // #jumps=<fps>@<px>[@from[@to]]: the jump detector. Every frame of the piece, and how much each differs from the one before (mean |diff| per channel,
   // 0..255); smooth motion keeps it level, a jump is a spike
   if (hs.startsWith("#jumps=")) (async () => {
-    const [f, p, st] = hs.slice(7).split("@"), fps = +f || 30, n = +p || 320, t0 = +st || 0; seed(n);
+    const [f, p, st, en] = hs.slice(7).split("@"), fps = +f || 30, n = +p || 320, t0 = +st || 0, t1 = +en || DUR; seed(n);
     const a = new Uint8Array(n * n * 4), b = new Uint8Array(n * n * 4), d: number[] = []; let prev = new Float32Array(0);
-    for (let i = 0; i <= (DUR - t0) * fps; i++) {
+    for (let i = 0; i <= (t1 - t0) * fps; i++) {
       draw(t0 + i / fps, n); gl.readPixels(0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, i & 1 ? b : a);
       // compared blurred (16 px blocks, luma), so threads sliding along count little and the picture as a whole jumping counts a lot
       const B = 16, m = n / B, cur = new Float32Array(m * m), src = i & 1 ? b : a;
