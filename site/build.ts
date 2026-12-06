@@ -7,12 +7,13 @@
 // Deploy with `bunx wrangler deploy` from site/.
 const dir = import.meta.dir, root = dir + "/..";
 const TRACKS = [
-  // One line per track: number, name, size, length, keywords for the jukebox prompt ("play the zeta one"), and its page.
+  // One line per track: number, name, size, length, keywords for the jukebox prompt ("play the zeta one"), its page, and its video if it has one
+  // (hosted on R2 at media.synja.com: too big for the site's own files).
   { n: "01", name: "orb lattice", size: "16K", len: "1:30", keys: "orb lattice beads amber hex field rhodes", page: `${root}/demo/dist/track01.site.html`, build: "bun demo/build.ts --site",
     desc: "A 16K intro: the music and the picture come from one set of equations." },
   { n: "02", name: "zeta seeking zero", size: "18K", len: "5:00", keys: "zeta seeking zero zeros riemann hypothesis primes prime critical line math", page: `${root}/track02/dist/track02.site.html`, build: "bun track02/build.ts --site",
     desc: "A 16K intro: the primes are a drum pattern made of the zeta zeros." },
-  { n: "03", name: "mandelbrot meets juliet", size: "11K", len: "∞", keys: "mandelbrot meets juliet romeo z squared plus c mandelbrot julia fractal set sets love lovers kiss tan lei waves threads", page: `${root}/track03/dist/track03.html`, build: "bun track03/build.ts",
+  { n: "03", name: "mandelbrot meets juliet", size: "11K", len: "∞", keys: "mandelbrot meets juliet romeo z squared plus c mandelbrot julia fractal set sets love lovers kiss tan lei waves threads", page: `${root}/track03/dist/track03.html`, build: "bun track03/build.ts", video: "https://media.synja.com/03/mandelbrot-meets-juliet-1080p.mp4",
     desc: "Mandelbrot and Julia, one equation, two lovers, diving into each other for ever, drawn only as woven waves." },
 ];
 const slogan = "watch from your ears, listen from your eyes";
@@ -20,14 +21,16 @@ const og = (title: string, desc: string, url: string) =>
   `<meta name=description content="${slogan}"><meta property=og:title content="${title}"><meta property=og:description content="${desc}"><meta property=og:url content="${url}"><meta property=og:type content=website><meta property=og:image content="https://synja.com/og.jpg"><meta property=og:image:width content=1200><meta property=og:image:height content=630><meta name=twitter:card content=summary_large_image><meta name=twitter:image content="https://synja.com/og.jpg">`;
 
 const menuSrc = await Bun.file(`${dir}/menu.html`).text();
-const menu = (cur: string) => menuSrc.replace("<!--TRACKS-->", TRACKS.map(t => `<a href=/${t.n}/${t.n == cur ? " class=on" : ""}>${t.n}  ${t.name}</a>`).join("") + `<a href=/>..  jukebox</a>`);
+const menu = (cur: string) => { const v = (TRACKS.find(t => t.n == cur) as { video?: string } | undefined)?.video;
+  return menuSrc.replace("<!--TRACKS-->", TRACKS.map(t => `<a href=/${t.n}/${t.n == cur ? " class=on" : ""}>${t.n}  ${t.name}</a>`).join("") + (v ? `<a href="${v}" target=_blank rel=noopener>▶   the video</a>` : "") + `<a href=/>..  jukebox</a>`); };
 
 for (const t of TRACKS) {
   const f = Bun.file(t.page);
   if (!(await f.exists())) throw new Error(`no ${t.page}: run \`${t.build}\` first`);
   const html = await f.text();
   if (!html.includes("</title>")) throw new Error(`no </title> in ${t.page}`);
-  const out = html.replace("</title>", "</title>" + og(`synja · Track ${t.n}`, `${slogan}. ${t.desc}`, `https://synja.com/${t.n}/`)) + menu(t.n);
+  const v = (t as { video?: string }).video, ogv = v ? `<meta property=og:video content="${v}"><meta property=og:video:type content=video/mp4><meta property=og:video:width content=1080><meta property=og:video:height content=1080>` : "";
+  const out = html.replace("</title>", "</title>" + og(`synja · Track ${t.n}`, `${slogan}. ${t.desc}`, `https://synja.com/${t.n}/`) + ogv) + menu(t.n);
   await Bun.write(`${dir}/public/${t.n}/index.html`, out);
   console.log(`site/public/${t.n}/index.html ${out.length} bytes (page ${f.size})`);
 }
