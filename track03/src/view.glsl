@@ -8,6 +8,7 @@ precision highp float;
 // Pixels iterate only their offset from the reference (perturbation), so the dive into c = i can go on for ever without losing precision.
 uniform vec2 uRes;
 uniform vec4 uT;              // time, the pulse (each kick swells the fabric), the wave amount (the music's energy), the fade
+uniform vec4 uG;              // the drag: how far you have pulled the view (screen units), and its turn
 uniform vec4 uK;              // the last kick: its age (s), its strength
 uniform vec4 uW;              // the high: liquid warp, the swirl, the breath, the hue drift
 uniform vec4 uAP, uAQ, uBP, uBQ; // per layer, P: m (x, y), k, presence; Q: the reference's c (for after it escapes), its length, 1 when deep on a doorway
@@ -75,6 +76,7 @@ void set(bool b, vec2 uv, vec4 P, vec4 Q, out float ray, out float eq, out float
 vec3 xmas(float c) { float i = mod(c, 5.); return i < .5 ? vec3(1., .12, .1) : i < 1.5 ? vec3(.15, 1., .25) : i < 2.5 ? vec3(1., .72, .12) : i < 3.5 ? vec3(.25, .45, 1.) : vec3(1., .96, .85); }
 void main() {
   vec2 uv = (gl_FragCoord.xy - .5 * uRes) / (.5 * uRes.y);
+  uv = mat2(cos(uG.z), sin(uG.z), -sin(uG.z), cos(uG.z)) * uv - uG.xy; // drag to steer: a shift on screen, exact at any depth
   // the fabric is liquid: a slow two-octave drift, a swirl at the heart that winds up in the transitions, and a breath
   float T = uT.x * .25, r2 = dot(uv, uv), sw = uW.y * exp(-r2 * 1.2) + T * .07 + .45 * sin(T * .31); // plus a dizzy spin and sway that never stops
   uv = mat2(cos(sw), sin(sw), -sin(sw), cos(sw)) * uv;

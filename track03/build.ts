@@ -20,7 +20,7 @@ async function bundle(debug: boolean) {
   if (!r.success) throw new Error(r.logs.join("\n"));
   return (await r.outputs[0].text()).replace(/<\/script/gi, "<\\/script");
 }
-const page = (js: string) => `<meta charset=utf-8><title>Mandelbrot meets Julia</title><style>body{margin:0;background:#000;overflow:hidden}canvas{position:fixed;inset:0;margin:auto;width:min(100vw,100vh);height:min(100vw,100vh)}</style><canvas id=c width=1080 height=1080></canvas><p id=h style="position:fixed;bottom:12px;width:100%;text-align:center;font:14px monospace;color:#a6c;margin:0">click to dive</p><script>${js}</script>`;
+const page = (js: string) => `<meta charset=utf-8><title>Mandelbrot meets Julia</title><style>body{margin:0;background:#000;overflow:hidden}canvas{position:fixed;inset:0;margin:auto;touch-action:none;cursor:grab;width:min(100vw,100vh);height:min(100vw,100vh)}</style><canvas id=c width=1080 height=1080></canvas><p id=h style="position:fixed;bottom:12px;width:100%;text-align:center;font:14px monospace;color:#a6c;margin:0">click to dive</p><script>${js}</script>`;
 await mkdir(`${dir}/dist`, { recursive: true });
 await Bun.write(`${dir}/dist/track03.debug.html`, page(await bundle(true)));
 const js = await bundle(false), packed = Bun.argv.includes("--no-pack") ? js : await roadroller(js), release = page(packed);

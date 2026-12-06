@@ -22,7 +22,7 @@ if (DEBUG && !gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.g
 gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
 gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 const U = (n: string) => gl.getUniformLocation(prog, n);
-const uRes = U("uRes"), uT = U("uT"), uAP = U("uAP"), uAQ = U("uAQ"), uBP = U("uBP"), uBQ = U("uBQ"), uZ = U("uZ"), uY = U("uY"), uW = U("uW"), uN = U("uN"), uK = U("uK");
+const uRes = U("uRes"), uT = U("uT"), uAP = U("uAP"), uAQ = U("uAQ"), uBP = U("uBP"), uBQ = U("uBQ"), uZ = U("uZ"), uY = U("uY"), uW = U("uW"), uN = U("uN"), uK = U("uK"), uG = U("uG");
 
 import { deep } from "./hp";
 import { ss, mix, type C, type Layer, state, T0, CYC, FCYC, FT0, setSeed, SEED, rng } from "./flight";
@@ -87,7 +87,10 @@ function lastKick(T: number) {
   for (let s = s0; s > s0 - 16 && s >= 0; s--) { const k = kicks.get(s) ?? kick(s, lightFrom); if (k.k + k.boom > 0) return [T - lightFrom - s * STEP, Math.min(1.2, k.k + k.boom)]; }
   return [9, 0];
 }
+/** Drag to steer: pull the view around and turn it a little; let go and it drifts back to the journey. */
+export const drag = { x: 0, y: 0, a: 0 };
 export function draw(T: number, size: number) {
+  gl.uniform4f(uG, drag.x, drag.y, drag.a, 0);
   const { A, B } = state(T), qa = reference(A, refA), qb = reference(B, refB);
   gl.viewport(0, 0, size, size);
   gl.uniform2f(uRes, size, size); const lk = lastKick(T); gl.uniform4f(uK, lk[0], lk[1], 0, 0);
@@ -194,6 +197,14 @@ if (DEBUG && hs.length > 1 && !hs.startsWith("#record")) {
     const T = started ? Math.max(0, ctx.currentTime - base + from) : 0; draw(T, size); if (clock) document.title = T.toFixed(1); requestAnimationFrame(go); }; go();
   const wake = () => { if (ctx.state != "running") ctx.resume(); };
   addEventListener("pointerdown", wake);
+  let held = -1, px = 0, py = 0, last = performance.now();
+  cv.addEventListener("pointerdown", e => { held = e.pointerId; px = e.clientX; py = e.clientY; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointermove", e => { if (e.pointerId != held) return; const s = 2 / cv.clientHeight;
+    drag.x = Math.max(-1.2, Math.min(1.2, drag.x + (e.clientX - px) * s)); drag.y = Math.max(-1.2, Math.min(1.2, drag.y - (e.clientY - py) * s));
+    drag.a = Math.max(-.8, Math.min(.8, drag.a + (e.clientX - px) * s * .15)); px = e.clientX; py = e.clientY; });
+  const up = (e: PointerEvent) => { if (e.pointerId == held) held = -1; };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+  const ease = () => { const now = performance.now(), k = held < 0 ? Math.exp(-(now - last) / 900) : 1; last = now; drag.x *= k; drag.y *= k; drag.a *= k; requestAnimationFrame(ease); }; ease(); // let go: it drifts home
   addEventListener("keydown", e => { wake();
     if (e.key == "i" && started) restart(36); // i: straight to the kiss at c = i, music and all
     if (e.key == "Escape") console.log("T3QUIT"); }); // Esc: the executable closes its window
