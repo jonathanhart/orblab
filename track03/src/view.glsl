@@ -8,7 +8,8 @@ precision highp float;
 // Pixels iterate only their offset from the reference (perturbation), so the dive into c = i can go on for ever without losing precision.
 uniform vec2 uRes;
 uniform vec4 uT;              // time, the pulse (each kick swells the fabric), the wave amount (the music's energy), the fade
-uniform vec4 uG;              // the drag: how far you have pulled the view (screen units), and its turn
+uniform vec4 uG;              // the drag: -, -, the turn, the pitch (the plane tilted away from you)
+float gJ = 1.; // how much bigger a pixel is here than at the centre (the pitch's perspective), so threads keep their width
 uniform vec4 uK;              // the last kick: its age (s), its strength
 uniform vec4 uW;              // the high: liquid warp, the swirl, the breath, the hue drift
 uniform vec4 uAP, uAQ, uBP, uBQ; // per layer, P: m (x, y), k, presence; Q: the reference's c (for after it escapes), its length, 1 when deep on a doorway
@@ -24,7 +25,7 @@ float thread(float x, float g, float wob) { // wob: the phase of the stroke's sw
 }
 /** One set at this pixel. Out: its threads' light (rays, equipotentials or inner contours), the edge glow, and the thread index for the weave. */
 void set(bool b, vec2 uv, vec4 P, vec4 Q, out float ray, out float eq, out float glow, out float id, out float bulb, out float cls) {
-  float T = uT.x * .25, k = P.z, sa = max(abs(P.x), abs(P.y)), pix = sa * length(P.xy / max(sa, 1e-37)) / (.5 * uRes.y); // the length taken without squaring the tiny numbers: at 1e-20 their squares underflow a float
+  float T = uT.x * .25, k = P.z, sa = max(abs(P.x), abs(P.y)), pix = sa * length(P.xy / max(sa, 1e-37)) / (.5 * uRes.y) * gJ; // the length taken without squaring the tiny numbers: at 1e-20 their squares underflow a float
   vec2 w = cm(P.xy, uv), d = k * w, dc = (1. - k) * w, dz = vec2(k * pix, 0.), z = vec2(0.), zt = vec2(1.), dt = vec2(1.);
   float n = -1., tr = 1e9, acc = 0., per = 8.; vec2 zs = vec2(1e9); // zs: z saved at iterations 8, 16, 32, ... (the periodicity check)
   for (int i = 0; i < 120; i++) { // 120: a pixel still going by then is drawn as inside anyway (see late)
@@ -76,7 +77,12 @@ void set(bool b, vec2 uv, vec4 P, vec4 Q, out float ray, out float eq, out float
 vec3 xmas(float c) { float i = mod(c, 5.); return i < .5 ? vec3(1., .12, .1) : i < 1.5 ? vec3(.15, 1., .25) : i < 2.5 ? vec3(1., .72, .12) : i < 3.5 ? vec3(.25, .45, 1.) : vec3(1., .96, .85); }
 void main() {
   vec2 uv = (gl_FragCoord.xy - .5 * uRes) / (.5 * uRes.y);
-  uv = mat2(cos(uG.z), sin(uG.z), -sin(uG.z), cos(uG.z)) * uv - uG.xy; // drag to steer: a shift on screen, exact at any depth
+  // drag: the pitch tilts the plane away from you in perspective (a plane seen at an angle, its far side towards the horizon), then the
+  // turn spins it round its centre; both act on screen coordinates, so they are exact at any depth
+  float pc = cos(uG.w), ps = sin(uG.w), den = 1. - uv.y * ps / 2.4;
+  float sky = smoothstep(.04, .3, den); den = max(den, .04);
+  uv = vec2(uv.x, uv.y / pc) / den; gJ = 1. / (den * den);
+  uv = mat2(cos(uG.z), sin(uG.z), -sin(uG.z), cos(uG.z)) * uv;
   // the fabric is liquid: a slow two-octave drift, a swirl at the heart that winds up in the transitions, and a breath
   float T = uT.x * .25, r2 = dot(uv, uv), sw = uW.y * exp(-r2 * 1.2) + T * .07 + .45 * sin(T * .31); // plus a dizzy spin and sway that never stops
   uv = mat2(cos(sw), sin(sw), -sin(sw), cos(sw)) * uv;
@@ -98,5 +104,5 @@ void main() {
   // the hue drifts in the highs (a rotation about the grey axis)
   float h = uW.w, ch = cos(h), sh = sin(h); vec3 kk = vec3(.57735);
   col = col * ch + cross(kk, col) * sh + kk * dot(kk, col) * (1. - ch);
-  gl_FragColor = vec4((1. - exp(-max(col, 0.) * 1.4)) * uT.w, 1.);
+  gl_FragColor = vec4((1. - exp(-max(col, 0.) * 1.4)) * uT.w * sky, 1.); // past the horizon: dark
 }

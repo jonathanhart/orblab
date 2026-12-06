@@ -87,10 +87,10 @@ function lastKick(T: number) {
   for (let s = s0; s > s0 - 16 && s >= 0; s--) { const k = kicks.get(s) ?? kick(s, lightFrom); if (k.k + k.boom > 0) return [T - lightFrom - s * STEP, Math.min(1.2, k.k + k.boom)]; }
   return [9, 0];
 }
-/** Drag to steer: pull the view around and turn it a little; let go and it drifts back to the journey. */
-export const drag = { x: 0, y: 0, a: 0 };
+/** Drag to turn and pitch: sideways turns the view round its centre, up and down tilts the plane away from you; let go and it drifts back. */
+export const drag = { x: 0, y: 0, a: 0, p: 0 }; // a: the turn, p: the pitch
 export function draw(T: number, size: number) {
-  gl.uniform4f(uG, drag.x, drag.y, drag.a, 0);
+  gl.uniform4f(uG, 0, 0, drag.a, drag.p);
   const { A, B } = state(T), qa = reference(A, refA), qb = reference(B, refB);
   gl.viewport(0, 0, size, size);
   gl.uniform2f(uRes, size, size); const lk = lastKick(T); gl.uniform4f(uK, lk[0], lk[1], 0, 0);
@@ -111,7 +111,7 @@ if (DEBUG && hs.length > 1 && !hs.startsWith("#record")) {
   addEventListener("error", e => post("/error", String(e.error?.stack || e.message)));
   // #frames=10,30,50[@px]: those instants as PNGs
   if (hs.startsWith("#frames=")) (async () => {
-    const [list, p] = hs.slice(8).split("@"); seed(+p || 720);
+    const [list, p] = hs.slice(8).split("@"); seed(+p || 720); drag.p = +(qs.get("pitch") ?? 0); drag.a = +(qs.get("turn") ?? 0); // ?pitch=, ?turn=: test the drag
     for (const sec of list.split(",").map(Number)) { draw(sec, size); sync(); await post(`/frame?t=${sec}`, cv.toDataURL("image/png").split(",")[1]); }
   })();
   // #perf: ms per frame, waiting for the GPU, at 1080 and 2160 at several moments
@@ -199,12 +199,12 @@ if (DEBUG && hs.length > 1 && !hs.startsWith("#record")) {
   addEventListener("pointerdown", wake);
   let held = -1, px = 0, py = 0, last = performance.now();
   cv.addEventListener("pointerdown", e => { held = e.pointerId; px = e.clientX; py = e.clientY; cv.setPointerCapture(e.pointerId); });
+  // drag sideways to turn it, up and down to pitch the plane away from you (tilt it like a table you lean over)
   cv.addEventListener("pointermove", e => { if (e.pointerId != held) return; const s = 2 / cv.clientHeight;
-    drag.x = Math.max(-1.2, Math.min(1.2, drag.x + (e.clientX - px) * s)); drag.y = Math.max(-1.2, Math.min(1.2, drag.y - (e.clientY - py) * s));
-    drag.a = Math.max(-.8, Math.min(.8, drag.a + (e.clientX - px) * s * .15)); px = e.clientX; py = e.clientY; });
-  const up = (e: PointerEvent) => { if (e.pointerId == held) held = -1; };
+    drag.a += (e.clientX - px) * s * 1.6; drag.p = Math.max(-1.15, Math.min(1.15, drag.p - (e.clientY - py) * s * 1.2)); px = e.clientX; py = e.clientY; });
+  const up = (e: PointerEvent) => { if (e.pointerId == held) { held = -1; drag.a -= Math.round(drag.a / (2 * Math.PI)) * 2 * Math.PI; } }; // drift home the short way round
   cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
-  const ease = () => { const now = performance.now(), k = held < 0 ? Math.exp(-(now - last) / 900) : 1; last = now; drag.x *= k; drag.y *= k; drag.a *= k; requestAnimationFrame(ease); }; ease(); // let go: it drifts home
+  const ease = () => { const now = performance.now(), k = held < 0 ? Math.exp(-(now - last) / 900) : 1; last = now; drag.a *= k; drag.p *= k; requestAnimationFrame(ease); }; ease(); // let go: it drifts home
   addEventListener("keydown", e => { wake();
     if (e.key == "i" && started) restart(36); // i: straight to the kiss at c = i, music and all
     if (e.key == "Escape") console.log("T3QUIT"); }); // Esc: the executable closes its window
