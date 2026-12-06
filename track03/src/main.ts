@@ -1,4 +1,4 @@
-// Track 03 (working title "z² + c, a love story"): the Mandelbrot set and the Julia set, one equation, drawn only as woven threads.
+// Track 03, "Mandelbrot meets Juliet" (z² + c, a love story): the Mandelbrot set and the Julia set, one equation, drawn only as woven threads.
 // This first cut is the look and the flight, no sound yet: they meet, one turns into the other through the 4-D family, the Julia set
 // dances as its c walks the Mandelbrot set's edge, and they dive together into c = i, where the two look alike (Tan Lei) and the
 // zoom repeats itself for ever: near i both sets are self-similar under rho = 4(1+i), so every |rho| = 5.66x deeper, turned 45 degrees,

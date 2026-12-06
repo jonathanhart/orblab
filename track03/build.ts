@@ -20,7 +20,7 @@ async function bundle(debug: boolean) {
   if (!r.success) throw new Error(r.logs.join("\n"));
   return (await r.outputs[0].text()).replace(/<\/script/gi, "<\\/script");
 }
-const page = (js: string) => `<meta charset=utf-8><title>z² + c</title><style>body{margin:0;background:#000;overflow:hidden}canvas{position:fixed;inset:0;margin:auto;width:min(100vw,100vh);height:min(100vw,100vh)}</style><canvas id=c width=1080 height=1080></canvas><p id=h style="position:fixed;bottom:12px;width:100%;text-align:center;font:14px monospace;color:#a6c;margin:0">click to dive</p><script>${js}</script>`;
+const page = (js: string) => `<meta charset=utf-8><title>Mandelbrot meets Juliet</title><style>body{margin:0;background:#000;overflow:hidden}canvas{position:fixed;inset:0;margin:auto;width:min(100vw,100vh);height:min(100vw,100vh)}</style><canvas id=c width=1080 height=1080></canvas><p id=h style="position:fixed;bottom:12px;width:100%;text-align:center;font:14px monospace;color:#a6c;margin:0">click to dive</p><script>${js}</script>`;
 await mkdir(`${dir}/dist`, { recursive: true });
 await Bun.write(`${dir}/dist/track03.debug.html`, page(await bundle(true)));
 const js = await bundle(false), packed = Bun.argv.includes("--no-pack") ? js : await roadroller(js), release = page(packed);
@@ -40,7 +40,7 @@ set -- \`osascript -l JavaScript -e 'ObjC.import("AppKit");f=$.NSScreen.mainScre
 open -na "Google Chrome" --args --app="file://$t/t.html" --user-data-dir="$t" --window-position=\${1:-0},30 --window-size=\${2:-900},\${2:-900} --autoplay-policy=no-user-gesture-required --no-first-run --no-default-browser-check --enable-logging --v=0||{ q;exit 1;}
 i=0;until pgrep -f "user-data-dir=$t">/dev/null;do sleep .2;i=$((i+1));[ $i -gt 100 ]&&{ echo "track03: Chrome didn't start";q;exit 1;};done
 while pgrep -f "user-data-dir=$t">/dev/null&&! grep -qs T3QUIT "$t/chrome_debug.log";do sleep .5;done
-echo "synja - z^2 + c - forever";q;exit 0
+echo "synja - mandelbrot meets juliet - z^2 + c, forever";q;exit 0
 `;
 const lines = head(0).split("\n").length, exe = Buffer.concat([Buffer.from(head(lines)), gzipSync(release, { level: 9 })]);
 await Bun.write(`${dir}/dist/TRACK03`, exe); Bun.spawnSync(["chmod", "755", `${dir}/dist/TRACK03`]);
