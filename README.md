@@ -21,7 +21,7 @@ See [demo/README.md](demo/README.md) for how it is put together.
 
 **[track02/](track02/)** is Riemann's hypothesis as a 5-minute demo: *the primes are a drum pattern made of the zeta zeros.* At load it finds the first 2,177 nontrivial zeros of ζ (Riemann–Siegel Z(t), no stored table) and synthesises the music from them: each zero is a tone, and Riemann's explicit formula sums their waves into spikes at the primes, which play the drums. The picture floats through the math with no ground and no up: ζ's contours and phase lines as 3D wires that funnel into every zero, the critical line Re(s) = ½ as a glowing axis, the camera steered by S(t), the zeros' own wobble. Rare zeros (Gram's-law breaks, close pairs, wide gaps) shimmer, and getting close to a zero celebrates. The equations ride on screen as it plays.
 
-Play it at **[synja.com/02](https://synja.com/02/)** (drag to steer, hold G or space to fall into a zero, any key skips to the credits), or run the release: `track02/dist/TRACK02` (macOS and Google Chrome). The 16K size is a goal, not a rule: this release is a little over it.
+Play it at **[synja.com/02](https://synja.com/02/)** (drag to turn and pitch, hold G or space to fall into a zero, any key skips to the credits), or run the release: `track02/dist/TRACK02` (macOS and Google Chrome). The 16K size is a goal, not a rule: this release is a little over it.
 
 ```sh
 track02/dist/TRACK02       # run it
@@ -36,7 +36,7 @@ At the DOS prompt after the credits, try `RIEMANN`, `ZETA 0.5+14.1347I` and `WHY
 
 The music is synthesized live from the same math: the Mandelbrot voice plays the orbit of the doorway's c, the Julia voice the orbit of a point beside it, as far away as the view is wide. Diving, the two shadow each other longer and longer; at the kiss they sing in unison. Every launch is a new journey (a random seed picks the opening walk, the tour, the colours and the melodies); `?seed=N` replays one, and `?seed=0` is the canonical journey of the video.
 
-Play it at **[synja.com](https://synja.com/)** (the homepage opens straight into it; click to dive; press i for the kiss), watch the [video](https://media.synja.com/03/mandelbrot-meets-julia-1080p.mp4), or run the release: `track03/dist/TRACK03` (macOS and Google Chrome, 14,954 bytes, endless; Esc to leave). Downloading it? Take TRACK03.zip from the [release](https://github.com/jonathanhart/orblab/releases/tag/track-03) and double-click the TRACK03.command inside (first time: right-click, Open).
+Play it at **[synja.com](https://synja.com/)** (the homepage opens straight into it; click to dive; press i for the kiss), watch the [video](https://media.synja.com/03/mandelbrot-meets-julia-1080p.mp4), or run the release: `track03/dist/TRACK03` (macOS and Google Chrome, 15,139 bytes, endless; Esc to leave). Downloading it? Take TRACK03.zip from the [release](https://github.com/jonathanhart/orblab/releases/tag/track-03) and double-click the TRACK03.command inside (first time: right-click, Open).
 
 ```sh
 track03/dist/TRACK03       # run it
