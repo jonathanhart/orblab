@@ -1,11 +1,11 @@
-// bun track03/tools/video.ts [seconds] [fps] [px] [out.mp4]      (defaults 170 = the meeting and five doorways, 60, 1080, takes/synja-03-z2-plus-c.mp4)
+// bun track03/tools/video.ts [seconds] [fps] [px] [out.mp4]      (defaults 170 = the meeting and five doorways, 60, 1080, takes/synja-03-mandelbrot-meets-juliet.mp4)
 // Renders Track 03 to a video: every frame drawn at its exact instant in a headless Chrome (the debug build, #video), streamed as JPEGs
 // straight into ffmpeg (no frames on disk); the music is the same synth run here in bun from the same flight, so picture and sound agree
 // to the sample. The last 3 s fade out (the piece itself never ends). Needs: bun track03/build.ts, ffmpeg.
 import { mkdir, rm } from "node:fs/promises";
 import { Synth, SR, CHN } from "../src/music";
 const dir = import.meta.dir + "/..", root = dir + "/..", stamp = Date.now();
-const secs = +(Bun.argv[2] ?? 170), fps = +(Bun.argv[3] ?? 60), px = +(Bun.argv[4] ?? 1080), out = Bun.argv[5] ?? `${root}/takes/synja-03-z2-plus-c.mp4`;
+const secs = +(Bun.argv[2] ?? 170), fps = +(Bun.argv[3] ?? 60), px = +(Bun.argv[4] ?? 1080), out = Bun.argv[5] ?? `${root}/takes/synja-03-mandelbrot-meets-juliet.mp4`;
 const tmp = `/private/tmp/orblab-t03-video-${stamp}`, prof = `/private/tmp/orblab-t03-vprofile-${stamp}`;
 await mkdir(tmp, { recursive: true }); await mkdir(out.replace(/\/[^/]+$/, ""), { recursive: true });
 let chrome: ReturnType<typeof Bun.spawn> | undefined, listen: ReturnType<typeof Bun.serve> | undefined, web: ReturnType<typeof Bun.serve> | undefined;
