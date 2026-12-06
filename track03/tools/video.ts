@@ -1,11 +1,12 @@
 // bun track03/tools/video.ts [seconds] [fps] [px] [out.mp4]      (defaults 170 = the meeting and five doorways, 60, 1080, takes/synja-03-mandelbrot-meets-juliet.mp4)
 // Renders Track 03 to a video: every frame drawn at its exact instant in a headless Chrome (the debug build, #video), streamed as JPEGs
 // straight into ffmpeg (no frames on disk); the music is the same synth run here in bun from the same flight, so picture and sound agree
-// to the sample. The last 3 s fade out (the piece itself never ends). Needs: bun track03/build.ts, ffmpeg.
+// to the sample. The last 3 s fade out (the piece itself never ends). Frames are drawn at SS (default 2) times the size and scaled down
+// (lanczos), so the one-pixel threads come out smooth instead of stair-stepped. Needs: bun track03/build.ts, ffmpeg.
 import { mkdir, rm } from "node:fs/promises";
 import { Synth, SR, CHN } from "../src/music";
 const dir = import.meta.dir + "/..", root = dir + "/..", stamp = Date.now();
-const secs = +(Bun.argv[2] ?? 170), fps = +(Bun.argv[3] ?? 60), px = +(Bun.argv[4] ?? 1080), out = Bun.argv[5] ?? `${root}/takes/synja-03-mandelbrot-meets-juliet.mp4`;
+const SS = +(process.env.SS ?? 2), secs = +(Bun.argv[2] ?? 170), fps = +(Bun.argv[3] ?? 60), px = +(Bun.argv[4] ?? 1080), out = Bun.argv[5] ?? `${root}/takes/synja-03-mandelbrot-meets-juliet.mp4`;
 const tmp = `/private/tmp/orblab-t03-video-${stamp}`, prof = `/private/tmp/orblab-t03-vprofile-${stamp}`;
 await mkdir(tmp, { recursive: true }); await mkdir(out.replace(/\/[^/]+$/, ""), { recursive: true });
 let chrome: ReturnType<typeof Bun.spawn> | undefined, listen: ReturnType<typeof Bun.serve> | undefined, web: ReturnType<typeof Bun.serve> | undefined;
@@ -18,7 +19,7 @@ try {
   await Bun.write(`${tmp}/sound.wav`, new Blob([hd, pcm])); console.log(`sound: ${secs} s`);
   // 2. the picture: JPEGs into ffmpeg as they arrive
   const enc = Bun.spawn(["ffmpeg", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", String(fps), "-c:v", "mjpeg", "-i", "-", "-i", `${tmp}/sound.wav`,
-    "-vf", `fade=t=out:st=${secs - 3}:d=3`, "-af", `atrim=0:${secs},afade=t=out:st=${secs - 3}:d=3`,
+    "-vf", `scale=${px}:${px}:flags=lanczos,fade=t=out:st=${secs - 3}:d=3`, "-af", `atrim=0:${secs},afade=t=out:st=${secs - 3}:d=3`,
     "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "320k", "-movflags", "+faststart", "-shortest", out], { stdin: "pipe", stderr: "inherit" });
   let frames = 0, last = performance.now(), finish!: (v: string) => void; const done = new Promise<string>(r => (finish = r));
   const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
@@ -32,7 +33,7 @@ try {
   } });
   web = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async req => { const f = Bun.file(`${dir}/dist${new URL(req.url).pathname}`); return (await f.exists()) ? new Response(f) : new Response("", { status: 404 }); } });
   chrome = Bun.spawn(["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--headless=new", `--user-data-dir=${prof}`, "--enable-gpu",
-    `http://127.0.0.1:${web.port}/track03.debug.html?r=${stamp}#video=${fps}@${px}@${secs}`], { stdout: "ignore", stderr: "ignore" });
+    `http://127.0.0.1:${web.port}/track03.debug.html?r=${stamp}#video=${fps}@${px * SS}@${secs}`], { stdout: "ignore", stderr: "ignore" });
   const timer = setTimeout(() => finish("timeout"), 3 * 3600 * 1000);
   const result = await done; clearTimeout(timer);
   enc.stdin.end(); await enc.exited;

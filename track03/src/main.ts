@@ -82,7 +82,7 @@ if (DEBUG && hs.length > 1) {
   // #video=<fps>@<px>[@end]: every frame at its exact instant as a JPEG, for tools/video.ts
   if (hs.startsWith("#video=")) (async () => {
     const [f, p, e] = hs.slice(7).split("@"), fps = +f || 60, end = +e || DUR; seed(+p || 1080);
-    for (let i = 0; i < end * fps; i++) { draw(i / fps, size); await post(`/vframe?i=${i}`, cv.toDataURL("image/jpeg", .93).split(",")[1]); }
+    for (let i = 0; i < end * fps; i++) { draw(i / fps, size); await post(`/vframe?i=${i}`, cv.toDataURL("image/jpeg", .95).split(",")[1]); }
     await post("/vdone", "");
   })();
   // #jumps=<fps>@<px>[@from]: the jump detector. Every frame of the piece, and how much each differs from the one before (mean |diff| per channel,
