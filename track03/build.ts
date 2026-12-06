@@ -44,4 +44,9 @@ echo "synja - mandelbrot meets julia - z^2 + c, forever";q;exit 0
 `;
 const lines = head(0).split("\n").length, exe = Buffer.concat([Buffer.from(head(lines)), gzipSync(release, { level: 9 })]);
 await Bun.write(`${dir}/dist/TRACK03`, exe); Bun.spawnSync(["chmod", "755", `${dir}/dist/TRACK03`]);
+// dist/TRACK03.zip: the same file as TRACK03.command, for downloads. A browser download loses the run permission and a bare file opens in a
+// text editor; a zip keeps the permission, and macOS opens a .command in Terminal on a double-click (first time: right-click, Open).
+{ const st = `${dir}/dist/.zip`; Bun.spawnSync(["rm", "-rf", st, `${dir}/dist/TRACK03.zip`]); Bun.spawnSync(["mkdir", "-p", st]);
+  await Bun.write(`${st}/TRACK03.command`, exe); Bun.spawnSync(["chmod", "755", `${st}/TRACK03.command`]);
+  Bun.spawnSync(["zip", "-q", "-X", `${dir}/dist/TRACK03.zip`, "TRACK03.command"], { cwd: st }); Bun.spawnSync(["rm", "-rf", st]); }
 console.log(`TRACK03 (executable) ${exe.length} B${exe.length > 16384 ? " (over the 16K goal by " + (exe.length - 16384) + ")" : ", " + (16384 - exe.length) + " under the 16K goal"}`);
