@@ -13,12 +13,12 @@ const TRACKS = [
     desc: "A 16K intro: the music and the picture come from one set of equations." },
   { n: "02", name: "zeta seeking zero", size: "18K", len: "5:00", keys: "zeta seeking zero zeros riemann hypothesis primes prime critical line math", page: `${root}/track02/dist/track02.site.html`, build: "bun track02/build.ts --site",
     desc: "A 16K intro: the primes are a drum pattern made of the zeta zeros." },
-  { n: "03", name: "mandelbrot meets juliet", size: "11K", len: "∞", keys: "mandelbrot meets juliet romeo z squared plus c mandelbrot julia fractal set sets love lovers kiss tan lei waves threads", page: `${root}/track03/dist/track03.html`, build: "bun track03/build.ts", video: "https://media.synja.com/03/mandelbrot-meets-juliet-1080p.mp4",
+  { n: "03", name: "mandelbrot meets juliet", size: "11K", len: "∞", keys: "mandelbrot meets juliet romeo z squared plus c mandelbrot julia fractal set sets love lovers kiss tan lei waves threads", page: `${root}/track03/dist/track03.html`, build: "bun track03/build.ts", video: "https://media.synja.com/03/mandelbrot-meets-juliet-1080p.mp4", og: "03/og.jpg",
     desc: "Mandelbrot and Julia, one equation, two lovers, diving into each other for ever, drawn only as woven waves." },
 ];
 const slogan = "watch from your ears, listen from your eyes";
-const og = (title: string, desc: string, url: string) =>
-  `<meta name=description content="${slogan}"><meta property=og:title content="${title}"><meta property=og:description content="${desc}"><meta property=og:url content="${url}"><meta property=og:type content=website><meta property=og:image content="https://synja.com/og.jpg"><meta property=og:image:width content=1200><meta property=og:image:height content=630><meta name=twitter:card content=summary_large_image><meta name=twitter:image content="https://synja.com/og.jpg">`;
+const og = (title: string, desc: string, url: string, img = "https://synja.com/og.jpg") =>
+  `<meta name=description content="${slogan}"><meta property=og:title content="${title}"><meta property=og:description content="${desc}"><meta property=og:url content="${url}"><meta property=og:type content=website><meta property=og:image content="${img}"><meta property=og:image:width content=1200><meta property=og:image:height content=630><meta name=twitter:card content=summary_large_image><meta name=twitter:image content="${img}">`;
 
 const menuSrc = await Bun.file(`${dir}/menu.html`).text();
 const menu = (cur: string) => { const v = (TRACKS.find(t => t.n == cur) as { video?: string } | undefined)?.video;
@@ -30,7 +30,7 @@ for (const t of TRACKS) {
   const html = await f.text();
   if (!html.includes("</title>")) throw new Error(`no </title> in ${t.page}`);
   const v = (t as { video?: string }).video, ogv = v ? `<meta property=og:video content="${v}"><meta property=og:video:type content=video/mp4><meta property=og:video:width content=1080><meta property=og:video:height content=1080>` : "";
-  const out = html.replace("</title>", "</title>" + og(`synja · Track ${t.n}`, `${slogan}. ${t.desc}`, `https://synja.com/${t.n}/`) + ogv) + menu(t.n);
+  const out = html.replace("</title>", "</title>" + og(`synja · Track ${t.n}`, `${slogan}. ${t.desc}`, `https://synja.com/${t.n}/`, (t as { og?: string }).og ? `https://synja.com/${(t as { og?: string }).og}` : undefined) + ogv) + menu(t.n);
   await Bun.write(`${dir}/public/${t.n}/index.html`, out);
   console.log(`site/public/${t.n}/index.html ${out.length} bytes (page ${f.size})`);
 }
@@ -38,5 +38,6 @@ const table = JSON.stringify([...TRACKS.map(t => [t.n, t.name, t.size, t.len, t.
 const home = (await Bun.file(`${dir}/jukebox.html`).text()).replace("/*TRACKS*/", table).replace("<!--OG-->", og("synja", `${slogan}. Demos by synja: pick a track.`, "https://synja.com/"));
 await Bun.write(`${dir}/public/index.html`, home);
 await Bun.write(`${dir}/public/og.jpg`, Bun.file(`${dir}/static/og.jpg`));
+for (const t of TRACKS as { og?: string }[]) if (t.og) await Bun.write(`${dir}/public/${t.og}`, Bun.file(`${dir}/static/${t.og}`)); // a track's own share picture
 await Bun.write(`${dir}/public/404.html`, `<meta charset=utf-8><title>synja</title><body style="background:#000;color:#aaa;font:16px monospace;padding:2em">Bad command or file name<br><br><a href="/" style="color:#5ff">C:\\SYNJA&gt; _</a>`);
 console.log(`site/public/index.html ${home.length} bytes (jukebox)`);
