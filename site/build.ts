@@ -12,8 +12,8 @@ const TRACKS = [
     desc: "A 16K intro: the music and the picture come from one set of equations." },
   { n: "02", name: "zeta seeking zero", size: "18K", len: "5:00", keys: "zeta seeking zero zeros riemann hypothesis primes prime critical line math", page: `${root}/track02/dist/track02.site.html`, build: "bun track02/build.ts --site",
     desc: "A 16K intro: the primes are a drum pattern made of the zeta zeros." },
-  { n: "03", name: "z² + c", size: "8K", len: "1:00", keys: "z squared plus c mandelbrot julia fractal set sets love lovers kiss tan lei waves threads", page: `${root}/track03/dist/track03.html`, build: "bun track03/build.ts",
-    desc: "Mandelbrot and Julia, one equation, two lovers, drawn only as woven waves." },
+  { n: "03", name: "z² + c", size: "11K", len: "∞", keys: "z squared plus c mandelbrot julia fractal set sets love lovers kiss tan lei waves threads", page: `${root}/track03/dist/track03.html`, build: "bun track03/build.ts",
+    desc: "Mandelbrot and Julia, one equation, two lovers, diving into each other for ever, drawn only as woven waves." },
 ];
 const slogan = "watch from your ears, listen from your eyes";
 const og = (title: string, desc: string, url: string) =>

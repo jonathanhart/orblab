@@ -10,6 +10,7 @@ const frames = mode === "frames" ? args.split("@")[0].split(",") : [];
 const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
 const listen = Bun.serve({ hostname: "127.0.0.1", port: 4322, async fetch(req) {
   const url = new URL(req.url); if (req.method === "OPTIONS") return new Response(null, { headers: cors });
+  if (url.pathname === "/wav") { await Bun.write(`${out}/bounce.wav`, await req.arrayBuffer()); return new Response("ok", { headers: cors }); }
   const text = await req.text();
   if (url.pathname === "/frame") { const t = url.searchParams.get("t")!; await Bun.write(`${out}/t03-${t}.png`, Buffer.from(text, "base64")); got["frame" + t] = true; }
   else if (url.pathname === "/log") console.log(text);

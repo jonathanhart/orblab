@@ -5,13 +5,22 @@
 import { mkdir } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 const dir = import.meta.dir;
+// the synth's worker, bundled first (a build can't start another from inside its plugins)
+const wb = await Bun.build({ entrypoints: [`${dir}/src/worker.ts`], minify: true, target: "browser", format: "iife" });
+if (!wb.success) throw new Error(wb.logs.join("\n"));
+const WORKER = await wb.outputs[0].text();
 async function bundle(debug: boolean) {
   const r = await Bun.build({ entrypoints: [`${dir}/src/main.ts`], minify: true, target: "browser", format: "iife", define: { DEBUG: String(debug) },
-    plugins: [{ name: "glsl", setup(b) { b.onLoad({ filter: /\.glsl$/ }, async a => ({ contents: await Bun.file(a.path).text(), loader: "text" })); } }] });
+    plugins: [{ name: "glsl", setup(b) {
+      b.onLoad({ filter: /\.glsl$/ }, async a => ({ contents: await Bun.file(a.path).text(), loader: "text" }));
+      // worker:./x.ts is that file bundled on its own, as a string (the page starts it from a Blob)
+      b.onResolve({ filter: /^worker:/ }, a => ({ path: `${dir}/src/${a.path.slice(9)}`, namespace: "worker" }));
+      b.onLoad({ filter: /.*/, namespace: "worker" }, () => ({ contents: `export default ${JSON.stringify(WORKER)}`, loader: "js" }));
+    } }] });
   if (!r.success) throw new Error(r.logs.join("\n"));
   return (await r.outputs[0].text()).replace(/<\/script/gi, "<\\/script");
 }
-const page = (js: string) => `<meta charset=utf-8><title>z² + c</title><style>body{margin:0;background:#000;overflow:hidden}canvas{position:fixed;inset:0;margin:auto;width:min(100vw,100vh);height:min(100vw,100vh)}</style><canvas id=c width=1080 height=1080></canvas><script>${js}</script>`;
+const page = (js: string) => `<meta charset=utf-8><title>z² + c</title><style>body{margin:0;background:#000;overflow:hidden}canvas{position:fixed;inset:0;margin:auto;width:min(100vw,100vh);height:min(100vw,100vh)}</style><canvas id=c width=1080 height=1080></canvas><p id=h style="position:fixed;bottom:12px;width:100%;text-align:center;font:14px monospace;color:#a6c;margin:0">click to dive</p><script>${js}</script>`;
 await mkdir(`${dir}/dist`, { recursive: true });
 await Bun.write(`${dir}/dist/track03.debug.html`, page(await bundle(true)));
 const js = await bundle(false), packed = Bun.argv.includes("--no-pack") ? js : await roadroller(js), release = page(packed);
@@ -28,7 +37,7 @@ q(){ pkill -f "user-data-dir=$t";sleep 1;rm -rf "$t";}
 trap 'q;exit 130' INT TERM
 tail -n +${n} "$0"|gunzip>"$t/t.html"||{ q;exit 1;}
 set -- \`osascript -l JavaScript -e 'ObjC.import("AppKit");f=$.NSScreen.mainScreen.visibleFrame;s=Math.round(f.size.height)-30;Math.round((f.size.width-s)/2)+" "+s'\`
-open -na "Google Chrome" --args --app="file://$t/t.html" --user-data-dir="$t" --window-position=\${1:-0},30 --window-size=\${2:-900},\${2:-900} --no-first-run --no-default-browser-check --enable-logging --v=0||{ q;exit 1;}
+open -na "Google Chrome" --args --app="file://$t/t.html" --user-data-dir="$t" --window-position=\${1:-0},30 --window-size=\${2:-900},\${2:-900} --autoplay-policy=no-user-gesture-required --no-first-run --no-default-browser-check --enable-logging --v=0||{ q;exit 1;}
 i=0;until pgrep -f "user-data-dir=$t">/dev/null;do sleep .2;i=$((i+1));[ $i -gt 100 ]&&{ echo "track03: Chrome didn't start";q;exit 1;};done
 while pgrep -f "user-data-dir=$t">/dev/null&&! grep -qs T3QUIT "$t/chrome_debug.log";do sleep .5;done
 echo "synja - z^2 + c - forever";q;exit 0

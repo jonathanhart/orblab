@@ -1,0 +1,81 @@
+// The flight: where both sets are seen from at every moment. Pure functions of time, shared by the picture (main.ts) and the music (music.ts).
+export const ss = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+export type C = [number, number];
+export const cmul = (a: C, b: C): C => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+export const polar = (r: number, th: number): C => [r * Math.cos(th), r * Math.sin(th)];
+export const RHO = Math.hypot(4, 4), RARG = Math.PI / 4, LOOP = 4, LR = Math.log(RHO);
+/** The integral of ss(a, b, .) from -inf to T: lets a speed ease in and out with no kink in the motion it drives. */
+export const iss = (a: number, b: number, T: number) => { if (T < a) return 0; if (T > b) return (b - a) / 2 + T - b; const x = (T - a) / (b - a); return (b - a) * (x * x * x - x * x * x * x / 2); };
+/** The main cardioid's edge at angle th: the c whose fixed point has multiplier e^(i th). */
+export const card = (th: number): C => [Math.cos(th) / 2 - Math.cos(2 * th) / 4, Math.sin(th) / 2 - Math.sin(2 * th) / 4];
+/** Tan Lei's similarity at c = i: an offset dc from i in the Mandelbrot set and the offset lam dc from i in the Julia set of i land on the
+ *  same orbit, so near i the Julia set is the Mandelbrot set scaled and turned by lam. lam = lim (d z_n / d c) / (d z_n / d z), in doubles. */
+export const LAM = (() => { let z: C = [0, 0], dc: C = [0, 0], w: C = [0, 1], dw: C = [1, 0];
+  for (let n = 0; n < 24; n++) { dc = cmul([2 * z[0], 2 * z[1]], dc); dc[0] += 1; z = cmul(z, z); z[1] += 1; if (n) { dw = cmul([2 * w[0], 2 * w[1]], dw); w = cmul(w, w); w[1] += 1; } }
+  const q = dw[0] * dw[0] + dw[1] * dw[1]; return [(dc[0] * dw[0] + dc[1] * dw[1]) / q, (dc[1] * dw[0] - dc[0] * dw[1]) / q] as C; })();
+
+export type Layer = { centre: C; m: C; k: number; c0: C; on: number };
+/** The meeting (T < 43). A, the Mandelbrot set; B, the Julia set of c0. They meet, B dances as c0 walks A's edge, and both dive into c = i. */
+export function meeting(T: number): { A: Layer; B: Layer } {
+  const dive = ss(30, 36, T);
+  // the endless zoom: every LOOP seconds |rho| deeper and turned arg rho, which brings the same picture back
+  // the dive: its depth (log of the zoom) is the integral of a speed that eases in, rushes, and settles to one |rho| per LOOP seconds, so it
+  // never jerks, turning arg rho per |rho| of depth. It never steps back: the references at c = i are exact (0, i, -1+i, -i, ...), so the
+  // offsets keep full precision as deep as a float goes (1e-30 and more), a true zoom with no loop and no seam
+  const depth = LR / LOOP * iss(33, 36, T) + .6 * (iss(33, 37, T) - iss(40, 46, T));
+  let lsA = Math.log(1.35) - depth, rA = T * .03 - RARG * depth / LR;
+  const sA = Math.exp(lsA);
+  const A: Layer = { centre: [mix(-0.6, 0, dive), mix(0, 1, dive)], m: polar(sA, rA), k: 0, c0: [0, 0], on: 1 };
+  // Julia's c walks the cardioid's edge to the root of the 1/3 bulb, into the bulb's heart, then out its antenna to i (whose rays, 1/6 and
+  // ..., sit in the 1/3 limb): it stays on or near the set all the way, so the Julia set never shatters in one frame
+  let c0 = card(mix(0.15, 2 / 3, ss(10, 26, T)) * Math.PI);
+  const B3: C = [-0.12256, 0.74486], s1 = ss(26, 30, T), s2 = ss(30, 35.5, T);
+  c0 = [mix(mix(c0[0], B3[0], s1), 0, s2), mix(mix(c0[1], B3[1], s1), 1, s2)];
+  // B's view eases from its own into A's turned by Tan Lei's lam, in log scale and angle, so it never rushes through zero
+  const j = ss(34, 40, T), ls = mix(Math.log(1.3), lsA + Math.log(Math.hypot(...LAM)), j), ang = mix(-T * .05, rA + Math.atan2(LAM[1], LAM[0]), j);
+  const B: Layer = { centre: [0, mix(0, 1, dive)], m: polar(Math.exp(ls), ang), k: 1, c0, on: ss(8, 14, T) * Math.max(1 - ss(30.6, 31.8, T), ss(33.2, 35.6, T)) }; // they part for a breath while c leaves the bulb (the Julia set turns to dust there), and meet again at i
+  return { A, B };
+}
+
+/** The doorways: Misiurewicz points, where (Tan Lei) the Mandelbrot set and that point's Julia set are, deep enough, the same picture.
+ *  A tour round the set's upper half, back to i, for ever. */
+export const DOORS: C[] = [[0, 1], [-0.101096363846, 0.956286510809], [-0.228155493654, 1.115142508040], [-0.607031022616, 0.605251381279],
+  [-1.283657575168, 0.347724691421], [0.419643377607, 0.606290729207], [0.343906995973, 0.700620020235]];
+/** lam at a doorway c: lim (d z_n / d c) / (d z_n / d z_1) along c's orbit, the turn and scale that lay its Julia set onto the Mandelbrot set. */
+export const lam = (c: C): C => { let z: C = [...c], dc: C = [1, 0], dz: C = [1, 0];
+  for (let n = 0; n < 120 && Math.hypot(...dz) < 1e9; n++) { dc = cmul([2 * z[0], 2 * z[1]], dc); dc[0] += 1; dz = cmul([2 * z[0], 2 * z[1]], dz); z = cmul(z, z); z[0] += c[0]; z[1] += c[1]; }
+  const q = dz[0] * dz[0] + dz[1] * dz[1]; return [(dc[0] * dz[0] + dc[1] * dz[1]) / q, (dc[1] * dz[0] - dc[0] * dz[1]) / q]; };
+export const LAMS = DOORS.map(lam);
+/** Piecewise smoothstep through keys [u, v]: still at every key (the slowdowns), never a kink. */
+export const keys = (k: number[][], u: number) => { let i = 0; while (i < k.length - 2 && u > k[i + 1][0]) i++; return mix(k[i][1], k[i + 1][1], ss(k[i][0], k[i + 1][0], u)); };
+export const CYC = 28, T0 = 30; // a doorway's dance: 14 bars at 120 bpm
+/** One doorway's dance (u = 0 .. CYC): glide over from the last doorway while wide, an over-the-top dive, a slowdown for the kiss as the
+ *  Julia set weaves in, the Mandelbrot set lets go and the Julia set dives on, deeper, a stop, a brief pull back as the Mandelbrot set
+ *  returns, then out wide for the next glide. */
+export function dance(T: number): { A: Layer; B: Layer } {
+  const n = Math.floor((T - T0) / CYC), u = T - T0 - n * CYC, N = DOORS.length;
+  const c = DOORS[n % N], prev = DOORS[(n + N - 1) % N], next = DOORS[(n + 1) % N], L = LAMS[n % N];
+  const ls = keys([[0, Math.log(1.5)], [1.5, Math.log(1.4)], [9, Math.log(2.5e-3)], [10.5, Math.log(1.6e-3)], [14, Math.log(2e-5)], [15, Math.log(1.6e-5)], [19.5, Math.log(4e-3)], [26, Math.log(1.5)], [CYC, Math.log(1.5)]], u);
+  // pulled all the way back, the view drifts to the middle of the whole set and holds there a breath; diving, it comes back onto the doorway
+  // the drift is linear in the scale, so on screen it never moves faster than the zoom; the glide between doorways happens while all the
+  // way out, where the view is held on the middle of the set anyway
+  const g = ss(0, 1.5, u), wd = Math.max(0, Math.min(1, (Math.exp(ls) - .003) / (1.4 - .003))), t: C = [mix(mix(prev[0], c[0], g), -.6, wd), mix(mix(prev[1], c[1], g), 0, wd)];
+  const m = polar(Math.exp(ls), T * .03 - RARG / LR * (Math.log(1.35) - ls)); // turning as it goes deeper, unwinding as it pulls back
+  const A: Layer = { centre: t, m, k: 0, c0: [0, 0], on: 1 - ss(11, 12, u) + ss(16, 17.5, u) };
+  const B: Layer = { centre: [c[0] + L[0] * (t[0] - c[0]) - L[1] * (t[1] - c[1]), c[1] + L[0] * (t[1] - c[1]) + L[1] * (t[0] - c[0])], m: cmul(L, m), k: 1, c0: c, on: ss(9, 10.5, u) * (1 - ss(17.5, 19, u)) };
+  return { A, B };
+}
+export const lerpL = (a: Layer, b: Layer, w: number): Layer => {
+  const la = Math.log(Math.hypot(...a.m)), lb = Math.log(Math.hypot(...b.m)), aa = Math.atan2(a.m[1], a.m[0]);
+  let ab = Math.atan2(b.m[1], b.m[0]); ab += Math.round((aa - ab) / (2 * Math.PI)) * 2 * Math.PI;
+  return { centre: [mix(a.centre[0], b.centre[0], w), mix(a.centre[1], b.centre[1], w)], m: polar(Math.exp(mix(la, lb, w)), mix(aa, ab, w)), k: b.k, c0: b.c0, on: mix(a.on, b.on, w) };
+};
+/** The flight at time T: the meeting, handing over (40 .. 43, both at i) to the doorways' dance, which goes on for ever. */
+export function state(T: number): { A: Layer; B: Layer } {
+  if (T < 40) return meeting(T);
+  const d = dance(T); if (T > 43) return d;
+  const mt = meeting(T), w = ss(40, 43, T);
+  return { A: lerpL(mt.A, d.A, w), B: lerpL(mt.B, d.B, w) };
+}
+
