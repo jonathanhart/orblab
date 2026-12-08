@@ -230,9 +230,12 @@ function heatAt(T: number) { const { p, q } = at(T); let ht = 0;
 /** The loop, in turns: the camera goes round the lattice end over end, pushed by the heat. When the heavy notes come it dives in and swims
  *  down under the belly, and as they relent it carries on up and over and settles back on top (it heads for the nearest whole turn, a turn
  *  of the loop being "on top" again). Integrated on a 10 Hz grid and kept, so it is a pure function of T. */
-const LOOP = [0];
+const LOOP = [0], ORB = [0];
+/** The orbit, in turns: in the slow moments the camera, pulled right out, circles the whole lattice (a turn in about 25 s when all is quiet),
+ *  easing off as the notes come back. Same grid as the loop. */
+function orbit(T: number) { loop(T); const k = Math.max(0, T * 10), i = k | 0; return ORB[i] + (ORB[i + 1] - ORB[i]) * (k - i); }
 function loop(T: number) { const k = Math.max(0, T * 10), i = k | 0;
-  while (LOOP.length < i + 2) { const h = heatAt(LOOP.length / 10), c = LOOP[LOOP.length - 1], to = Math.round(c) - c; LOOP.push(c + h * h * .02 + (1 - h) * Math.sign(to) * Math.min(Math.abs(to), .01)); }
+  while (LOOP.length < i + 2) { const h = heatAt(LOOP.length / 10), c = LOOP[LOOP.length - 1], to = Math.round(c) - c; LOOP.push(c + h * h * .02 + (1 - h) * Math.sign(to) * Math.min(Math.abs(to), .01)); ORB.push(ORB[ORB.length - 1] + (1 - h) ** 2 * .004); }
   return LOOP[i] + (LOOP[i + 1] - LOOP[i]) * (k - i); }
 function swing(T: number) { const k = Math.max(0, T * 2), i = k | 0; while (CALM.length < i + 2) { const q = Math.max(0, 1 - cam(CALM.length * .5)[7] * 2.5); CALM.push(CALM[CALM.length - 1] + q * q * .5); } return CALM[i] + (CALM[i + 1] - CALM[i]) * (k - i); }
 /** The camera: the aim over 3 s either side (the score is known ahead; the heading, which way the search is going, over a wider bell than the place, so the camera turns slower than it travels), sampled on a fixed grid so a note landing never ticks it, a bell curve wide enough that a new puzzle, an answer or a turn in
@@ -288,10 +291,10 @@ export function draw(T: number, w: number, h: number) {
   const ks = Math.min(1, Math.max(0, (.95 - fl[2]) / .4)) ** 2;
   // and it orbits, without bounds: round the cloud once every two minutes or so, and over the top once every 75 s, on over the pole and
   // down the other side (the camera is matrices, not a look-at, so it never flips): looking up becomes looking down, in time
-  const sg = swing(T), yaw = T * .05 + fc + shot[0] + .5 * Math.sin(o3[0]) + .3 * sg + fl[0] + drag.a, lp = loop(T), pit = 2 * Math.PI * lp + shot[1] - .4 * Math.atan(c[6]) * hl + .3 * Math.sin(T * .04) + .45 * Math.sin(sg * .45) + fl[1] + drag.p;
+  const sg = swing(T), yaw = T * .02 + 2 * Math.PI * orbit(T) + fc + shot[0] + .5 * Math.sin(o3[0]) + .3 * sg + fl[0] + drag.a, lp = loop(T), pit = 2 * Math.PI * lp + shot[1] - .4 * Math.atan(c[6]) * hl + .3 * Math.sin(T * .04) + .45 * Math.sin(sg * .45) + fl[1] + drag.p;
   // gimbal lock, for real: the moments the orbit passes a pole (looking straight down or straight up), when spin and roll are one axis
   gk = Math.exp(-Math.pow(((pit % Math.PI) + Math.PI) % Math.PI - Math.PI / 2, 2) / .015);
-  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit), vz = Math.exp(.45 * Math.sin(T * .11 + .5 * Math.sin(T * .05))), D0 = 2.6 * fl[2] * vz * Math.exp(drag.z), FL = .55 * h / vz, ax = c[0] + fl[3] * 2.6 + drag.x, ay = c[1] + fl[4] * 2.6 + drag.y, az = c[3] + fl[5] * 2.6 + drag.w;
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit), vz = Math.exp(.45 * Math.sin(T * .11 + .5 * Math.sin(T * .05))), D0 = 3 * vz * Math.exp(drag.z), FL = .55 * h / vz, ax = c[0] + fl[3] * 2.6 + drag.x, ay = c[1] + fl[4] * 2.6 + drag.y, az = c[3] + fl[5] * 2.6 + drag.w;
   // and it leans as the search pushes the lattice: a gentle roll, never a spiral
   const roll = .35 * Math.sin(o3[2] * .8) + .3 * ks + drag.r, cr = Math.cos(roll), sr = Math.sin(roll);
   // The lattice moves too, in its own frame (so it tumbles against the sand, which turns only with the camera): around the focus it turns only
@@ -315,12 +318,13 @@ export function draw(T: number, w: number, h: number) {
     const n = e.k == 3 ? z.nodes[e.node].up : e.node, [u, v, t] = Wp(zs.x[n], zs.y[n], zs.z[n]).map((r, i) => r - wa[i]), dx = M[0] * u + M[1] * v + M[2] * t, dy = M[3] * u + M[4] * v + M[5] * t, dz = M[6] * u + M[7] * v + M[8] * t;
     const x1 = dx * cy - dy * sy, y1 = dx * sy + dy * cy, sw = a < 0 ? Math.max(0, 1 + a / .7) : a > 1 ? Math.max(0, 1 - (a - 1) / 1) : 1;
     Dm = Math.max(Dm, sw * sw * (3 - 2 * sw) * (y1 * sp + dz * cp + Math.hypot(x1, y1 * cp - dz * sp) / fit)); } }
-  // the heat: how hard the notes are coming (guesses and clashes weigh most), from the last few seconds and the next half second (the score is
-  // known), a smooth function of T. Hot: dive in close. When the heavy notes relent it pulls right out to take in the whole sky, and as they
-  // start back it is already diving in, arriving with them (it looks ahead a quarter second; it lets go over about a second)
-  const heat = heatAt(T), bel = Math.sin(Math.PI * (lp - Math.floor(lp))) ** 2; // bel: how far round under the belly
-  const D = Math.min(D0 * 1.3, Math.max(D0, Dm * 1.08 * (1 - .6 * ks))) * (.8 + 1.9 * (1 - heat)) * (1 - .35 * bel);
-  view = { cy, sy, cp, sp, D, f: FL, cr, sr }; if (DEBUG) (view as any).dbg = [yaw, pit, roll, 0, 0, hl, c[4], c[5], c[6], shot[0], 0];
+  // dv: how hard it is diving round the loop (its speed, in turns a second, over a second either side). It only comes in close while it
+  // dives through the turn; everything else, slow or busy, is watched from out wide
+  const bel = Math.sin(Math.PI * (lp - Math.floor(lp))) ** 2, dv = Math.min(1, Math.abs(loop(T + .6) - loop(T - .6)) / .18); // bel: how far round under the belly
+  const D1 = Math.min(D0 * 1.3, Math.max(D0, Dm * 1.08 * (1 - .6 * ks))) ;
+  let reach = 2.5; for (const z of [q, p]) if (z) { const zs = shape(z); for (let j = 1; j < zs.x.length && zs.born[j] <= T; j += 2) reach = Math.max(reach, Math.hypot(zs.x[j] - c[0], zs.y[j] - c[1], zs.z[j] - c[3])); } // (the last puzzle too: its tree is still there round the new one)
+  const Dc = D1 * .75 * (1 - .3 * bel), Do = Math.max(D1 * 2.4, vz * 1.7 * reach), D = Math.max(Dc + (Do - Dc) * (1 - dv) ** 1.5, Dm * 1.06); // in close only while it dives round the loop, and never so close a note is lost
+  view = { cy, sy, cp, sp, D, f: FL, cr, sr }; if (DEBUG) (view as any).dbg = [yaw, pit, roll, dv, D, hl, c[4], c[5], c[6], shot[0], 0, lp, D0, Dm];
   // and it wobbles: sine waves run through the cloud along all three axes (a few waves across the view, sized by the camera's distance so the
   // wobble reads the same near or far), as in the hair's shader
   const WA = .035 * D, WF = 2.5 / D;
@@ -333,8 +337,8 @@ export function draw(T: number, w: number, h: number) {
   // every note is a shock: a flash through the whole tree, and a bright front racing out through the branches from where it was played; the
   // dead ones answer it too (they are still alive), and every kick adds a little
   const ne = i0 >= 0 && T < p.te + .1 ? p.ev[i0] : null, nn = ne ? (ne.k == 3 ? p.nodes[ne.node].up : ne.node) : 0, na0 = ne ? T - p.t[i0] : 9;
-  const pulse = (ne ? .5 * Math.exp(-na0 * 12) * (ne.k == 2 ? 1.4 : 1) : 0) + (T > BAR ? .1 * Math.exp(-(T % (BAR / 4)) * 5) : 0) + .22 * hb, shk = [s.x[nn], s.y[nn], s.z[nn], na0];
-  const shock = (j: number) => pulse + 1.3 * Math.exp(-Math.pow((Math.hypot(s.x[j] - shk[0], s.y[j] - shk[1], s.z[j] - shk[2]) - na0 * 6) / .7, 2)) * Math.exp(-na0 * 2.5);
+  const pulse = (ne ? .8 * Math.exp(-na0 * 9) * (ne.k == 2 ? 1.4 : 1) : 0) + (T > BAR ? .1 * Math.exp(-(T % (BAR / 4)) * 5) : 0) + .22 * hb, shk = [s.x[nn], s.y[nn], s.z[nn], na0];
+  const shock = (j: number) => 1.6 * pulse + 2.2 * Math.exp(-Math.pow((Math.hypot(s.x[j] - shk[0], s.y[j] - shk[1], s.z[j] - shk[2]) - na0 * 6) / .7, 2)) * Math.exp(-na0 * 2.5);
   if (0 && q) { const r = shape(q), f = 1 - (T - p.t0) / BAR; for (let j = 1; j < q.nodes.length; j++) { const u = q.nodes[j].up, gold = q.ok && r.die[j] > 1e8;
     quad(w / 2 + (r.x[u] - r.box[0] - (r.box[2] - r.box[0]) / 2) * h / 4 * f, h * .2 + (r.y[u] - r.box[1]) * h / 4 * f, w / 2 + (r.x[j] - r.box[0] - (r.box[2] - r.box[0]) / 2) * h / 4 * f, h * .2 + (r.y[j] - r.box[1]) * h / 4 * f, 6 * px, 1.6 * px, gold ? 1 : .5, gold ? .75 : .25, gold ? .3 : .6, f * f * .8); } }
   // a branch's colour at T: its switch's hue, drifting with depth and time; dead ones flash red and sink to an ember; the answer's go gold
@@ -382,7 +386,7 @@ export function draw(T: number, w: number, h: number) {
     p.cl.forEach((cl, ci) => { const st = cl.some(l => sv[Math.abs(l)] * Math.sign(l) > 0) ? 2 : cl.every(l => sv[Math.abs(l)]) ? 0 : 1, br = ci == bk, f = br ? Math.exp(-na0 * 2) : 0;
       const [r, g, b, a] = ok ? [1, .78, .35, .3] : br ? [1, .25, .2, .3 + 1.6 * f] : st == 2 ? [1, .8, .45, .16] : st == 1 ? [.65, .55, 1, .1] : [.9, .3, .3, .2];
       for (let k = 0; k < 3; k++) { const A = sat(cl[k]), B = sat(cl[(k + 1) % 3]);
-        bend(A[0], A[1], A[2], B[0], B[1], B[2], 3, q4 => { const core = (1 + 2 * f) * px * q4[4]; quad(q4[0], q4[1], q4[2], q4[3], core * 6, core, ...hz(q4[4], r, g, b) as [number, number, number], a * fog(q4[4]) * (1 + .4 * pulse)); }); } }); }
+        bend(A[0], A[1], A[2], B[0], B[1], B[2], 3, q4 => { const core = (1 + 2 * f) * px * q4[4]; quad(q4[0], q4[1], q4[2], q4[3], core * 6, core, ...hz(q4[4], r, g, b) as [number, number, number], a * fog(q4[4]) * (1 + 3 * pulse)); }); } }); }
   // the last puzzle lingers (a solved one longer), and its answer's gold path stays lit, the new tree growing out of its tip
   // a gold answer never leaves: it settles into the backdrop (the last two, the older dimmer) that each new tree grows over
   const pv = p.t0 > 0 ? at(p.t0 - 1e-3).p : p, pfd = pv.ok ? Math.max(.45, Math.exp(-(T - p.t0) / 12)) : Math.exp(-(T - p.t0) / 5), pv2 = pv.t0 > 0 ? at(pv.t0 - 1e-3).p : pv;
@@ -402,6 +406,8 @@ export function draw(T: number, w: number, h: number) {
   // runs backwards: the ring falls in and the ejecta are pulled home (a branch giving up)
   for (let i = i0; i >= 0 && T - p.t[i] < 1.1; i--) { const e = p.ev[i]; if (e.k > 3) continue;
     const a = T - p.t[i], n = e.k == 3 ? p.nodes[e.node].up : e.node, o = at3(n); if (!o) continue;
+    if (o[0] < 0 || o[0] > w || o[1] < 0 || o[1] > h) { const ed = 14 * px, X = Math.min(w - ed, Math.max(ed, o[0])), Y = Math.min(h - ed, Math.max(ed, o[1])), [r, g, b] = e.k == 2 ? [1, .3, .15] : hue(Math.abs(e.v) / N * .8 + T * .03);
+      quad(X, Y, X, Y, 16 * px, 3 * px, r, g, b, 2.5 * Math.exp(-a * 3) * (.6 + .4 * Math.sin(T * 30))); continue; }
     const m = Math.max(.7, Math.min(2.5, o[2])) * px, R = [70, 34, 110, 55][e.k] * m, inv = e.k == 3, f = Math.exp(-a * 3), gr = inv ? Math.exp(-a * 4) : 1 - Math.exp(-a * 5);
     const [r, g, b] = e.k == 2 ? [1, .3, .15] : inv ? [.6, .4, 1] : hue(Math.abs(e.v) / N * .8 + s.g[n] * .05 + T * .03);
     quad(o[0], o[1], o[0], o[1], R * .9, R * .12 * (1 + 2 * Math.exp(-a * 9)), .6 + .4 * r, .6 + .4 * g, .6 + .4 * b, 3 * Math.exp(-a * 7)); // the flash
@@ -416,12 +422,20 @@ export function draw(T: number, w: number, h: number) {
   { const ns: number[][] = [];
     for (let i = i0; i >= 0 && T - p.t[i] < 1.4 && ns.length < 28; i--) { const e = p.ev[i]; if (e.k > 3) continue; const n = e.k == 3 ? p.nodes[e.node].up : e.node;
       ns.push([s.x[n], s.y[n], s.z[n], T - p.t[i], [1.2, .7, 1.8, .6][e.k], ...(e.k == 2 ? [1, .35, .2] : hue(Math.abs(e.v) / N * .8 + T * .03))]); }
-    for (let j = 0; j < 720; j++) {
-      const y = 1 - 2 * (j + .5) / 720, rr = Math.sqrt(1 - y * y), th = j * 2.39996, R = 3 + 4 * hsh(j, 13), X = c[0] + R * rr * Math.cos(th), Yy = c[1] + R * y, Z = c[3] + R * rr * Math.sin(th);
+    for (let j = 0; j < 480; j++) {
+      const y = 1 - 2 * (j + .5) / 480, rr = Math.sqrt(1 - y * y), th = j * 2.39996, R = 3 + 4 * hsh(j, 13), X = c[0] + R * rr * Math.cos(th), Yy = c[1] + R * y, Z = c[3] + R * rr * Math.sin(th);
       let br = .1 * (.6 + .4 * Math.sin(T * 3 + j * 1.7)), r = .9 * br, g = .8 * br, b = .7 * br;
       for (const q of ns) { const ag = q[3] - Math.hypot(X - q[0], Yy - q[1], Z - q[2]) / 14; if (ag < 0) continue; const fl = q[4] * Math.exp(-ag * 4) * Math.min(1, ag * 40); br += fl; r += fl * q[5]; g += fl * q[6]; b += fl * q[7]; }
       const o = P(X, Yy, Z); if (!o) continue;
-      const m = Math.max(.6, Math.min(2, o[2])) * px, k = 1 / br; quad(o[0], o[1], o[0], o[1], 13 * m, 1.4 * m * (1 + Math.min(1.5, br)), .1 + .9 * r * k, .1 + .9 * g * k, .1 + .9 * b * k, 1.8 * Math.min(2.5, br)); } }
+      const m = Math.max(.6, Math.min(2, o[2])) * px, k = 1 / br; quad(o[0], o[1], o[0], o[1], 12 * m, 2 * m * (1 + Math.min(2, br)), .1 + .9 * r * k, .1 + .9 * g * k, .1 + .9 * b * k, 2.2 * Math.min(3, br)); }
+    // and every point of the lattice, every joint where its branches meet, glows up the same way as each note's ripple passes through it: a
+    // hot bead in the note's colour, the nearer the note the sooner and the brighter (the point that played it flares first)
+    for (let j = 1; j < p.nodes.length; j++) { if (s.born[j] > T) break; const X = s.x[j], Yy = s.y[j], Z = s.z[j];
+      let br = .25, r = .25 * .9, g = .25 * .8, b = .25 * .6;
+      for (const q of ns) { const ag = q[3] - Math.hypot(X - q[0], Yy - q[1], Z - q[2]) / 10; if (ag < 0) continue; const fl = q[4] * 1.6 * Math.exp(-ag * 3.5) * Math.min(1, ag * 40); br += fl; r += fl * q[5]; g += fl * q[6]; b += fl * q[7]; }
+      const o = P(X, Yy, Z); if (!o) continue;
+      const m = Math.max(.7, Math.min(2.5, o[2])) * px, k = 1 / br, dead = T >= s.die[j] ? .5 : 1;
+      quad(o[0], o[1], o[0], o[1], 16 * m, 2.6 * m * (1 + Math.min(2.5, br)), .15 + .85 * r * k, .15 + .85 * g * k, .15 + .85 * b * k, 2.4 * Math.min(3.5, br) * dead); } }
   if (orc >= 0 && T - orc < 4 && p.ok) { const f = 1 - (T - orc) / 4; let n = p.nodes.length - 1; while (n > 0 && s.die[n] < 1e8) n--; for (; n > 0; n = p.nodes[n].up) { const u = p.nodes[n].up, q4 = seg(s.x[u], s.y[u], s.z[u], s.x[n], s.y[n], s.z[n]); if (q4) quad(q4[0], q4[1], q4[2], q4[3], 14 * px, 3 * px, 1, .85, .3, 2 * f); } }
   rw = w; rh = h;
   // No textures anywhere: the background (sand and the ray-marched web) is drawn straight onto the screen, then the lattice over it, every
@@ -471,6 +485,7 @@ const BLURB = ["guess", "forced", "contradiction", "back up"];
 function readout(T: number, p: Puzzle, i0: number) {
   const w = hud.width = Math.round(innerWidth * Math.min(2, devicePixelRatio)), h = hud.height = Math.round(innerHeight * Math.min(2, devicePixelRatio)), u = h / 60, x = hx;
   x.clearRect(0, 0, w, h); x.font = `${u * 1.15}px Menlo,Consolas,monospace`; x.textBaseline = "top";
+  if (DEBUG && qs.has("dbg")) { const d = (view as any).dbg || []; x.fillStyle = "#0f0"; x.fillText(`T=${T.toFixed(1)} dv=${(+d[3]).toFixed(2)} D=${(+d[4]).toFixed(2)} lp=${(+d[11]).toFixed(2)} D0=${(+d[12]).toFixed(2)} Dm=${(+d[13]).toFixed(2)}`, u * 2.5, h * .5); }
   const show = Math.min(1, Math.max(0, (T - 3) / 2)); if (!show) return; x.globalAlpha = show;
   // the switches as the search has them at T: replay its steps (a back-up clears its guess and everything forced after it)
   val.fill(0); const trail: number[][] = [];
