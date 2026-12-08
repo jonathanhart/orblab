@@ -399,13 +399,18 @@ export function draw(T: number, w: number, h: number) {
     const ne = e.k == 1 ? 6 : 11; // the ejecta
     for (let k = 0; k < ne; k++) { const th = (k + hsh(i * 7 + k, 4)) / ne * 6.2832, v = .6 + .8 * hsh(i * 13 + k, 5), d1 = R * 1.5 * v * gr, d0 = d1 * (inv ? 1.25 : .7), cs = Math.cos(th), sn = Math.sin(th);
       quad(o[0] + d0 * cs, o[1] + d0 * sn, o[0] + d1 * cs, o[1] + d1 * sn, 4 * m, 1.1 * m, .4 + .6 * r, .4 + .6 * g, .4 + .6 * b, 2 * f * (.5 + .5 * v)); } }
-  // and the sky answers: a field of stars hangs round the search (fixed in its space, so they swing past as the camera flies), dark until
-  // the notes light them: every note ignites a scatter of them, more for a guess, most for a clash, each twinkling up and out at its own pace
-  for (let i = i0; i >= 0 && T - p.t[i] < 1.6; i--) { const e = p.ev[i]; if (e.k > 3) continue; const a = T - p.t[i], [r, g, b] = e.k == 2 ? [1, .35, .2] : hue(Math.abs(e.v) / N * .8 + T * .03);
-    for (let k = 0, ns = [26, 14, 40, 10][e.k]; k < ns; k++) { const j = Math.floor(hsh(i * 97 + k, 11) * 900), lag = hsh(j, 12) * .25, ag = a - lag; if (ag < 0) continue;
-      const y = 1 - 2 * (j + .5) / 900, rr = Math.sqrt(1 - y * y), th = j * 2.39996, R = 3 + 4 * hsh(j, 13), o = P(c[0] + R * rr * Math.cos(th), c[1] + R * y, c[3] + R * rr * Math.sin(th)); if (!o) continue;
-      const f = Math.exp(-ag * (1.8 + 2 * hsh(j, 14))) * Math.min(1, ag * 30), m = Math.max(.6, Math.min(2, o[2])) * px, tw = .7 + .3 * Math.sin(T * 40 + j);
-      quad(o[0], o[1], o[0], o[1], 14 * m, 1.6 * m * (1 + f), .5 + .5 * r, .5 + .5 * g, .5 + .5 * b, 2.2 * f * tw); } }
+  // and the sky answers: a field of stars hangs round the search (fixed in its space, so they swing past as the camera flies), and every one
+  // of them lights on every note: each note sends a ripple out through the whole field from where it was played, every star flashing in the
+  // note's colour as the wave reaches it (a guess bright, a clash brightest), and between notes they glow faintly, twinkling
+  { const ns: number[][] = [];
+    for (let i = i0; i >= 0 && T - p.t[i] < 1.4 && ns.length < 28; i--) { const e = p.ev[i]; if (e.k > 3) continue; const n = e.k == 3 ? p.nodes[e.node].up : e.node;
+      ns.push([s.x[n], s.y[n], s.z[n], T - p.t[i], [1.2, .7, 1.8, .6][e.k], ...(e.k == 2 ? [1, .35, .2] : hue(Math.abs(e.v) / N * .8 + T * .03))]); }
+    for (let j = 0; j < 720; j++) {
+      const y = 1 - 2 * (j + .5) / 720, rr = Math.sqrt(1 - y * y), th = j * 2.39996, R = 3 + 4 * hsh(j, 13), X = c[0] + R * rr * Math.cos(th), Yy = c[1] + R * y, Z = c[3] + R * rr * Math.sin(th);
+      let br = .1 * (.6 + .4 * Math.sin(T * 3 + j * 1.7)), r = .9 * br, g = .8 * br, b = .7 * br;
+      for (const q of ns) { const ag = q[3] - Math.hypot(X - q[0], Yy - q[1], Z - q[2]) / 14; if (ag < 0) continue; const fl = q[4] * Math.exp(-ag * 4) * Math.min(1, ag * 40); br += fl; r += fl * q[5]; g += fl * q[6]; b += fl * q[7]; }
+      const o = P(X, Yy, Z); if (!o) continue;
+      const m = Math.max(.6, Math.min(2, o[2])) * px, k = 1 / br; quad(o[0], o[1], o[0], o[1], 13 * m, 1.4 * m * (1 + Math.min(1.5, br)), .1 + .9 * r * k, .1 + .9 * g * k, .1 + .9 * b * k, 1.8 * Math.min(2.5, br)); } }
   if (orc >= 0 && T - orc < 4 && p.ok) { const f = 1 - (T - orc) / 4; let n = p.nodes.length - 1; while (n > 0 && s.die[n] < 1e8) n--; for (; n > 0; n = p.nodes[n].up) { const u = p.nodes[n].up, q4 = seg(s.x[u], s.y[u], s.z[u], s.x[n], s.y[n], s.z[n]); if (q4) quad(q4[0], q4[1], q4[2], q4[3], 14 * px, 3 * px, 1, .85, .3, 2 * f); } }
   rw = w; rh = h;
   // No textures anywhere: the background (sand and the ray-marched web) is drawn straight onto the screen, then the lattice over it, every
