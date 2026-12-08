@@ -18,7 +18,7 @@ const TRACKS = [
     desc: "A 16K intro: the primes are a drum pattern made of the zeta zeros." },
   { n: "03", name: "mandelbrot meets julia", size: "11K", len: "∞", keys: "mandelbrot meets julia juliet romeo z squared plus c mandelbrot julia fractal set sets love lovers kiss tan lei waves threads", page: `${root}/track03/dist/track03.html`, build: "bun track03/build.ts", video: "https://media.synja.com/03/mandelbrot-meets-julia-1080p.mp4", og: "03/og.jpg",
     desc: "Mandelbrot and Julia, one equation, two lovers, diving into each other for ever, drawn only as woven waves." },
-  { n: "05", name: "4.27", size: "16K", len: "∞", keys: "4.27 427 four p vs np p np sat 3-sat satisfiability puzzle puzzles solver search tree switches rules phase transition hard enzo", page: `${root}/track05/dist/track05.html`, build: "bun track05/build.ts", video: "https://media.synja.com/05/4.27-v2-1080p.mp4", og: "05/og.jpg", title: "4.27 · P vs NP, played", vw: 1920,
+  { n: "05", name: "4.27", size: "18K", len: "∞", keys: "4.27 427 four p vs np p np sat 3-sat satisfiability puzzle puzzles solver search tree switches rules phase transition hard enzo", page: `${root}/track05/dist/track05.html`, build: "bun track05/build.ts", video: "https://media.synja.com/05/4.27-v2-1080p.mp4", og: "05/og.jpg", title: "4.27 · P vs NP, played", vw: 1920,
     desc: "P vs NP, played: a real solver hunts through random puzzles, and every guess, dead end and back-up is a note. Easy to check, hard to find." },
 ];
 // The jukebox's second box: everything that is not a track page. [label, link, opens in a new tab]

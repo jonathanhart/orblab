@@ -12,7 +12,7 @@ composed: how long each puzzle plays is how hard it was. The curve in the corner
 - `src/sat.ts`: the puzzles and the solver. `bun track05/tools/curve.ts [n]` measures the phase transition.
 - `src/score.ts`: the timeline (120 bpm, a 32nd grid; a sweep is about 4 minutes, then a new one, for ever). `?seed=N` replays a run.
 - `src/music.ts`: the synth, in a worker. `src/main.ts`: the tree (WebGL), the readout, the cards.
-- `bun track05/build.ts` builds `dist/TRACK05` (about 11 KB, all in). `bun track05/verify.ts frames|perf` checks it headless.
+- `bun track05/build.ts` builds `dist/TRACK05` (18.3 KB, all in). `bun track05/verify.ts frames|perf` checks it headless.
 - `bun track05/tools/video.ts [seconds] [fps] [WxH] [out.mp4]` renders a video.
 
 Keys: drag to turn and zoom, m mutes, t brings the title back, Esc ends. There is one more, for anyone who types the question.
