@@ -230,6 +230,16 @@ function heatAt(T: number) { const { p, q } = at(T); let ht = 0;
 /** The loop, in turns: the camera goes round the lattice end over end, pushed by the heat. When the heavy notes come it dives in and swims
  *  down under the belly, and as they relent it carries on up and over and settles back on top (it heads for the nearest whole turn, a turn
  *  of the loop being "on top" again). Integrated on a 10 Hz grid and kept, so it is a pure function of T. */
+/** Every voice the synth plays, step by step (32nds): [kind, pitch (midi), loudness, pan, delay (s)]. The synth's own schedule() is run
+ *  here with its voice calls caught instead of sounded, and its struggle carried the same way render() carries it, so this is exactly
+ *  what is heard. Kinds as music.ts (0 bell, 1 pluck, 2 bass, 3 kick, 4 clap, 5 hat, 6 boom, 7 stab, 8 glide, 9 tick), and 10 the pad
+ *  taking up the bar's chord. Kept as it grows. */
+const HEARD: number[][][] = [], ear = new Synth(0);
+let ears: number[][] = [];
+ear.v = (k: number, m: number, a: number, pan: number) => { ears.push([k, m, a, pan, 0]); };
+ear.vs = { push: (o: { f: number; a: number; pan: number; t: number }) => ears.push([9, 69 + 12 * Math.log2(o.f / 440), o.a, o.pan, -o.t]) } as any;
+function heard(st: number) { while (HEARD.length <= st) { const i = HEARD.length; ears = []; ear.st += (struggle(i * STEP) - ear.st) * .25; ear.schedule(i);
+  if (i % 32 == 0) for (const d of [0, 2, 4, 6]) ears.push([10, KEY + deg(chord(i * STEP) + d), .1, (d - 3) * .2, 0]); HEARD.push(ears); } return HEARD[st]; }
 const LOOP = [0], ORB = [0];
 /** The orbit, in turns: in the slow moments the camera, pulled right out, circles the whole lattice (a turn in about 25 s when all is quiet),
  *  easing off as the notes come back. Same grid as the loop. */
@@ -416,6 +426,21 @@ export function draw(T: number, w: number, h: number) {
     const ne = e.k == 1 ? 6 : 11; // the ejecta
     for (let k = 0; k < ne; k++) { const th = (k + hsh(i * 7 + k, 4)) / ne * 6.2832, v = .6 + .8 * hsh(i * 13 + k, 5), d1 = R * 1.5 * v * gr, d0 = d1 * (inv ? 1.25 : .7), cs = Math.cos(th), sn = Math.sin(th);
       quad(o[0] + d0 * cs, o[1] + d0 * sn, o[0] + d1 * cs, o[1] + d1 * sn, 4 * m, 1.1 * m, .4 + .6 * r, .4 + .6 * g, .4 + .6 * b, 2 * f * (.5 + .5 * v)); } }
+  // and every other voice you hear has its place too, round the lattice (so they swing past with the camera): up for pitch, across for its
+  // pan, each kind its own mark. The kick is a ring thrown out round the heart of it, the clap a pink spray, the hats little cyan blinks high
+  // up, the bass a deep violet orb low down, a boom a great white swell, the check's ticks a gold run climbing across, the answer's chord gold
+  // bells, the pad's chord four soft lanterns at the change. (The search's own notes are the supernovas at their branches, above.)
+  for (let st = Math.floor(T / STEP), k0 = st; st >= 0 && st > k0 - 22; st--) for (const [kd, m, am, pan, dl] of heard(st)) {
+    if (kd == 1 || kd == 8 || (kd == 0 && am > .2) || (kd == 7 && am < .15)) continue; // the search's notes: drawn at their branches
+    const a = T - st * STEP - dl; if (a < 0 || a > 1.3) continue;
+    const el = kd == 3 || kd == 6 ? 0 : kd == 5 ? 1.6 : kd == 2 ? -1.6 : Math.max(-1.4, Math.min(1.6, (m - 66) / 14)), az = pan * 1.6 + [0, 0, 3.4, 0, 1.2, 2.2, 0, 4, 0, -.9, 5.2][kd] + hsh(st, kd) * .3;
+    const R = kd == 3 || kd == 6 ? 0 : 3.3, o = P(c[0] + R * Math.cos(az), c[1] + el * 1.4, c[3] + R * Math.sin(az)); if (!o) continue;
+    const mm = Math.max(.7, Math.min(2.2, o[2])) * px, fl = Math.exp(-a * [4, 4, 3, 5, 5, 9, 2, 4, 4, 6, 1.5][kd]);
+    const [r, g, b] = kd == 3 ? [1, .85, .6] : kd == 4 ? [1, .4, .8] : kd == 5 ? [.4, 1, 1] : kd == 2 ? [.55, .3, 1] : kd == 6 ? [1, 1, 1] : kd == 7 ? [1, .3, .2] : kd == 9 || kd == 0 ? [1, .8, .35] : hue(m / 12);
+    if (kd == 3 || kd == 6) { const rr = (kd == 6 ? h * .5 : h * .22) * (1 - Math.exp(-a * 4)) * mm / px; for (let q = 0; q < 24; q++) { const t0 = q / 24 * 6.2832, t1 = (q + 1) / 24 * 6.2832; quad(o[0] + rr * Math.cos(t0), o[1] + rr * Math.sin(t0), o[0] + rr * Math.cos(t1), o[1] + rr * Math.sin(t1), 6 * mm, 1.6 * mm, r, g, b, 1.4 * fl * (.5 + am)); } }
+    else if (kd == 4) for (let q = 0; q < 8; q++) { const t = q / 8 * 6.2832 + hsh(st, q), d = 40 * mm * (1 - Math.exp(-a * 6)); quad(o[0], o[1], o[0] + d * Math.cos(t), o[1] + d * Math.sin(t), 4 * mm, 1.2 * mm, r, g, b, 2 * fl); }
+    const sz = [14, 10, 30, 0, 12, 7, 0, 16, 10, 9, 22][kd] * mm * (.6 + am);
+    quad(o[0], o[1], o[0], o[1], sz * 2, sz * .22 * (1 + 2 * fl), .5 + .5 * r, .5 + .5 * g, .5 + .5 * b, 2.6 * fl * (kd == 10 ? .6 : 1)); }
   // and the sky answers: a field of stars hangs round the search (fixed in its space, so they swing past as the camera flies), and every one
   // of them lights on every note: each note sends a ripple out through the whole field from where it was played, every star flashing in the
   // note's colour as the wave reaches it (a guess bright, a clash brightest), and between notes they glow faintly, twinkling
