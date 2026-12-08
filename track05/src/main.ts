@@ -532,18 +532,19 @@ if (DEBUG && hs.length > 1) {
   master.connect(ctx.destination);
   // sound is on by default, every visit (a mute lasts only the visit). Browsers hold the sound until the first touch, so until then the
   // first touch anywhere (the mute button too: it starts the sound, it does not mute it) lets it out (iOS counts only the end of a tap)
-  let muted = false;
+  // no mute: the music is the piece (Jonathan, 2026-12-08: "THE MUSIC MUST BE ON BY DEFAULT"). The one button only appears while the browser holds the sound back
   // the piece never plays without its sound: where the browser holds the sound back, it waits on the title with one button in the middle, and
   // the click that lets the sound out starts the piece from the top
-  const show = () => { const on = ctx.state == "running"; btn.textContent = !on ? "▶ click anywhere to begin" : muted ? "♪ tap for sound" : "♪ tap to mute"; btn.className = on ? "" : "go"; };
-  const setMute = (m: boolean) => { muted = m; master.gain.setTargetAtTime(m ? 0 : 1, ctx.currentTime, .03); show(); };
-  master.gain.value = muted ? 0 : 1;
+  const show = () => { const on = ctx.state == "running"; btn.textContent = "▶ click anywhere to begin"; btn.className = on ? "" : "go"; btn.style.display = on ? "none" : ""; };
+  ctx.onstatechange = () => { show(); if (ctx.state != "running") wake(); };
   let started = false; restart(0);
+  // the sound is fed from a timer, not the frame loop: a browser stops drawing frames in a hidden or covered tab, and the music must not stop with it
+  setInterval(() => { if (ctx.state == "running" && started) pump(); }, 100);
   const go = () => { if (ctx.state == "running") { if (!started) { started = true; restart(0); show(); } pump(); }
     draw(started ? Math.max(0, ctx.currentTime - base + from) : 0, W, H); requestAnimationFrame(go); }; go();
-  const wake = () => { if (ctx.state != "running") ctx.resume().then(show); };
+  function wake() { if (ctx.state != "running") ctx.resume().then(show, () => {}); }
   for (const k of ["pointerdown", "pointerup", "click", "touchend", "keydown"]) addEventListener(k, wake, { passive: true }); wake(); show();
-  btn.addEventListener("pointerdown", e => { e.stopPropagation(); if (ctx.state != "running") { ctx.resume().then(show); if (muted) setMute(false); } else setMute(!muted); });
+  btn.addEventListener("pointerdown", e => { e.stopPropagation(); wake(); });
   // you can go IN it: drag to spin and tilt, the wheel or a pinch to fly in and out, right-drag, shift-drag or two fingers to pan, a double
   // click to come home. Leave it alone a few seconds and it drifts back to the show.
   const pts = new Map<number, number[]>(), zc = (z: number) => Math.max(-2.5, Math.min(3, z));
@@ -562,12 +563,11 @@ if (DEBUG && hs.length > 1) {
   cv.addEventListener("wheel", e => { e.preventDefault(); flew = true; touched = performance.now(); drag.z = zc(drag.z + e.deltaY * .0015); }, { passive: false });
   cv.addEventListener("dblclick", () => { touched = 0; });
   const ease = () => { const now = performance.now(), f = !pts.size && now - touched > 2500 ? Math.exp(-(now - tl) / 1500) : 1; tl = now; for (const k in drag) (drag as any)[k] *= f; requestAnimationFrame(ease); }; ease();
-  // keys: m mute, t the title again, Esc the end card and goodbye; and type p, n, p for the oracle, or the name of the friend who dared it
+  // keys: t the title again, Esc the end card and goodbye; and type p, n, p for the oracle, or the name of the friend who dared it
   let typed = "";
   addEventListener("keydown", e => { wake(); typed = (typed + e.key).slice(-4).toLowerCase();
     if (typed.endsWith("pnp")) orc = lastT;
     if (typed == "enzo") dz = lastT;
-    else if (e.key == "m") setMute(!muted);
     if (e.key == "t") tt = lastT;
     if (e.key == "Escape") { te = performance.now(); setTimeout(() => console.log("T5QUIT"), 3e3); } });
 }

@@ -15,4 +15,4 @@ composed: how long each puzzle plays is how hard it was. The curve in the corner
 - `bun track05/build.ts` builds `dist/TRACK05` (18.3 KB, all in). `bun track05/verify.ts frames|perf` checks it headless.
 - `bun track05/tools/video.ts [seconds] [fps] [WxH] [out.mp4]` renders a video.
 
-Keys: drag to turn and zoom, m mutes, t brings the title back, Esc ends. There is one more, for anyone who types the question.
+Keys: drag to turn and zoom, t brings the title back, Esc ends. There is one more, for anyone who types the question.
