@@ -1,0 +1,439 @@
+// Track 05, "4.27": P vs NP, played. A real SAT solver works through random 3-SAT puzzles, and everything you see and hear is its search:
+// each puzzle grows a tree (every guess a fork, every forced move a twig, every contradiction a red spark, every back-up a branch going dark),
+// the camera rides the frontier down into the tree, and when an answer is found it is checked in one pass and the whole tree lights up.
+// The puzzles climb through the phase transition at alpha ~ 4.27 rules per switch, where search is hardest, and the curve of how hard each
+// one was draws itself in the corner. Finding is hard. Checking is easy. Whether that gap is real is P vs NP, the open question.
+declare const DEBUG: boolean;
+import { at, done, last, setSeed, SEED, STEP, BAR, N, ALPHA, type Puzzle } from "./score";
+import { Synth, SR, CH, CHN, struggle, phase, chord, note } from "./music";
+import WORKER from "worker:./worker.ts";
+
+export const DUR = 500; // for the test hooks: about one sweep. The page itself never ends
+const qs = new URLSearchParams(location.search);
+setSeed(qs.has("seed") ? +qs.get("seed")! || 1 : 1 + Math.floor(Math.random() * 1e6));
+const cv = document.getElementById("c") as HTMLCanvasElement, hud = document.getElementById("h") as HTMLCanvasElement, hx = hud.getContext("2d")!;
+const gl = cv.getContext("webgl", { antialias: false, alpha: false, preserveDrawingBuffer: DEBUG })!;
+// One shader for everything: quads in pixels, each a glowing line (its across-distance) or a spark (its distance from the centre)
+const sh = (type: number, src: string) => { const o = gl.createShader(type)!; gl.shaderSource(o, src); gl.compileShader(o); if (DEBUG && !gl.getShaderParameter(o, gl.COMPILE_STATUS)) { fetch("http://127.0.0.1:4322/error", { method: "POST", body: gl.getShaderInfoLog(o)! }); throw new Error(gl.getShaderInfoLog(o)!); } return o; };
+const prog = gl.createProgram()!;
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, "attribute vec2 p,u;attribute float w;attribute vec4 c;uniform vec2 r;varying vec2 U;varying float W;varying vec4 C;void main(){U=u;W=w;C=c;gl_Position=vec4(p/r*2.-1.,0,1);}"));
+const FS = "precision mediump float;varying vec2 U;varying float W;varying vec4 C;void main(){float l=length(U),d=l/W;gl_FragColor=vec4(C.rgb*C.a*(exp(-d*d)+.22*exp(-d*.6))*smoothstep(1.,.5,l),1);}";
+gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+["p", "u", "w", "c"].forEach((n, i) => gl.bindAttribLocation(prog, i, n));
+gl.linkProgram(prog);
+// The hair: the fine web each filament keeps forking into, drawn by the GPU from one buffer per puzzle, instanced: each hair is drawn 11 times,
+// once as itself and 10 times as a twig sprouting from it, the twigs made up in the shader from a hash (no memory, a hundred times the
+// branches of the filaments). The vertex shader does the camera (the same as P in draw), grows each hair after the note that made it, sinks
+// it to an ember when its branch dies, turns it gold when the answer is found, and dims it with distance.
+// Per hair: A, B its ends; Z born, dies; K colour, strength. Per vertex: S side, end, which twig (0 the hair itself).
+// m: aim x y z, distance; n: cos sin of spin and tilt; o: focal length, roll cos sin, T; j: time since the verdict, solved, pixel scale, fade
+const hp = gl.createProgram()!, IA = gl.getExtension("ANGLE_instanced_arrays"), SB = gl.createBuffer();
+gl.attachShader(hp, sh(gl.VERTEX_SHADER, "attribute vec3 A,B,S;attribute vec2 Z;attribute vec4 K;uniform vec4 m,n,o,j,k;uniform vec2 r;uniform float u;varying vec2 U;varying float W;varying vec4 C;" +
+  "vec3 P(vec3 p){vec3 d=p-m.xyz;float x=d.x*n.x-d.y*n.y,y=d.x*n.y+d.y*n.x,v=y*n.z-d.z*n.w,q=m.w-(y*n.w+d.z*n.z);return vec3(r*.5+vec2(x*o.y-v*o.z,x*o.z+v*o.y)*o.x/q,q);}" +
+  "float H(float x){return fract(sin(x)*43758.5453);}" +
+  "void main(){float T=o.w,bn=Z.x,ka=K.a;vec3 a0=A,b0=B;" +
+  "if(S.z>0.){float q=dot(A,vec3(12.9898,78.233,37.719))+S.z*7.13;vec3 d=B-A;float L=max(length(d),1e-5);a0=A+d*H(q);" +
+  "b0=a0+normalize(d/L*.6+vec3(H(q+1.),H(q+2.),H(q+3.))-.5+1e-4)*L*(.4+.6*H(q+4.));bn+=.12+.3*H(q+5.);ka*=.3;}" +
+  "float g=clamp((T-bn)/.3,0.,1.);vec3 a=P(a0),b=P(mix(a0,b0,g));vec2 d=b.xy-a.xy;float L=length(d);d=L>0.?d/L:vec2(1,0);" +
+  "float e=m.w/mix(a.z,b.z,S.y),nr=clamp(e,.3,4.),h=j.z*.7*nr*4.;U=vec2(S.x,0);W=.25;" +
+  "vec3 c=K.rgb;float al=ka*(1.+2.*exp(-(T-bn)*6.)),f=exp(-(T-Z.y)*1.5);" +
+  "if(T>=Z.y){c=vec3(.3+.7*f,.05+.1*f,.3-.25*f)+c*.2;al=ka*(.4+.6*f);}else if(j.y>.5&&j.x>0.){float g2=clamp((j.x-H(A.x*7.+A.y)*1.8)/1.2,0.,1.);c=mix(c,vec3(1.,.72,.3),g2);al*=1.+.5*g2;}" +
+  "float sk=u+.9*exp(-pow((length(a0-k.xyz)-k.w*6.)/.7,2.))*exp(-k.w*2.5);if(T>=Z.y)al+=ka*.5*sk;C=vec4(c*(1.+.5*sk)+vec3(.12,.08,.04)*sk,.7*al*j.w*(1.+.7*sk)*clamp(.25+.75*e,0.,1.3));gl_Position=T<bn||min(a.z,b.z)<m.w*.04?vec4(2,2,2,1):vec4((mix(a.xy,b.xy,S.y)+vec2(-d.y,d.x)*S.x*h)/r*2.-1.,0,1);}"));
+gl.attachShader(hp, sh(gl.FRAGMENT_SHADER, FS)); ["A", "B", "Z", "K", "S"].forEach((n, i) => gl.bindAttribLocation(hp, i, n)); gl.linkProgram(hp);
+const [hM, hN, hO, hR, hJ, hU, hK] = ["m", "n", "o", "r", "j", "u", "k"].map(n => gl.getUniformLocation(hp, n));
+{ const v: number[] = []; for (let t = 0; t < 11; t++) for (const [a, b] of [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]) v.push(a, b, t); gl.bindBuffer(gl.ARRAY_BUFFER, SB); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW); }
+const VB = gl.createBuffer(), QB = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, QB); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+const uR = gl.getUniformLocation(prog, "r");
+// The glow: the scene is drawn into a texture (half float where the GPU has it, so a hot core can go past white), shrunk to a quarter and a
+// sixteenth, each blurred, and all three added back. Everything on screen glows, the brighter the wider.
+const post = (f: string) => { const o = gl.createProgram()!; gl.attachShader(o, sh(gl.VERTEX_SHADER, "attribute vec2 q;varying vec2 v;void main(){v=q*.5+.5;gl_Position=vec4(q,0,1);}"));
+  gl.attachShader(o, sh(gl.FRAGMENT_SHADER, "precision mediump float;varying vec2 v;uniform sampler2D s,b,c,G;uniform vec2 d;" + f)); gl.bindAttribLocation(o, 0, "q"); gl.linkProgram(o); return o; };
+const pDown = post("void main(){gl_FragColor=(texture2D(s,v+d)+texture2D(s,v-d)+texture2D(s,v+vec2(d.x,-d.y))+texture2D(s,v-vec2(d.x,-d.y)))*.25;}");
+const pBlur = post("void main(){vec4 a=texture2D(s,v)*.2;for(float i=1.;i<5.;i++)a+=(texture2D(s,v+d*i)+texture2D(s,v-d*i))*exp(-i*i/8.)*.2;gl_FragColor=a;}");
+// The background, under the glow (which paints over it, so the colours keep their colour on a bright ground): a tunnel of desert sand, honey and rose, swirling and forever zooming in,
+// turning with the camera, swelling on every kick and warming toward wine as the search struggles; a ripple rings out from each note, a
+// verdict sends a shockwave, and each gold answer is stamped into it from the picture itself (G), fading over ten seconds or so.
+// e: camera, T, struggle; f: kick, clap, note flash, note age; g: note x, y, verdict age, solved; d: aspect, chord.
+// the gold stamp: the scene, blurred, burned in while an answer is gold, then left to fade (d: how much stays, how much is added)
+const pStamp = post("void main(){gl_FragColor=texture2D(s,v)*d.x+texture2D(b,v)*d.y;}");
+const pComp = post("uniform vec4 e,f,g;void main(){vec2 p=(v-.5)*vec2(d.x,1.);float r=length(p)+1e-3,T=e.z,l=log(r)-T*.22+e.y*.1,q=atan(p.y,p.x)+l*1.3+T*.04+e.x*.5," +
+  "s1=sin(q*6.+l*9.)*.5+.5,s2=sin(l*14.-q*3.+T*.5)*.5+.5,s3=sin(q*11.-l*6.)*.5+.5,n=length(p-g.xy);" +
+  "vec3 z=(mix(vec3(.62,.48,.34),vec3(.86,.74,.54),s1*s2)+vec3(.8,.55,.5)*s3*.12)*(.86+.14*exp(-r*1.6))*(1.+.08*f.x);z=mix(z,z*vec3(1.,.8,.78),e.w*.5)" +
+  "+vec3(.8,.5,.22)*smoothstep(.012,0.,abs(n-f.w*.9))*exp(-f.w*4.)*.15+(g.w>.5?vec3(1.,.75,.3):vec3(1.,.2,.2))*smoothstep(.03,0.,abs(r-g.z*.7))*exp(-g.z*1.5)*.18" +
+  "+vec3(1.,.66,.28)*dot(texture2D(G,v).rgb,vec3(.3,.5,.2))*.8;vec3 F=1.-exp(-1.4*(texture2D(s,v).rgb+texture2D(b,v).rgb*1.3+texture2D(c,v).rgb*1.6));float A=clamp(max(F.r,max(F.g,F.b))*1.6,0.,1.);gl_FragColor=vec4(mix(z*(1.-.3*A),F,A),1);}");
+const uE = gl.getUniformLocation(pComp, "e"), uF = gl.getUniformLocation(pComp, "f"), uG = gl.getUniformLocation(pComp, "g");
+const hf = gl.getExtension("OES_texture_half_float"); gl.getExtension("OES_texture_half_float_linear"); gl.getExtension("EXT_color_buffer_half_float");
+let FT_ = hf ? hf.HALF_FLOAT_OES : gl.UNSIGNED_BYTE;
+type RT = { t: WebGLTexture; f: WebGLFramebuffer; w: number; h: number };
+const rt = (w: number, h: number): RT => { const t = gl.createTexture()!, f = gl.createFramebuffer()!; gl.bindTexture(gl.TEXTURE_2D, t);
+  for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.LINEAR);
+  for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, FT_, null); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  if (FT_ != gl.UNSIGNED_BYTE && gl.checkFramebufferStatus(gl.FRAMEBUFFER) != gl.FRAMEBUFFER_COMPLETE) { FT_ = gl.UNSIGNED_BYTE; return rt(w, h); } return { t, f, w, h }; };
+let RTS: RT[] = [], rw = 0, rh = 0;
+const pass = (o: WebGLProgram, to: RT | null, dx: number, dy: number, ...src: RT[]) => { gl.useProgram(o); gl.bindFramebuffer(gl.FRAMEBUFFER, to && to.f); gl.viewport(0, 0, to ? to.w : rw, to ? to.h : rh);
+  src.forEach((r, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, r.t); gl.uniform1i(gl.getUniformLocation(o, "sbcG"[i]), i); });
+  gl.uniform2f(gl.getUniformLocation(o, "d"), dx, dy); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+/** Colour: a cosine rainbow, h going once round from 0 to 1 */
+const hue = (h: number) => [0, 1, 2].map(i => .5 + .5 * Math.cos(2 * Math.PI * (h - i / 3)));
+const hsh = (j: number, s: number) => { const v = Math.sin(j * 12.9898 + s * 78.233) * 43758.5453; return v - Math.floor(v); };
+let V = new Float32Array(9 * 6 * 4096), nv = 0;
+const quad = (ax: number, ay: number, bx: number, by: number, hw: number, core: number, r: number, g: number, b: number, a: number) => {
+  // a line from a to b, hw pixels either side (a spark when a == b: a square hw across)
+  let dx = bx - ax, dy = by - ay; const L = Math.hypot(dx, dy); if (L) { dx /= L; dy /= L; } else dx = 1; const nx = -dy * hw, ny = dx * hw, sp = ax == bx && ay == by;
+  const ex = sp ? dx * hw : 0, ey = sp ? dy * hw : 0;
+  if (nv + 54 > V.length) { const W = new Float32Array(V.length * 2); W.set(V); V = W; }
+  const P = [[ax - nx - ex, ay - ny - ey, -1, sp ? -1 : 0], [ax + nx - ex, ay + ny - ey, 1, sp ? -1 : 0], [bx + nx + ex, by + ny + ey, 1, sp ? 1 : 0], [bx - nx + ex, by - ny + ey, -1, sp ? 1 : 0]]; // across (and along, for a spark) in units of hw
+  for (const k of [0, 1, 2, 0, 2, 3]) { V.set(P[k], nv); V.set([core / hw, r, g, b, a], nv + 4); nv += 9; }
+};
+
+// The tree's shape, worked out once per puzzle: each guess forks (true to the right, false to the left), each forced move is a short twig
+// carrying on, and each level of guessing is .8 the size of the one before, so the tree is a fractal and the camera's zoom is its depth
+// Every note splits: each branch, the moment it grows, throws out a fan of filaments that fork again, and the tighter the search is packed
+// around it (forced moves tumbling in 32nds, contradictions close by) the more of them, the wider and the deeper they fork. A contradiction
+// cracks open in red, all directions. The filaments live and die with the branch they came from.
+// In 3D: the music lifts the tree. Each branch climbs or dives by the pitch of the note it plays (a melody is a mountain range), and the
+// filaments fan out in every direction, a contradiction bursting as a sphere.
+type Fil = { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; t: number; o: number; l: number; red: boolean; leaf: boolean; a: number; e: number; L: number };
+type Shape = { x: number[]; y: number[]; z: number[]; th: number[]; g: number[]; die: number[]; born: number[]; box: number[]; ch: number[]; cs: number[]; tip: number; path: number[]; fil: Fil[]; hair: Float32Array; hb?: WebGLBuffer | null };
+const shapes = new Map<Puzzle, Shape>();
+// Each puzzle grows out of the last one's answer: its root sits on the tip of the gold path, so the trees chain into one living thing, each
+// built on the answer before it (after an impossible one, the next starts where that one did)
+const roots = new Map<Puzzle, number[]>();
+function root(p: Puzzle): number[] {
+  let r = roots.get(p); if (r) return r;
+  const q = p.t0 > 0 ? at(p.t0 - 1e-3).p : p;
+  if (q == p) r = [0, 0, 0]; else { const s = shape(q), k = q.ok ? s.tip : 0; r = [s.x[k], s.y[k], s.z[k]]; }
+  roots.set(p, r); return r;
+}
+function shape(p: Puzzle): Shape {
+  let s = shapes.get(p); if (s) return s;
+  const o0 = root(p), n = p.nodes.length, x = [o0[0]], y = [o0[1]], z = [o0[2]], g = [0], th = [Math.PI / 2], die = new Array(n).fill(1e9), born = new Array(n).fill(p.ts), ch = new Array(n).fill(0);
+  p.ev.forEach((e, i) => { if (e.k < 2) born[e.node] = p.t[i]; }); // every birth first: a back-up must not reach branches not grown yet
+  for (let j = 1; j < n; j++) {
+    const o = p.nodes[j], u = o.up, k = Math.pow(.8, g[u]), a = th[u] + (o.guess ? (o.v > 0 ? -.45 : .45) * (u ? 1 : 1.4) + (hsh(j, 1) - .5) * .3 : (o.v > 0 ? -1 : 1) * (.12 + .3 * hsh(j, 1))), l = o.guess ? k : .38 * k;
+    th.push(a); x.push(x[u] + l * Math.cos(a)); y.push(y[u] + l * Math.sin(a)); g.push(g[u] + (o.guess ? 1 : 0));
+    z.push(z[u] + l * (note(o.v, chord(born[j])) - 80) / 12 * .9); // its note: up for high, down for low (80 is mid-range)
+  }
+  p.ev.forEach((e, i) => {
+    if (e.k == 3) for (let j = e.node; j < n && born[j] <= p.t[i]; j++) if (die[j] > p.t[i]) die[j] = p.t[i]; // a back-up: the guess and all that grew from it (the search is depth first, so that is the run of branches after it)
+  });
+  if (!p.ok) for (let j = 0; j < n; j++) die[j] = Math.min(die[j], p.te);
+  // the answer: the branch still alive at the end, from its tip back to the root
+  let tip = n - 1; while (tip > 0 && die[tip] < 1e8) tip--; const path: number[] = []; if (p.ok) for (let j = tip; j > 0; j = p.nodes[j].up) path.push(j);
+  // how chaotic each note is: steps packed within half a second of it, contradictions counting triple
+  p.ev.forEach((e, i) => { if (e.k > 1) return; let c = 0; for (let k = Math.max(0, i - 12); k < Math.min(p.ev.length, i + 13); k++) if (Math.abs(p.t[k] - p.t[i]) < .5) c += p.ev[k].k == 2 ? 3 : 1; ch[e.node] = Math.min(1, Math.max(0, (c - 5) / 12)); });
+  const fil: Fil[] = [];
+  // how far the sprays reach: the first filament against the branch it leaves (STR[0]) and each level against the last (STR[1]), long enough to fill the screen
+  const STR = [2.6, .78];
+  // a fan of filaments leaving (x0, y0, z0) heading a (around) and el (up); "all" is a burst every way, spread over a sphere (the golden angle)
+  const spray = (o: number, x0: number, y0: number, z0: number, a: number, el: number, l: number, lv: number, t: number, c: number, red: boolean, all = false) => {
+    const m = all ? 7 : lv ? 2 : 2 + Math.round(c * 4), sp = (lv ? 1.1 : 1.6) * (1 + c);
+    for (let i = 0; i < m; i++) {
+      const b = a + (all ? i * 2.39996 : (m > 1 ? i / (m - 1) - .5 : 0) * sp) + (hsh(o * 31 + i, lv + 7) - .5) * (.4 + c), e = all ? Math.asin(2 * (i + .5) / m - 1) : el + (hsh(o * 13 + i, lv + 5) - .5) * (1.2 + c),
+        L = l * (.55 + .4 * hsh(o * 17 + i, lv + 3)), ce = Math.cos(e), x1 = x0 + L * Math.cos(b) * ce, y1 = y0 + L * Math.sin(b) * ce, z1 = z0 + L * Math.sin(e);
+      const deeper = lv < (red ? 1 : c > .45 ? 3 : c > .1 ? 2 : 1);
+      fil.push({ x0, y0, z0, x1, y1, z1, t: t + lv * .07 + i * .012, o, l: lv, red, leaf: !deeper, a: b, e, L });
+      if (deeper) spray(o, x1, y1, z1, b, e, L * STR[1], lv + 1, t, c, red);
+    }
+  };
+  for (let j = 1; j < n; j++) { const u = p.nodes[j].up; spray(j, x[j], y[j], z[j], th[j], Math.atan2(z[j] - z[u], Math.hypot(x[j] - x[u], y[j] - y[u])), (p.nodes[j].guess ? .34 : .24) * STR[0] * Math.pow(.8, g[j]) * (1 + ch[j] * .8), 0, born[j], ch[j], false); }
+  p.ev.forEach((e, i) => { if (e.k == 2) spray(e.node, x[e.node], y[e.node], z[e.node], hsh(i, 9) * 6.3, 0, .3 * STR[0] * Math.pow(.8, g[e.node]), 0, p.t[i], 1, true, true); });
+  const box = [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y), Math.min(...z), Math.max(...z)];
+  // the hair: from the tip of every last filament, three finer ones, and three from each of those (two levels, or one if a huge puzzle would
+  // pass the budget), 12 floats each (the GPU makes the quads and the twigs)
+  const leaves = fil.filter(f => f.leaf), deep = leaves.length * 12 <= 45000, per = deep ? 12 : 3, hair = new Float32Array(leaves.length * per * 12);
+  let hv = 0;
+  const put = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, t: number, d: number, c: number[], al: number) => {
+    hair.set([x0, y0, z0, x1, y1, z1, t, d, c[0], c[1], c[2], al], hv); hv += 12; };
+  const fork = (f: Fil, k: number, x0: number, y0: number, z0: number, a: number, el: number, l: number, lv: number, t: number) => {
+    for (let i = 0; i < 3; i++) {
+      const b = a + (i - 1) * 1.1 + (hsh(k * 7 + i, lv + 11) - .5) * 1.2, e = el + (hsh(k * 5 + i, lv + 13) - .5) * 1.8, L = l * (.7 + .5 * hsh(k * 11 + i, lv + 17)), ce = Math.cos(e),
+        x1 = x0 + L * Math.cos(b) * ce, y1 = y0 + L * Math.sin(b) * ce, z1 = z0 + L * Math.sin(e);
+      put(x0, y0, z0, x1, y1, z1, t + i * .02, die[f.o], f.red ? [1, .3, .15] : hue(Math.abs(p.nodes[f.o].v) / N * .8 + g[f.o] * .05 + (lv + 3) * .09 + t * .03 + i * .04), f.red ? .45 : .32);
+      if (deep && lv == 0) fork(f, k * 3 + i + 1, x1, y1, z1, b, e, L * .85, 1, t + .12);
+    }
+  };
+  leaves.forEach((f, k) => fork(f, k * 13 + f.o, f.x1, f.y1, f.z1, f.a, f.e, f.L * 1.05, 0, f.t + .22));
+  // running sums of the branch points in the order they grow (weight, then weighted x, y, z, x²+y²+z²), for the centre and spread of the tree at
+  // any moment, each point weighted by how frantic the search was round it: the stains, where the web piles up, pull the camera in
+  const cs = [0, 0, 0, 0, 0]; for (let j = 0; j < n; j++) { const q = .05 + ch[j] * ch[j], k = j * 5; cs.push(cs[k] + q, cs[k + 1] + q * x[j], cs[k + 2] + q * y[j], cs[k + 3] + q * z[j], cs[k + 4] + q * (x[j] * x[j] + y[j] * y[j] + z[j] * z[j])); }
+  shapes.set(p, s = { x, y, z, th, g, die, born, box, ch, cs, tip, path, fil, hair });
+  if (shapes.size > 4) { const [k0, v0] = shapes.entries().next().value!; if (v0.hb) gl.deleteBuffer(v0.hb); shapes.delete(k0); } // only the last few puzzles: a run never ends
+  return s;
+}
+/** Where the camera wants to be at T: [x, y, log size, z, heading x, y, z, action] (action: how thick the notes are landing; it stays well back
+ * and dives in as it rises). The camera operator reads the score ahead (it is all worked out
+ * already): it heads for where the next two seconds of the search will happen, centred .35 s ahead, so it is always where the notes are, arriving as they land, and it
+ * faces the way the search is moving. Between searches, the heart of the stains grown so far (each branch point weighted by how frantic the
+ * search was round it), with no heading. */
+function aim(T: number): number[] {
+  const { p } = at(T), s = shape(p), i = last(p, T);
+  if (T >= p.ts && i >= 0 && T < p.te) {
+    let W = 0, X = 0, Y = 0, Z = 0, R = 0, hx = 0, hy = 0, hz = 0, q = -1, A = 0;
+    for (let k = Math.max(0, last(p, T - 1)); k < p.ev.length && p.t[k] < T + 2; k++) {
+      const e = p.ev[k], n = e.k == 3 ? p.nodes[e.node].up : e.node, w = Math.exp(-Math.pow((p.t[k] - T - .35) / .7, 2)), x = s.x[n], y = s.y[n], z = s.z[n];
+      if (Math.abs(p.t[k] - T - .2) < .6) A++; W += w; X += w * x; Y += w * y; Z += w * z; R += w * (x * x + y * y + z * z);
+      if (q >= 0) { hx += w * (x - s.x[q]); hy += w * (y - s.y[q]); hz += w * (z - s.z[q]); } q = n;
+    }
+    X /= W; Y /= W; Z /= W; const r = Math.sqrt(Math.max(0, R / W - X * X - Y * Y - Z * Z)), hl = Math.hypot(hx, hy, hz) || 1;
+    return [X, Y, Math.log(Math.max(.35, r + .5 * Math.pow(.8, s.g[q]))), Z, hx / hl, hy / hl, hz / hl, Math.min(1, A / 6)];
+  }
+  if (p.ok && T >= p.te && s.path.length) { // found: the gold path, looking along it to its tip, where the next tree will grow
+    let X = 0, Y = 0, Z = 0, R = 0; for (const j of s.path) { X += s.x[j]; Y += s.y[j]; Z += s.z[j]; R += s.x[j] ** 2 + s.y[j] ** 2 + s.z[j] ** 2; }
+    const m = s.path.length; X /= m; Y /= m; Z /= m; const r = Math.sqrt(Math.max(0, R / m - X * X - Y * Y - Z * Z)), t = s.tip, hx = s.x[t] - s.x[0], hy = s.y[t] - s.y[0], hz = s.z[t] - s.z[0], hl = Math.hypot(hx, hy, hz) || 1;
+    return [X * .6 + s.x[t] * .4, Y * .6 + s.y[t] * .4, Math.log(Math.max(.6, r * 1.3)), Z * .6 + s.z[t] * .4, hx / hl, hy / hl, hz / hl, 0];
+  }
+  let lo = 1, hi = p.nodes.length;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (s.born[m - 1] <= T) lo = m; else hi = m - 1; } // how many branch points have grown
+  const c = s.cs, k = lo * 5, q = c[k], x = c[k + 1] / q, y = c[k + 2] / q, z = c[k + 3] / q, r = Math.sqrt(Math.max(0, c[k + 4] / q - x * x - y * y - z * z));
+  return [x, y, Math.log(Math.max(.6, r)), z, 0, 0, 0, 0];
+}
+/** The camera: the aim over the last 1.5 s, the newest weighted most, so it floats; a pure function of time, so a video frame is the page's */
+function cam(T: number) { const c = [0, 0, 0, 0, 0, 0, 0, 0]; let ws = 0; for (let k = 0; k < 30; k++) { const a = aim(T - k * .05), w = Math.exp(-k / 10); ws += w; for (let j = 0; j < 8; j++) c[j] += a[j] * w; } return c.map(v => v / ws); }
+
+// The title and end cards, demoscene ANSI (as Track 03's): 5x7 letters of VGA text-mode cells shaded down each letter over a ░ shadow
+const FT = "AehhvhhhNhpljhhhDuhhhhhuEvgguggvBuhhuhhuRuhhukihOehhhhheSfgge11uPuhhugggVhhhhha4Yhha4444Zv1248gv426aiv222eh168gv7v124888.00000cc"; // a letter, then its 7 rows (5 bits each, base 32)
+// glow for the 2D layers too: the layer, blurred, added back onto itself twice
+const glo = document.createElement("canvas"), gc = glo.getContext("2d")!;
+const glow = (k: HTMLCanvasElement, r: number) => { if (glo.width != k.width || glo.height != k.height) { glo.width = k.width; glo.height = k.height; } else gc.clearRect(0, 0, k.width, k.height); gc.drawImage(k, 0, 0);
+  const c = k.getContext("2d")!; c.save(); c.globalAlpha = 1; c.globalCompositeOperation = "lighter"; c.filter = `blur(${r}px)`; c.drawImage(glo, 0, 0); c.filter = `blur(${r * 3}px)`; c.drawImage(glo, 0, 0); c.restore(); };
+const vga = (i: number) => { const v = (m: number) => (i & m ? 170 : 0) + (i & 8 ? 85 : 0); return `rgb(${v(4)},${i == 6 ? 85 : v(2)},${v(1)})`; };
+const card = (id: string, lines: [string, number, number[]][]) => { const k = document.getElementById(id) as HTMLCanvasElement, tx = k.getContext("2d")!;
+  lines.forEach(([s, y, g]) => { for (const sd of [1, 0]) [...s].forEach((ch, i) => { let o = 0; while (o < FT.length && FT[o] != ch) o += 8; const f = FT.slice(o + 1);
+    if (ch > " ") for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) if (parseInt(f[r], 32) >> 4 - c & 1) {
+      const X = ((81 - s.length * 6 >> 1) + i * 6 + c + sd) * 9, Y = y + (r + sd) * 8;
+      if (sd) { tx.fillStyle = vga(8); for (let p = 0; p < 8; p += 2) for (let q = p & 2; q < 9; q += 4) tx.fillRect(X + q, Y + p, 1, 1); }
+      else { tx.fillStyle = vga(g[r]); tx.fillRect(X, Y, 9, 8); } } }); }); glow(k, 3); return k; };
+const tc = card("t", [["4.27", 250, [15, 11, 11, 3, 9, 1, 1]], ["P VS NP", 380, [15, 14, 14, 6, 12, 4, 4]]]);
+const ec = card("e", [["DARED BY", 280, [15, 7, 7, 7, 8, 8, 8]], ["ENZO", 376, [15, 10, 10, 2, 2, 3, 3]]]);
+let gk = 0, stT = 0, tt = -9, te = -1e9, endT = 1e9, orc = -9, dz = -9, lastT = 0;
+// what the viewer has done to the camera (spin a, tilt p, zoom z, pan x y w), all easing back to 0, and the last frame's view, for panning
+let drag = { a: 0, p: 0, z: 0, x: 0, y: 0, w: 0, r: 0 }, view = { cy: 1, sy: 0, cp: 1, sp: 0, D: 1, f: 1, cr: 1, sr: 0 };
+
+let W = 0, H = 0;
+/** Draw the moment T: the tree, the sparks, and the readout. */
+export function draw(T: number, w: number, h: number) {
+  if (cv.width != w || cv.height != h) { cv.width = w; cv.height = h; } W = w; H = h; lastT = T;
+  const { p, q } = at(T), s = shape(p), c = cam(T), px = Math.max(1, h / 900);
+  // the camera, in 3D: in the action, just behind it and facing the way the search is heading (between searches, slowly revolving inside the
+  // stains), drifting a little (time alone, so a video frame matches the page), plus whatever the viewer has done. P is a point on screen:
+  // [x, y, how much nearer than the aim] (null behind the camera)
+  // Each new puzzle picks a shot, blended in over 4 s with an eased start and stop (no cuts, never a reversal, at most ~35 degrees a second):
+  // [turn off, tilt, distance]: riding behind, tracking alongside, from below, close in, overhead
+  const SHOT = [[0, 1.2, .5], [1.4, 1.1, .7], [-.9, 1.9, .55], [.5, 1.3, .3], [0, .5, 1]], pick = (z: Puzzle) => SHOT[Math.floor(hsh(Math.round(z.t0 * 16), 3) * 5)];
+  const pz = p.t0 > 0 ? at(p.t0 - 1e-3).p : p, e0 = Math.min(1, Math.max(0, (T - p.t0) / 4)), e = e0 * e0 * (3 - 2 * e0), sh0 = pick(pz), sh1 = pick(p), shot = sh0.map((v, i) => v + (sh1[i] - v) * e);
+  // facing: the search's heading where it has one, blended (as vectors, so nothing ever spins) into a slow revolve where it has none
+  const hl = Math.min(1, Math.hypot(c[4], c[5]) * 2), rv = T * .06 + .4 * Math.sin(T * .05), vx = c[4] * hl + Math.cos(rv) * (1 - hl), vy = c[5] * hl + Math.sin(rv) * (1 - hl);
+  // a few seconds after each answer, gimbal lock: it tips straight down onto the gold, where spin and roll become one axis, and the two whirl
+  // together in one eased spiral, then it comes back up
+  const gt = T - p.te, gw = p.ok && gt >= 0; gk = gw ? Math.exp(-Math.pow((gt - 3.5) / 1.6, 2)) : 0; const gs = gw ? 2.6 * (1 + Math.tanh((gt - 3.5) / 1.2)) : 0;
+  const yaw = Math.atan2(-vx, -vy) + shot[0] + .9 * Math.sin(T * .05) + gs + drag.a, pit = Math.max(-1.45, Math.min(2.2, (shot[1] - .4 * Math.atan(c[6]) * hl + .3 * Math.sin(T * .04)) * (1 - gk) + drag.p));
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit), D = shot[2] * (2.6 - 2.1 * c[7]) * (1 + .15 * Math.sin(T * .07)) * Math.exp(c[2] + drag.z), FL = .55 * h, ax = c[0] + drag.x, ay = c[1] + drag.y, az = c[3] + drag.w;
+  // and it rolls: a slow spiral all the way round every two and a half minutes
+  const roll = T * .09 + .6 * Math.sin(T * .07) + gs + drag.r, cr = Math.cos(roll), sr = Math.sin(roll);
+  view = { cy, sy, cp, sp, D, f: FL, cr, sr };
+  const P = (x: number, y: number, z: number) => { const dx = x - ax, dy = y - ay, dz = z - az, x1 = dx * cy - dy * sy, y1 = dx * sy + dy * cy, y2 = y1 * cp - dz * sp, dp = D - (y1 * sp + dz * cp);
+    return dp < D * .04 ? null : [w / 2 + (x1 * cr - y2 * sr) * FL / dp, h / 2 + (x1 * sr + y2 * cr) * FL / dp, D / dp]; };
+  nv = 0;
+  const ph = phase(p, T), ok = ph == 2, k = T - p.te, i0 = last(p, T), fr = i0 >= 0 ? (p.ev[i0].k == 3 ? p.nodes[p.ev[i0].node].up : p.ev[i0].node) : 0;
+  const win = ok ? Math.exp(-Math.max(0, k - .5) / 1.6) : 0;
+  // every note is a shock: a flash through the whole tree, and a bright front racing out through the branches from where it was played; the
+  // dead ones answer it too (they are still alive), and every kick adds a little
+  const ne = i0 >= 0 && T < p.te + .1 ? p.ev[i0] : null, nn = ne ? (ne.k == 3 ? p.nodes[ne.node].up : ne.node) : 0, na0 = ne ? T - p.t[i0] : 9;
+  const pulse = (ne ? .35 * Math.exp(-na0 * 12) * (ne.k == 2 ? 1.4 : 1) : 0) + (T > BAR ? .15 * Math.exp(-(T % (BAR / 4)) * 5) : 0), shk = [s.x[nn], s.y[nn], s.z[nn], na0];
+  const shock = (j: number) => pulse + .9 * Math.exp(-Math.pow((Math.hypot(s.x[j] - shk[0], s.y[j] - shk[1], s.z[j] - shk[2]) - na0 * 6) / .7, 2)) * Math.exp(-na0 * 2.5);
+  if (0 && q) { const r = shape(q), f = 1 - (T - p.t0) / BAR; for (let j = 1; j < q.nodes.length; j++) { const u = q.nodes[j].up, gold = q.ok && r.die[j] > 1e8;
+    quad(w / 2 + (r.x[u] - r.box[0] - (r.box[2] - r.box[0]) / 2) * h / 4 * f, h * .2 + (r.y[u] - r.box[1]) * h / 4 * f, w / 2 + (r.x[j] - r.box[0] - (r.box[2] - r.box[0]) / 2) * h / 4 * f, h * .2 + (r.y[j] - r.box[1]) * h / 4 * f, 6 * px, 1.6 * px, gold ? 1 : .5, gold ? .75 : .25, gold ? .3 : .6, f * f * .8); } }
+  // a branch's colour at T: its switch's hue, drifting with depth and time; dead ones flash red and sink to an ember; the answer's go gold
+  const tint = (j: number, b: number, lv: number, red: boolean): number[] => {
+    const fresh = Math.exp(-(T - b) * 5);
+    let [r, g, bl] = red ? [1, .25 + .3 * hsh(j, lv), .1] : hue(Math.abs(p.nodes[j].v) / N * .8 + s.g[j] * .05 + lv * .09 + T * .03 + (T - dz < 5 ? (T - dz) * (2 + lv + s.g[j] * .3) : 0)), a = 1; // (for 5 s after someone types enzo, a disco)
+    if (T >= s.die[j]) { const f = Math.exp(-(T - s.die[j]) * 1.5); [r, g, bl] = [r * .25 + .3 + .7 * f, g * .2 + .05 + .1 * f, bl * .3 + .3 - .25 * f]; a = .45 + .7 * f;
+      if (!p.ok && T >= p.te) { [r, g, bl] = [.9, .15 + .2 * hsh(j, 2), .25]; a = .5 * Math.exp(-(T - p.te) * .6) + .2; } }
+    else if (ok && !red) { const d = s.g[j] / Math.max(1, s.g[fr]), wave = Math.exp(-Math.pow((d - k * 2) * 4, 2)), m = Math.min(1, Math.max(0, (k - d * 1.3) / 1.1));
+      [r, g, bl] = [r + (1 - r) * m, g + (.7 + .15 * hsh(j, lv) - g) * m, bl + (.25 + .2 * lv / 3 - bl) * m]; a = a + (.8 + win - a) * m + 2.5 * wave; } // the colours arrive at gold: a tide up the tree, root to tips, each branch blending from its own colour
+    const sk = shock(j); if (T >= s.die[j]) a += .5 * sk;
+    return [r * (1 + .5 * sk) + fresh + .12 * sk, g * (1 + .5 * sk) + fresh + .08 * sk, bl * (1 + .5 * sk) + fresh + .04 * sk, (a + fresh * 2.5) * (1 + .8 * sk)];
+  };
+  // a line on screen, or null when it is off screen or behind the camera; [x0, y0, x1, y1, how much thicker for being near]
+  const seg = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => { const a = P(x0, y0, z0), b = P(x1, y1, z1); if (!a || !b) return null;
+    return Math.max(a[0], b[0]) < -50 || Math.min(a[0], b[0]) > w + 50 || Math.max(a[1], b[1]) < -50 || Math.min(a[1], b[1]) > h + 50 ? null : [a[0], a[1], b[0], b[1], Math.min(4, Math.max(.3, (a[2] + b[2]) / 2))]; };
+  const fog = (n: number) => Math.min(1.3, .25 + .75 * n); // deep water: the far side of the tree dims, what swims past glows
+  for (const f of s.fil) {
+    if (f.t > T) continue;
+    const gr = Math.min(1, (T - f.t) / .22), q4 = seg(f.x0, f.y0, f.z0, f.x0 + (f.x1 - f.x0) * gr, f.y0 + (f.y1 - f.y0) * gr, f.z0 + (f.z1 - f.z0) * gr); if (!q4) continue;
+    const [r, g, bl, a] = tint(f.o, f.t, f.l + 1, f.red), core = Math.max(.5, (1.2 - .25 * f.l) * px * q4[4]) * (1 + 1.5 * Math.exp(-(T - f.t) * 6));
+    quad(q4[0], q4[1], q4[2], q4[3], core * 4, core, r, g, bl, a * (f.red ? .8 : .55 - .1 * f.l) * (1 + s.ch[f.o] * .6) * fog(q4[4]));
+  }
+  for (let j = 1; j < p.nodes.length; j++) {
+    const b = s.born[j]; if (b > T) break;
+    const u = p.nodes[j].up, gr = Math.min(1, (T - b) / .1), q4 = seg(s.x[u], s.y[u], s.z[u], s.x[u] + (s.x[j] - s.x[u]) * gr, s.y[u] + (s.y[j] - s.y[u]) * gr, s.z[u] + (s.z[j] - s.z[u]) * gr); if (!q4) continue;
+    const gs = p.nodes[j].guess, core = (gs ? 2.4 : 1.5) * px * q4[4] * (1 + 2 * Math.exp(-(T - b) * 5)), [r, g, bl, a] = tint(j, b, 0, false);
+    quad(q4[0], q4[1], q4[2], q4[3], core * 5, core, r, g, bl, a * (gs ? 1 : .8) * fog(q4[4]));
+  }
+  // the last puzzle lingers (a solved one longer), and its answer's gold path stays lit, the new tree growing out of its tip
+  // a gold answer never leaves: it settles into the backdrop (the last two, the older dimmer) that each new tree grows over
+  const pv = p.t0 > 0 ? at(p.t0 - 1e-3).p : p, pfd = pv.ok ? Math.max(.45, Math.exp(-(T - p.t0) / 12)) : Math.exp(-(T - p.t0) / 5), pv2 = pv.t0 > 0 ? at(pv.t0 - 1e-3).p : pv;
+  // and the gold lights the space round it: a soft gaussian glow off every gold answer (this one once found, the last two behind), fading away
+  // into the latte, breathing with the notes
+  for (const [z, pz, a] of [[s, p, ok ? 1 : 0], [shape(pv), pv, pv != p && pv.ok ? pfd : 0], [shape(pv2), pv2, pv2 != pv && pv2.ok ? .4 : 0]] as [Shape, Puzzle, number][])
+    if (a) z.path.forEach((j, i) => { if (i % 2) return; const o = P(z.x[j], z.y[j], z.z[j]); if (o) quad(o[0], o[1], o[0], o[1], h * .3 * Math.min(2, o[2]), h * .12 * Math.min(2, o[2]), 1, .62, .25, .07 * a * (1 + .5 * pulse)); });
+  if (pv != p && pv.ok) { const r = shape(pv); for (const j of r.path) { const u = pv.nodes[j].up, q4 = seg(r.x[u], r.y[u], r.z[u], r.x[j], r.y[j], r.z[j]); if (q4) quad(q4[0], q4[1], q4[2], q4[3], 9 * px * q4[4], 2 * px * q4[4], 1, .72, .3, (.6 + .6 * pulse) * pfd * fog(q4[4])); } }
+  // sparks: the frontier, contradictions (at a node: its point on screen, and how near)
+  const at3 = (n: number) => P(s.x[n], s.y[n], s.z[n]);
+  const fp = at3(fr);
+  if (ph == 1 && fp) { const [r, g, bl] = hue(Math.abs(p.nodes[fr].v) / N * .8 + s.g[fr] * .05 + T * .03), m = Math.min(1.6, fp[2]); quad(fp[0], fp[1], fp[0], fp[1], 40 * px * m, 6 * px * m * (1 + .3 * Math.sin(T * 25)), .5 + r * .5, .5 + g * .5, .5 + bl * .5, 1.6); }
+  for (let i = i0; i >= 0 && p.t[i] > T - .8; i--) if (p.ev[i].k == 2) { const o = at3(p.ev[i].node), f = Math.exp(-(T - p.t[i]) * 4); if (o) { const m = Math.min(3, o[2]); quad(o[0], o[1], o[0], o[1], 60 * px * m, (8 + 30 * (1 - f)) * px * m, 1, .2, .15, 2.5 * f); } }
+  if (T >= p.te && T - p.te < 1.5) { const f = Math.exp(-(T - p.te) * 2), o = at3(ok ? fr : 0); if (o) quad(o[0], o[1], o[0], o[1], h * .5, h * (.03 + .2 * (1 - f)), ok ? 1 : .9, ok ? .8 : .1, ok ? .4 : .2, 1.2 * f); }
+  if (orc >= 0 && T - orc < 4 && p.ok) { const f = 1 - (T - orc) / 4; let n = p.nodes.length - 1; while (n > 0 && s.die[n] < 1e8) n--; for (; n > 0; n = p.nodes[n].up) { const u = p.nodes[n].up, q4 = seg(s.x[u], s.y[u], s.z[u], s.x[n], s.y[n], s.z[n]); if (q4) quad(q4[0], q4[1], q4[2], q4[3], 14 * px, 3 * px, 1, .85, .3, 2 * f); } }
+  if (rw != w || rh != h) { rw = w; rh = h; for (const r of RTS) { gl.deleteTexture(r.t); gl.deleteFramebuffer(r.f); } RTS = [[w, h], [w >> 2, h >> 2], [w >> 2, h >> 2], [w >> 4, h >> 4], [w >> 4, h >> 4], [w >> 2, h >> 2], [w >> 2, h >> 2]].map(([a, b]) => rt(Math.max(1, a), Math.max(1, b))); }
+  const [S0, A1, A2, B1, B2] = RTS; let [G0, G1] = RTS.slice(5);
+  gl.useProgram(prog); gl.bindFramebuffer(gl.FRAMEBUFFER, S0.f); gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.uniform2f(uR, w, h);
+  gl.bindBuffer(gl.ARRAY_BUFFER, VB); [2, 2, 1, 4].reduce((o, n, i) => (gl.enableVertexAttribArray(i), gl.vertexAttribPointer(i, n, gl.FLOAT, false, 36, o * 4), o + n), 0);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  gl.bufferData(gl.ARRAY_BUFFER, V.subarray(0, nv), gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, nv / 9);
+  // the hair, and the last puzzle's lingering for a few seconds in the same space, so each new tree grows inside the glowing ruins of the one before
+  const hairs = (z: Shape, pz: Puzzle, fade: number) => { if (!IA || !z.hair.length || fade < .02) return;
+    if (!z.hb) { z.hb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, z.hb); gl.bufferData(gl.ARRAY_BUFFER, z.hair, gl.STATIC_DRAW); }
+    gl.useProgram(hp); gl.bindBuffer(gl.ARRAY_BUFFER, z.hb); [3, 3, 2, 4].reduce((o, n, i) => (gl.enableVertexAttribArray(i), gl.vertexAttribPointer(i, n, gl.FLOAT, false, 48, o * 4), IA.vertexAttribDivisorANGLE(i, 1), o + n), 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, SB); gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 3, gl.FLOAT, false, 0, 0);
+    gl.uniform4f(hM, ax, ay, az, D); gl.uniform4f(hN, cy, sy, cp, sp); gl.uniform4f(hO, FL, cr, sr, T); gl.uniform2f(hR, w, h); gl.uniform4f(hJ, T - pz.te, pz.ok ? 1 : 0, px, fade); gl.uniform1f(hU, pulse); gl.uniform4f(hK, shk[0], shk[1], shk[2], shk[3]);
+    IA.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 66, z.hair.length / 12);
+    for (let i = 0; i < 4; i++) IA.vertexAttribDivisorANGLE(i, 0); gl.disableVertexAttribArray(4); };
+
+  if (pv2 != pv && pv2.ok) hairs(shape(pv2), pv2, .2);
+  if (pv != p) hairs(shape(pv), pv, .7 * pfd);
+  hairs(s, p, 1);
+  // the glow
+  gl.disable(gl.BLEND); gl.bindBuffer(gl.ARRAY_BUFFER, QB); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); for (let i = 1; i < 4; i++) gl.disableVertexAttribArray(i);
+  pass(pDown, A1, 1 / w, 1 / h, S0); pass(pBlur, A2, 1 / A1.w, 0, A1); pass(pBlur, A1, 0, 1 / A1.h, A2);
+  pass(pDown, B1, 1 / A1.w, 1 / A1.h, A1); pass(pBlur, B2, 1.5 / B1.w, 0, B1); pass(pBlur, B1, 0, 1.5 / B1.h, B2);
+  // the background dances (pure functions of T, so a video frame matches the page): the kick on every beat, the clap on 2 and 4 once it is tense
+  const x = struggle(T), kk = T > BAR && !(ph == 3 && k >= 0 && k < BAR) ? Math.exp(-(T % (BAR / 4)) * 5) * (.5 + .5 * x) : 0, cl = x > .35 ? Math.exp(-((T + BAR / 4) % (BAR / 2)) * 6) : 0;
+  const na = i0 >= 0 ? T - p.t[i0] : 9, fx = fp ? fp[0] / w : .5, fy = fp ? 1 - fp[1] / h : .5;
+  gl.useProgram(pComp); gl.uniform4f(uE, c[0] * .4 + yaw * .8, -c[1] * .4 + pit * .8, T, x); gl.uniform4f(uF, kk, cl, Math.exp(-na * 10), na); gl.uniform4f(uG, (fx - .5) * w / h, fy - .5, k >= 0 ? k : 99, p.ok ? 1 : 0);
+  const dt = Math.min(.1, Math.max(0, T - stT)); stT = T; pass(pStamp, G1, Math.exp(-dt / 8), p.ok && k >= 0 && k < 6 ? dt * .8 : 0, G0, A1); RTS[5] = G1; RTS[6] = G0;
+  pass(pComp, null, w / h, chord(T), S0, A1, B1, G1);
+  readout(T, p, i0);
+  tc.style.opacity = String(Math.max(1 - Math.min(1, Math.max(0, (T - 1.5) / 2.5)), T - tt < 5 ? Math.min(1, (T - tt) * 2, (5 - (T - tt)) / 2) : 0));
+  ec.style.opacity = String(Math.max(Math.min(1, Math.max(0, (T - endT + 4) / 1.5)), te < 0 ? 0 : Math.min(1, (performance.now() - te) / 800)));
+}
+
+// the readout: what the solver is doing, the rules (one cell each: kept, open, broken), and the hardness curve, every puzzle so far
+const val = new Int8Array(N + 1);
+const BLURB = ["guess", "forced", "contradiction", "back up"];
+function readout(T: number, p: Puzzle, i0: number) {
+  const w = hud.width = Math.round(innerWidth * Math.min(2, devicePixelRatio)), h = hud.height = Math.round(innerHeight * Math.min(2, devicePixelRatio)), u = h / 60, x = hx;
+  x.clearRect(0, 0, w, h); x.font = `${u * 1.15}px Menlo,Consolas,monospace`; x.textBaseline = "top";
+  const show = Math.min(1, Math.max(0, (T - 3) / 2)); if (!show) return; x.globalAlpha = show;
+  // the switches as the search has them at T: replay its steps (a back-up clears its guess and everything forced after it)
+  val.fill(0); const trail: number[][] = [];
+  for (let i = 0; i <= i0; i++) { const e = p.ev[i];
+    if (e.k < 2) { val[Math.abs(e.v)] = Math.sign(e.v); trail.push([Math.abs(e.v), e.node]); }
+    if (e.k == 3) while (trail.length && trail[trail.length - 1][1] >= e.node) val[trail.pop()![0]] = 0; }
+  let kept = 0; const st = p.cl.map(c => { let o = 0; for (const l of c) { const s = val[Math.abs(l)] * Math.sign(l); if (s > 0) return (kept++, 2); if (!s) o++; } return o ? 1 : 0; });
+  const ph = phase(p, T), cx = u * 2.5;
+  x.fillStyle = "#5ff"; x.fillText(`3-SAT   ${N} switches   ${p.m} rules   ${(p.m / N).toFixed(2)} rules per switch`, cx, u * 2);
+  const e = p.ev[i0], n = i0 + 1;
+  x.fillStyle = ph == 3 ? "#f55" : ph == 2 ? "#fd5" : "#aaa";
+  x.fillText(ph == 0 ? "a new puzzle" : ph == 1 ? `step ${n}   ${BLURB[e.k]}${e.k < 2 ? `  x${Math.abs(e.v)} = ${e.v > 0 ? 1 : 0}` : e.k == 2 ? `  rule ${e.c + 1} broken` : ""}` :
+    ph == 2 ? `FOUND in ${n} steps.  CHECKED in 1 pass: ${p.m} of ${p.m} rules kept` : `NO ANSWER EXISTS.  it took ${n} steps to prove it`, cx, u * 3.6);
+  // the switches: a row of 24 cells
+  for (let v = 1; v <= N; v++) { x.fillStyle = val[v] > 0 ? "#5ff" : val[v] < 0 ? "#a5f" : "#333"; x.fillRect(cx + (v - 1) * u * 1.4, u * 5.4, u * 1.1, u * .9); }
+  // the rules: one cell each, along the bottom (the check, when solved, ticks across them in half a second)
+  const cw = Math.min(u * 1.4, (w - 2 * cx - u * 14) / p.m), ck = ph == 2 ? (T - p.te) / (BAR / 4) : 0, bk = e && e.k == 2 && T - p.t[i0] < .5 ? e.c : -1;
+  p.cl.forEach((_, j) => { x.fillStyle = j == bk ? "#f33" : ph == 2 && j / p.m < ck ? "#fd5" : ph == 3 && T > p.te ? "#511" : st[j] == 2 ? "#1a6" : st[j] == 1 ? "#334" : "#a22";
+    x.fillRect(cx + j * cw, h - u * 3.2, Math.max(1, cw * .8), u * 1.2); });
+  x.fillStyle = "#888"; x.fillText(`rules kept ${ph == 2 ? p.m : kept}/${p.m}`, cx, h - u * 5);
+  // the curve: steps to solve (up, log) against rules per switch (across), every finished puzzle a dot: cyan solved, red impossible
+  const gw = u * 22, gh = u * 11, gx = w - gw - cx, gy = u * 3, ax = (a: number) => gx + Math.log(a) / Math.log(16) * gw, ay = (st: number) => gy + gh - Math.log(st) / Math.log(400) * gh;
+  x.strokeStyle = "#245"; x.lineWidth = 1; x.strokeRect(gx, gy, gw, gh);
+  x.strokeStyle = "#fd5"; x.setLineDash([u * .3, u * .3]); x.beginPath(); x.moveTo(ax(4.27), gy); x.lineTo(ax(4.27), gy + gh); x.stroke(); x.setLineDash([]);
+  x.fillStyle = "#fd5"; x.fillText("4.27", ax(4.27) + u * .4, gy + gh - u * 1.4);
+  x.fillStyle = "#678"; x.fillText("steps", gx + u * .4, gy + u * .4); x.fillText("rules per switch →", gx + gw - u * 13, gy + gh + u * .4);
+  for (const d of done(T)) { const f = Math.max(.25, 1 - (T - d.te) / 600); x.globalAlpha = show * f; x.fillStyle = d.ok ? "#5ff" : "#f55"; x.beginPath(); x.arc(ax(d.a * (1 + (d.sweep % 5 - 2) * .006)), ay(d.ev.length), u * .35, 0, 7); x.fill(); }
+  x.globalAlpha = show; if (ph == 1) { x.fillStyle = "#fff"; x.beginPath(); x.arc(ax(p.a), ay(Math.max(1, n)), u * .45 * (1 + .3 * Math.sin(T * 20)), 0, 7); x.fill(); }
+  if (orc >= 0 && T - orc < 4) { x.globalAlpha = Math.min(1, 4 - (T - orc)); x.fillStyle = "#fd5"; x.font = `${u * 1.6}px Menlo,monospace`; x.textAlign = "center";
+    x.fillText(p.ok ? "ORACLE: here is the answer, for free. if only P = NP." : "ORACLE: there is no answer. proving that is the hard part.", w / 2, h * .82); x.textAlign = "start"; }
+  if (gk > .5) { x.globalAlpha = gk * (.6 + .4 * Math.sin(T * 30)); x.fillStyle = "#fd5"; x.fillText("GIMBAL LOCK", cx, u * 7.2); }
+  glow(hud, u * .35);
+}
+
+const hs = location.hash;
+if (DEBUG && hs.length > 1) {
+  const post = (path: string, b: BodyInit) => fetch("http://127.0.0.1:4322" + path, { method: "POST", body: b });
+  addEventListener("error", e => post("/error", String(e.error?.stack || e.message))); addEventListener("unhandledrejection", e => post("/error", String(e.reason?.stack || e.reason)));
+  // the picture with the HUD and the cards over it, as one image
+  const shot = (type: string, q?: number) => { const k = document.createElement("canvas"), x = k.getContext("2d")!; k.width = W; k.height = H; x.drawImage(cv, 0, 0);
+    x.drawImage(hud, 0, 0, W, H); for (const c of [tc, ec]) if (+c.style.opacity > 0) { x.globalAlpha = +c.style.opacity; x.imageSmoothingEnabled = false; const s = Math.min(W, H); x.drawImage(c, (W - s) / 2, (H - s) / 2, s, s); } return k.toDataURL(type, q); };
+  const size = () => { const [a, b] = (hs.split("@")[1] || "1280x720").split("x").map(Number); hud.style.width = a / devicePixelRatio + "px"; return [a, b]; };
+  // #frames=10,30,50[@WxH][@spin,tilt,zoom]: those instants as PNGs, optionally from where a viewer has turned the camera
+  if (hs.startsWith("#frames=")) (async () => { const [w, h] = size(), v = (hs.split("@")[2] || "0,0,0").split(",").map(Number); drag.a = v[0]; drag.p = v[1]; drag.z = v[2]; for (const t of hs.slice(8).split("@")[0].split(",").map(Number)) { draw(t, w, h); await post(`/frame?t=${t}`, shot("image/png").split(",")[1]); } })();
+  // #perf: ms per frame at 1080p and 2160p at several moments
+  if (hs.startsWith("#perf")) (async () => { const out: Record<string, number> = {}, px = new Uint8Array(4);
+    for (const [w, h] of [[1920, 1080], [3840, 2160]]) for (const t of [20, 60, 120, 160, 200]) { draw(t, w, h); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const t0 = performance.now(); for (let i = 0; i < 20; i++) { draw(t + i / 60, w, h); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } out[`${h}p_t${t}`] = Math.round((performance.now() - t0) / 20 * 100) / 100; }
+    await post("/perf", JSON.stringify(out)); })();
+  // #video=<fps>@WxH@<end>: every frame as a JPEG, for tools/video.ts
+  if (hs.startsWith("#video=")) (async () => { const [f, , e] = hs.slice(7).split("@"), [w, h] = size(), fps = +f || 30, end = +e || DUR; endT = end;
+    for (let i = 0; i < end * fps; i++) { draw(i / fps, w, h); await post(`/vframe?i=${i}`, shot("image/jpeg", .93).split(",")[1]); } await post("/vdone", ""); })();
+  // #bounce=<from>@<seconds>: the music alone, as a WAV
+  if (hs.startsWith("#bounce=")) (async () => { const [f, d] = hs.slice(8).split("@").map(Number), sy = new Synth(f || 0), n = Math.round((d || 60) / CH), L = new Float32Array(CHN), R = new Float32Array(CHN), pcm = new Int16Array(n * CHN * 2);
+    for (let i = 0; i < n; i++) { sy.render(L, R); for (let j = 0; j < CHN; j++) { pcm[(i * CHN + j) * 2] = L[j] * 32767; pcm[(i * CHN + j) * 2 + 1] = R[j] * 32767; } }
+    await post("/wav", new Blob([pcm])); await post("/perf", JSON.stringify({ seconds: n * CH })); })();
+} else {
+  // the audio clock is the clock (as Track 03): the synth runs in a worker a quarter second at a time, queued about a second ahead, and the
+  // picture shows what is being heard. Where the browser wants a touch first, the picture runs on its own and the music joins, in step.
+  const fit = () => { const s = Math.min(devicePixelRatio, Math.sqrt(3.7e6 / innerWidth / innerHeight)); W = Math.round(innerWidth * s); H = Math.round(innerHeight * s); };
+  fit(); addEventListener("resize", fit);
+  console.log(`synja · 4.27 · seed ${SEED} (play it again: ?seed=${SEED})`);
+  const ctx = new AudioContext({ sampleRate: SR }), btn = document.getElementById("m")!, master = ctx.createGain(), wk = new Worker(URL.createObjectURL(new Blob([WORKER])));
+  let from = 0, gen = 0, base = 0, k = 0, asked = 0, srcs: AudioBufferSourceNode[] = [];
+  const restart = (f: number) => { for (const n of srcs) n.stop(); srcs = []; from = Math.round(f / STEP) * STEP; gen++; base = ctx.currentTime + .5; k = 0; asked = 0; wk.postMessage({ from, gen, seed: SEED }); };
+  wk.onmessage = e => { const m = e.data; if (m.gen != gen) return;
+    const b = ctx.createBuffer(2, CHN, SR); b.copyToChannel(m.L, 0); b.copyToChannel(m.R, 1);
+    if (base + k * CH < ctx.currentTime + .03) base = ctx.currentTime + .08 - k * CH; // late (the worker warming up): the schedule waits for it
+    const n = ctx.createBufferSource(); n.buffer = b; n.connect(master); n.start(base + k * CH); k++;
+    srcs.push(n); n.onended = () => { const i = srcs.indexOf(n); if (i >= 0) srcs.splice(i, 1); }; };
+  const pump = () => { while (base + asked * CH < ctx.currentTime + 1.2) { wk.postMessage({ more: 1 }); asked++; } };
+  master.connect(ctx.destination);
+  // sound is on by default, every visit (a mute lasts only the visit). Browsers hold the sound until the first touch, so until then the
+  // first touch anywhere (the mute button too: it starts the sound, it does not mute it) lets it out (iOS counts only the end of a tap)
+  let muted = false;
+  // the piece never plays without its sound: where the browser holds the sound back, it waits on the title with one button in the middle, and
+  // the click that lets the sound out starts the piece from the top
+  const show = () => { const on = ctx.state == "running"; btn.textContent = !on ? "▶ click anywhere to begin" : muted ? "♪ tap for sound" : "♪ tap to mute"; btn.className = on ? "" : "go"; };
+  const setMute = (m: boolean) => { muted = m; master.gain.setTargetAtTime(m ? 0 : 1, ctx.currentTime, .03); show(); };
+  master.gain.value = muted ? 0 : 1;
+  let started = false; restart(0);
+  const go = () => { if (ctx.state == "running") { if (!started) { started = true; restart(0); show(); } pump(); }
+    draw(started ? Math.max(0, ctx.currentTime - base + from) : 0, W, H); requestAnimationFrame(go); }; go();
+  const wake = () => { if (ctx.state != "running") ctx.resume().then(show); };
+  for (const k of ["pointerdown", "pointerup", "click", "touchend", "keydown"]) addEventListener(k, wake, { passive: true }); wake(); show();
+  btn.addEventListener("pointerdown", e => { e.stopPropagation(); if (ctx.state != "running") { ctx.resume().then(show); if (muted) setMute(false); } else setMute(!muted); });
+  // you can go IN it: drag to spin and tilt, the wheel or a pinch to fly in and out, right-drag, shift-drag or two fingers to pan, a double
+  // click to come home. Leave it alone a few seconds and it drifts back to the show.
+  const pts = new Map<number, number[]>(), zc = (z: number) => Math.max(-2.5, Math.min(3, z));
+  let tl = performance.now(), touched = 0;
+  const panBy = (sx: number, sy: number) => { const v = view, k = v.D / v.f, dx = sx * v.cr + sy * v.sr, dy = sy * v.cr - sx * v.sr; drag.x -= (v.cy * dx + v.cp * v.sy * dy) * k; drag.y -= (v.cp * v.cy * dy - v.sy * dx) * k; drag.w += v.sp * dy * k; };
+  cv.addEventListener("pointerdown", e => { pts.set(e.pointerId, [e.clientX, e.clientY, e.button == 2 || e.shiftKey ? 1 : 0]); cv.setPointerCapture(e.pointerId); touched = performance.now(); });
+  cv.addEventListener("pointermove", e => { const o = pts.get(e.pointerId); if (!o) return; touched = performance.now();
+    const dx = e.clientX - o[0], dy = e.clientY - o[1], r = W / innerWidth, s = 2 / innerHeight;
+    if (pts.size == 2) { const [a, b] = [...pts.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); o[0] = e.clientX; o[1] = e.clientY; drag.z = zc(drag.z - Math.log(Math.hypot(a[0] - b[0], a[1] - b[1]) / (d0 || 1))); panBy(dx * r / 2, dy * r / 2); return; }
+    o[0] = e.clientX; o[1] = e.clientY;
+    if (o[2]) panBy(dx * r, dy * r); else { drag.a += dx * s * 1.4; drag.p = Math.max(-2, Math.min(1, drag.p - dy * s * 1.4)); } });
+  const up = (e: PointerEvent) => { pts.delete(e.pointerId); drag.a -= Math.round(drag.a / (2 * Math.PI)) * 2 * Math.PI; };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up); cv.addEventListener("contextmenu", e => e.preventDefault());
+  cv.addEventListener("wheel", e => { e.preventDefault(); touched = performance.now(); drag.z = zc(drag.z + e.deltaY * .0015); }, { passive: false });
+  cv.addEventListener("dblclick", () => { touched = 0; });
+  const ease = () => { const now = performance.now(), f = !pts.size && now - touched > 2500 ? Math.exp(-(now - tl) / 1500) : 1; tl = now; for (const k in drag) (drag as any)[k] *= f; requestAnimationFrame(ease); }; ease();
+  // keys: m mute, t the title again, Esc the end card and goodbye; and type p, n, p for the oracle, or the name of the friend who dared it
+  let typed = "";
+  addEventListener("keydown", e => { wake(); typed = (typed + e.key).slice(-4).toLowerCase();
+    if (typed.endsWith("pnp")) orc = lastT;
+    if (typed == "enzo") dz = lastT;
+    else if (e.key == "m") setMute(!muted);
+    if (e.key == "t") tt = lastT;
+    if (e.key == "Escape") { te = performance.now(); setTimeout(() => console.log("T5QUIT"), 3e3); } });
+}
