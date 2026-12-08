@@ -13,8 +13,8 @@ export const SR = 44100, CH = 0.25, CHN = SR * CH;
 const TAU = 2 * Math.PI;
 const NZ = new Float32Array(1 << 16); { let x = 0x9E3779B9; for (let i = 0; i < NZ.length; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; NZ[i] = (x >>> 0) / 2 ** 31 - 1; } }
 const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
-const SCALE = [0, 2, 3, 5, 7, 8, 10], PROG = [0, 5, 2, 6], KEY = 50;
-const deg = (d: number) => SCALE[((d % 7) + 7) % 7] + 12 * Math.floor(d / 7);
+const SCALE = [0, 2, 3, 5, 7, 8, 10], PROG = [0, 5, 2, 6]; export const KEY = 50;
+export const deg = (d: number) => SCALE[((d % 7) + 7) % 7] + 12 * Math.floor(d / 7);
 export const chord = (T: number) => PROG[Math.floor(T / BAR) & 3];
 /** Switch v's note in chord c: its tone of the chord from v, the octave from v and its value. */
 export const note = (v: number, c: number) => { const a = Math.abs(v) - 1; return KEY + 12 + deg(c + 2 * (a & 3)) + 12 * ((a >> 2) % 2) + (v > 0 ? 12 : 0); };
