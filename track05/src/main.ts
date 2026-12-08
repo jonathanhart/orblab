@@ -57,12 +57,17 @@ const pBlur = post("void main(){vec4 a=texture2D(s,v)*.2;for(float i=1.;i<5.;i++
 // e: camera, T, struggle; f: kick, clap, note flash, note age; g: note x, y, verdict age, solved; d: aspect, chord.
 // the gold stamp: the scene, blurred, burned in while an answer is gold, then left to fade (d: how much stays, how much is added)
 const pStamp = post("void main(){gl_FragColor=texture2D(s,v)*d.x+texture2D(b,v)*d.y;}");
-const pComp = post("uniform vec4 e,f,g;void main(){vec2 p=(v-.5)*vec2(d.x,1.);float r=length(p)+1e-3,T=e.z,l=log(r)-T*.22+e.y*.1,q=atan(p.y,p.x)+l*1.3+T*.04+e.x*.5," +
-  "s1=sin(q*6.+l*9.)*.5+.5,s2=sin(l*14.-q*3.+T*.5)*.5+.5,s3=sin(q*11.-l*6.)*.5+.5,n=length(p-g.xy);" +
-  "vec3 z=(mix(vec3(.62,.48,.34),vec3(.86,.74,.54),s1*s2)+vec3(.8,.55,.5)*s3*.12)*(.86+.14*exp(-r*1.6))*(1.+.08*f.x);z=mix(z,z*vec3(1.,.8,.78),e.w*.5)" +
-  "+vec3(.8,.5,.22)*smoothstep(.012,0.,abs(n-f.w*.9))*exp(-f.w*4.)*.15+(g.w>.5?vec3(1.,.75,.3):vec3(1.,.2,.2))*smoothstep(.03,0.,abs(r-g.z*.7))*exp(-g.z*1.5)*.18" +
+// It dances with everything: each note's ripple bends the sand round where it landed, the kick lunges the tunnel in and throws a ring out
+// from the centre, the clap kinks the swirl, the twist and wobble breathe, the bands slide at the struggle's pace, and the rose accents drift
+// through the bar's chord (eased in on the downbeat). e.x is spin plus roll, whole-turn safe (every angle term is a whole multiple of it).
+const pComp = post("uniform vec4 e,f,g,N[24];void main(){vec2 p=(v-.5)*vec2(d.x,1.);float n=length(p-g.xy),h=0.;vec2 P=vec2(0);for(int i=0;i<24;i++){vec4 m=N[i];vec2 o=p-m.xy;float D=length(o)+.02,k=fract(m.w),u=D*(12.+28.*k)-m.z*(5.+9.*k),E=exp(-m.z*1.1-D*(.8+1.5*k))*(1.-exp(-m.z*12.))*(1.+.4*step(1.,m.w))*step(.001,m.w),s=sin(u)*E;P+=(o*s+vec2(-o.y,o.x)*cos(u*.7)*E*.5)/D*.06;h+=s;}p+=P/(1.+length(P)*4.);" +
+  "float r=length(p)+1e-3,T=e.z,a=atan(p.y,p.x),l=log(r)-T*.22-f.x*.14+e.y*.1+.05*sin(a*3.+T*.9)*(.5+e.w),q=a+l*(1.3+.3*sin(T*.21))+T*.04+e.x+f.y*.4*sin(l*4.)," +
+  "s1=sin(q*6.+l*9.+T*.7)*.5+.5,s2=sin(l*14.-q*3.+T*(.5+1.5*e.w))*.5+.5,s3=sin(q*11.-l*6.-T*.9+d.y*1.7)*.5+.5;" +
+  "vec3 z=(mix(vec3(.62,.48,.34),vec3(.86,.74,.54),s1*s2)+mix(vec3(.8,.55,.5),.55+.4*cos(d.y*.9+vec3(0,2.1,4.2)),.35)*s3*.2)*(.86+.14*exp(-r*1.6))*(1.+.18*f.x+.05*f.z);z=mix(z,z*vec3(1.,.8,.78),e.w*.5)*(1.+.3*h)+vec3(1.,.8,.5)*max(h,0.)*.12" +
+  "+vec3(.9,.7,.45)*smoothstep(.02,0.,abs(r-(1.-f.x)*1.2))*f.x*.12" +
+  "+vec3(.8,.5,.22)*smoothstep(.012,0.,abs(n-f.w*.9))*exp(-f.w*4.)*.2+(g.w>.5?vec3(1.,.75,.3):vec3(1.,.2,.2))*smoothstep(.03,0.,abs(r-g.z*.7))*exp(-g.z*1.5)*.18" +
   "+vec3(1.,.66,.28)*dot(texture2D(G,v).rgb,vec3(.3,.5,.2))*.8;vec3 F=1.-exp(-1.4*(texture2D(s,v).rgb+texture2D(b,v).rgb*1.3+texture2D(c,v).rgb*1.6));float A=clamp(max(F.r,max(F.g,F.b))*1.6,0.,1.);gl_FragColor=vec4(mix(z*(1.-.3*A),F,A),1);}");
-const uE = gl.getUniformLocation(pComp, "e"), uF = gl.getUniformLocation(pComp, "f"), uG = gl.getUniformLocation(pComp, "g");
+const uE = gl.getUniformLocation(pComp, "e"), uN = gl.getUniformLocation(pComp, "N"), uF = gl.getUniformLocation(pComp, "f"), uG = gl.getUniformLocation(pComp, "g");
 const hf = gl.getExtension("OES_texture_half_float"); gl.getExtension("OES_texture_half_float_linear"); gl.getExtension("EXT_color_buffer_half_float");
 let FT_ = hf ? hf.HALF_FLOAT_OES : gl.UNSIGNED_BYTE;
 type RT = { t: WebGLTexture; f: WebGLFramebuffer; w: number; h: number };
@@ -160,7 +165,7 @@ function shape(p: Puzzle): Shape {
   // any moment, each point weighted by how frantic the search was round it: the stains, where the web piles up, pull the camera in
   const cs = [0, 0, 0, 0, 0]; for (let j = 0; j < n; j++) { const q = .05 + ch[j] * ch[j], k = j * 5; cs.push(cs[k] + q, cs[k + 1] + q * x[j], cs[k + 2] + q * y[j], cs[k + 3] + q * z[j], cs[k + 4] + q * (x[j] * x[j] + y[j] * y[j] + z[j] * z[j])); }
   shapes.set(p, s = { x, y, z, th, g, die, born, box, ch, cs, tip, path, fil, hair });
-  if (shapes.size > 4) { const [k0, v0] = shapes.entries().next().value!; if (v0.hb) gl.deleteBuffer(v0.hb); shapes.delete(k0); } // only the last few puzzles: a run never ends
+  if (shapes.size > 12) { const [k0, v0] = shapes.entries().next().value!; if (v0.hb) gl.deleteBuffer(v0.hb); shapes.delete(k0); } // only the last few puzzles: a run never ends
   return s;
 }
 /** Where the camera wants to be at T: [x, y, log size, z, heading x, y, z, action] (action: how thick the notes are landing; it stays well back
@@ -190,8 +195,9 @@ function aim(T: number): number[] {
   const c = s.cs, k = lo * 5, q = c[k], x = c[k + 1] / q, y = c[k + 2] / q, z = c[k + 3] / q, r = Math.sqrt(Math.max(0, c[k + 4] / q - x * x - y * y - z * z));
   return [x, y, Math.log(Math.max(.6, r)), z, 0, 0, 0, 0];
 }
-/** The camera: the aim over the last 1.5 s, the newest weighted most, so it floats; a pure function of time, so a video frame is the page's */
-function cam(T: number) { const c = [0, 0, 0, 0, 0, 0, 0, 0]; let ws = 0; for (let k = 0; k < 30; k++) { const a = aim(T - k * .05), w = Math.exp(-k / 10); ws += w; for (let j = 0; j < 8; j++) c[j] += a[j] * w; } return c.map(v => v / ws); }
+/** The camera: the aim over 2 s either side (the score is known ahead), sampled on a fixed grid so a note landing never ticks it, a bell curve wide enough that a new puzzle, an answer or a turn in
+ * the search is swum into, never jumped; a pure function of time, so a video frame is the page's */
+function cam(T: number) { const c = [0, 0, 0, 0, 0, 0, 0, 0]; let ws = 0; const g = Math.round(T * 10); for (let k = -21; k <= 21; k++) { const t = (g + k) / 10, a = aim(t), w = Math.exp(-Math.pow((t - T) / .6, 2) / 2); ws += w; for (let j = 0; j < 8; j++) c[j] += a[j] * w; } return c.map(v => v / ws); }
 
 // The title and end cards, demoscene ANSI (as Track 03's): 5x7 letters of VGA text-mode cells shaded down each letter over a ░ shadow
 const FT = "AehhvhhhNhpljhhhDuhhhhhuEvgguggvBuhhuhhuRuhhukihOehhhhheSfgge11uPuhhugggVhhhhha4Yhha4444Zv1248gv426aiv222eh168gv7v124888.00000cc"; // a letter, then its 7 rows (5 bits each, base 32)
@@ -220,20 +226,23 @@ export function draw(T: number, w: number, h: number) {
   // the camera, in 3D: in the action, just behind it and facing the way the search is heading (between searches, slowly revolving inside the
   // stains), drifting a little (time alone, so a video frame matches the page), plus whatever the viewer has done. P is a point on screen:
   // [x, y, how much nearer than the aim] (null behind the camera)
-  // Each new puzzle picks a shot, blended in over 4 s with an eased start and stop (no cuts, never a reversal, at most ~35 degrees a second):
-  // [turn off, tilt, distance]: riding behind, tracking alongside, from below, close in, overhead
+  // Each new puzzle picks a shot, and the shot is the bell-curve blend of the picks over 3 s either side, so short puzzles never snap from a
+  // half-blended shot and nothing ever cuts: [turn off, tilt, distance]: riding behind, tracking alongside, from below, close in, overhead
   const SHOT = [[0, 1.2, .5], [1.4, 1.1, .7], [-.9, 1.9, .55], [.5, 1.3, .3], [0, .5, 1]], pick = (z: Puzzle) => SHOT[Math.floor(hsh(Math.round(z.t0 * 16), 3) * 5)];
-  const pz = p.t0 > 0 ? at(p.t0 - 1e-3).p : p, e0 = Math.min(1, Math.max(0, (T - p.t0) / 4)), e = e0 * e0 * (3 - 2 * e0), sh0 = pick(pz), sh1 = pick(p), shot = sh0.map((v, i) => v + (sh1[i] - v) * e);
-  // facing: the search's heading where it has one, blended (as vectors, so nothing ever spins) into a slow revolve where it has none
-  const hl = Math.min(1, Math.hypot(c[4], c[5]) * 2), rv = T * .06 + .4 * Math.sin(T * .05), vx = c[4] * hl + Math.cos(rv) * (1 - hl), vy = c[5] * hl + Math.sin(rv) * (1 - hl);
+  const shot = [0, 0, 0]; let sw = 0; const g5 = Math.round(T * 5); for (let k = -20; k <= 20; k++) { const t = (g5 + k) / 5, v = pick(at(t).p), w = Math.exp(-Math.pow(t - T, 2) / 2); sw += w; for (let i = 0; i < 3; i++) shot[i] += v[i] * w; }
+  for (let i = 0; i < 3; i++) shot[i] /= sw;
+  // facing: a slow revolve, steered toward the search's heading as much as it has one. Steered by the sine of the angle between them, so it
+  // never flips: when the search doubles back, the camera sways rather than whipping round (blending the two as vectors let them cancel)
+  const hl = Math.min(1, Math.hypot(c[4], c[5]) * 2), rv = Math.atan2(-Math.cos(T * .06 + .4 * Math.sin(T * .05)), -Math.sin(T * .06 + .4 * Math.sin(T * .05))), fc = rv + hl * 1.3 * Math.sin(Math.atan2(-c[4], -c[5]) - rv);
   // a few seconds after each answer, gimbal lock: it tips straight down onto the gold, where spin and roll become one axis, and the two whirl
-  // together in one eased spiral, then it comes back up
-  const gt = T - p.te, gw = p.ok && gt >= 0; gk = gw ? Math.exp(-Math.pow((gt - 3.5) / 1.6, 2)) : 0; const gs = gw ? 2.6 * (1 + Math.tanh((gt - 3.5) / 1.2)) : 0;
-  const yaw = Math.atan2(-vx, -vy) + shot[0] + .9 * Math.sin(T * .05) + gs + drag.a, pit = Math.max(-1.45, Math.min(2.2, (shot[1] - .4 * Math.atan(c[6]) * hl + .3 * Math.sin(T * .04)) * (1 - gk) + drag.p));
-  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit), D = shot[2] * (2.6 - 2.1 * c[7]) * (1 + .15 * Math.sin(T * .07)) * Math.exp(c[2] + drag.z), FL = .55 * h, ax = c[0] + drag.x, ay = c[1] + drag.y, az = c[3] + drag.w;
+  // together in one eased spiral, then it comes back up. One whole turn, eased in and out from .5 s after the answer until just before the next
+  // puzzle (6.5 s at most), so it ends where it began and the next puzzle picks up without a jump
+  const gt = T - p.te, gu = p.ok ? Math.min(1, Math.max(0, (gt - .5) / Math.min(6, p.t1 - p.te - .7))) : 0; gk = Math.sin(Math.PI * gu) ** 2; const gs = 2 * Math.PI * gu * gu * (3 - 2 * gu);
+  const yaw = fc + shot[0] + .9 * Math.sin(T * .05) + gs + drag.a, pit = Math.max(-1.45, Math.min(2.2, (shot[1] - .4 * Math.atan(c[6]) * hl + .3 * Math.sin(T * .04)) * (1 - gk) + drag.p));
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit), D = 1.45 * shot[2] * (2.6 - 2.1 * c[7]) * (1 + .15 * Math.sin(T * .07)) * Math.exp(c[2] + drag.z), FL = .55 * h, ax = c[0] + drag.x, ay = c[1] + drag.y, az = c[3] + drag.w;
   // and it rolls: a slow spiral all the way round every two and a half minutes
   const roll = T * .09 + .6 * Math.sin(T * .07) + gs + drag.r, cr = Math.cos(roll), sr = Math.sin(roll);
-  view = { cy, sy, cp, sp, D, f: FL, cr, sr };
+  view = { cy, sy, cp, sp, D, f: FL, cr, sr }; if (DEBUG) (view as any).dbg = [yaw, pit, roll, 0, 0, hl, c[4], c[5], c[6], shot[0], gs];
   const P = (x: number, y: number, z: number) => { const dx = x - ax, dy = y - ay, dz = z - az, x1 = dx * cy - dy * sy, y1 = dx * sy + dy * cy, y2 = y1 * cp - dz * sp, dp = D - (y1 * sp + dz * cp);
     return dp < D * .04 ? null : [w / 2 + (x1 * cr - y2 * sr) * FL / dp, h / 2 + (x1 * sr + y2 * cr) * FL / dp, D / dp]; };
   nv = 0;
@@ -313,9 +322,15 @@ export function draw(T: number, w: number, h: number) {
   // the background dances (pure functions of T, so a video frame matches the page): the kick on every beat, the clap on 2 and 4 once it is tense
   const x = struggle(T), kk = T > BAR && !(ph == 3 && k >= 0 && k < BAR) ? Math.exp(-(T % (BAR / 4)) * 5) * (.5 + .5 * x) : 0, cl = x > .35 ? Math.exp(-((T + BAR / 4) % (BAR / 2)) * 6) : 0;
   const na = i0 >= 0 ? T - p.t[i0] : 9, fx = fp ? fp[0] / w : .5, fy = fp ? 1 - fp[1] / h : .5;
-  gl.useProgram(pComp); gl.uniform4f(uE, c[0] * .4 + yaw * .8, -c[1] * .4 + pit * .8, T, x); gl.uniform4f(uF, kk, cl, Math.exp(-na * 10), na); gl.uniform4f(uG, (fx - .5) * w / h, fy - .5, k >= 0 ? k : 99, p.ok ? 1 : 0);
+  // every note is a wave, pinned where it was played (re-projected every frame, so it swims with the camera), the last 24 of them interfering:
+  // its pitch sets its ripple (high notes tight and quick, low ones wide and slow), it pushes and swirls the sand, a clash rings harder (the
+  // whole part of w; its fraction is the pitch), and in the last 1.5 s of a puzzle they all age fast and ebb away before the next takes over
+  const NW = new Float32Array(96), tl = Math.max(0, 1.5 - p.t1 + T) * 3.3;
+  for (let k = i0, j = 0; k >= 0 && j < 24 && T - p.t[k] < 4; k--) { const e = p.ev[k], n = e.k == 3 ? p.nodes[e.node].up : e.node, o = at3(n);
+    if (o) NW.set([(o[0] / w - .5) * w / h, .5 - o[1] / h, T - p.t[k] + tl, Math.min(.99, Math.max(.01, (note(p.nodes[n].v, chord(p.t[k])) - 50) / 40)) + (e.k == 2 ? 1 : 0)], j++ * 4); }
+  gl.useProgram(pComp); gl.uniform4fv(uN, NW); gl.uniform4f(uE, yaw + roll, pit * .8 - c[1] * .4, T, x); gl.uniform4f(uF, kk, cl, Math.exp(-na * 10), na); gl.uniform4f(uG, (fx - .5) * w / h, fy - .5, k >= 0 ? k : 99, p.ok ? 1 : 0);
   const dt = Math.min(.1, Math.max(0, T - stT)); stT = T; pass(pStamp, G1, Math.exp(-dt / 8), p.ok && k >= 0 && k < 6 ? dt * .8 : 0, G0, A1); RTS[5] = G1; RTS[6] = G0;
-  pass(pComp, null, w / h, chord(T), S0, A1, B1, G1);
+  const cb = Math.min(1, (T % BAR) / BAR * 4), ch0 = chord(T - BAR); pass(pComp, null, w / h, ch0 + (chord(T) - ch0) * cb, S0, A1, B1, G1);
   readout(T, p, i0);
   tc.style.opacity = String(Math.max(1 - Math.min(1, Math.max(0, (T - 1.5) / 2.5)), T - tt < 5 ? Math.min(1, (T - tt) * 2, (5 - (T - tt)) / 2) : 0));
   ec.style.opacity = String(Math.max(Math.min(1, Math.max(0, (T - endT + 4) / 1.5)), te < 0 ? 0 : Math.min(1, (performance.now() - te) / 800)));
@@ -371,6 +386,13 @@ if (DEBUG && hs.length > 1) {
   const size = () => { const [a, b] = (hs.split("@")[1] || "1280x720").split("x").map(Number); hud.style.width = a / devicePixelRatio + "px"; return [a, b]; };
   // #frames=10,30,50[@WxH][@spin,tilt,zoom]: those instants as PNGs, optionally from where a viewer has turned the camera
   if (hs.startsWith("#frames=")) (async () => { const [w, h] = size(), v = (hs.split("@")[2] || "0,0,0").split(",").map(Number); drag.a = v[0]; drag.p = v[1]; drag.z = v[2]; for (const t of hs.slice(8).split("@")[0].split(",").map(Number)) { draw(t, w, h); await post(`/frame?t=${t}`, shot("image/png").split(",")[1]); } })();
+  // #camtrace=<seconds>: how hard the camera moves, frame to frame at 30 fps: turn (degrees a second), aim slide and zoom (distances a second)
+  if (hs.startsWith("#camtrace")) (async () => { const end = +hs.slice(10) || 240;
+    const rows: number[][] = []; let pc = cam(0), pD = 1; draw(0, 64, 36); pD = view.D; let pd = (view as any).dbg;
+    for (let i = 1; i < end * 30; i++) { const t = i / 30; draw(t, 64, 36); const c = cam(t);
+      const d0 = (view as any).dbg, wr = (x: number) => Math.abs(Math.atan2(Math.sin(x), Math.cos(x))); rows.push([t, (wr(d0[0] - pd[0]) + Math.abs(d0[1] - pd[1]) + wr(d0[2] - pd[2])) * 30 * 57.3, Math.hypot(c[0] - pc[0], c[1] - pc[1], c[3] - pc[3]) / view.D * 30, Math.abs(Math.log(view.D / pD)) * 30]); (rows.at(-1) as any).d = [pd.map((x: number) => +x.toFixed(3)), d0.map((x: number) => +x.toFixed(3))]; pc = c; pD = view.D; pd = d0; }
+    const top = (j: number) => { const s = [...rows].sort((a, b) => b[j] - a[j]); return { max: s[0][j].toFixed(1), at: s[0][0].toFixed(2), p99: s[Math.floor(s.length * .01)][j].toFixed(1), p50: s[s.length >> 1][j].toFixed(2), worst: s.slice(0, 3).map(r => r[0].toFixed(3) + "s:" + r[j].toFixed(0) + " " + JSON.stringify((r as any).d)) }; };
+    await post("/perf", JSON.stringify({ turn: top(1), slide: top(2), zoom: top(3) })); })();
   // #perf: ms per frame at 1080p and 2160p at several moments
   if (hs.startsWith("#perf")) (async () => { const out: Record<string, number> = {}, px = new Uint8Array(4);
     for (const [w, h] of [[1920, 1080], [3840, 2160]]) for (const t of [20, 60, 120, 160, 200]) { draw(t, w, h); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const t0 = performance.now(); for (let i = 0; i < 20; i++) { draw(t + i / 60, w, h); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } out[`${h}p_t${t}`] = Math.round((performance.now() - t0) / 20 * 100) / 100; }
