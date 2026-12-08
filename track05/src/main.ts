@@ -17,7 +17,7 @@ const gl = cv.getContext("webgl", { antialias: false, alpha: false, preserveDraw
 const sh = (type: number, src: string) => { const o = gl.createShader(type)!; gl.shaderSource(o, src); gl.compileShader(o); if (DEBUG && !gl.getShaderParameter(o, gl.COMPILE_STATUS)) { fetch("http://127.0.0.1:4322/error", { method: "POST", body: gl.getShaderInfoLog(o)! }); throw new Error(gl.getShaderInfoLog(o)!); } return o; };
 const prog = gl.createProgram()!;
 gl.attachShader(prog, sh(gl.VERTEX_SHADER, "attribute vec2 p,u;attribute float w;attribute vec4 c;uniform vec2 r;varying vec2 U;varying float W;varying vec4 C;void main(){U=u;W=w;C=c;gl_Position=vec4(p/r*2.-1.,0,1);}"));
-const FS = "precision mediump float;varying vec2 U;varying float W;varying vec4 C;void main(){float l=length(U),d=l/W;float k=exp(-d*d),g=.55*exp(-d*.28)*smoothstep(1.,.3,l);vec3 c=max(mix(vec3(dot(C.rgb,vec3(.3,.59,.11))),C.rgb,1.45),0.),v=c*C.a*(k+g);float m=max(max(v.r,v.g),v.b);if(m>1.)v=v/m*(1.+.12*(m-1.));gl_FragColor=vec4(v,clamp(k*C.a*1.6,0.,1.));}";
+const FS = "precision mediump float;varying vec2 U;varying float W;varying vec4 C;void main(){float l=length(U),d=l/W;float k=exp(-d*d),g=.55*exp(-d*.28)*smoothstep(1.,.3,l);vec3 c=max(mix(vec3(dot(C.rgb,vec3(.3,.59,.11))),C.rgb,1.45),0.),v=c*C.a*(k+g);float m=max(max(v.r,v.g),v.b)+1e-4;v*=(1.-exp(-m))/m;gl_FragColor=vec4(v,clamp(k*C.a*1.6,0.,1.));}";
 gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
 ["p", "u", "w", "c"].forEach((n, i) => gl.bindAttribLocation(prog, i, n));
 gl.linkProgram(prog);
@@ -91,8 +91,11 @@ const quad = (ax: number, ay: number, bx: number, by: number, hw: number, core: 
   let dx = bx - ax, dy = by - ay; const L = Math.hypot(dx, dy); if (L) { dx /= L; dy /= L; } else dx = 1; const nx = -dy * hw, ny = dx * hw, sp = ax == bx && ay == by;
   const ex = sp ? dx * hw : 0, ey = sp ? dy * hw : 0;
   if (nv + 54 > V.length) { const W = new Float32Array(V.length * 2); W.set(V); V = W; }
-  const P = [[ax - nx - ex, ay - ny - ey, -1, sp ? -1 : 0], [ax + nx - ex, ay + ny - ey, 1, sp ? -1 : 0], [bx + nx + ex, by + ny + ey, 1, sp ? 1 : 0], [bx - nx + ex, by - ny + ey, -1, sp ? 1 : 0]]; // across (and along, for a spark) in units of hw
-  for (const k of [0, 1, 2, 0, 2, 3]) { V.set(P[k], nv); V.set([core / hw, r, g, b, a], nv + 4); nv += 9; }
+  // the four corners (across, and along for a spark, in units of hw), as two triangles 0 1 2, 0 2 3, written straight into V
+  const q = sp ? 1 : 0, cw = core / hw;
+  const put = (x: number, y: number, u: number, v: number) => { V[nv] = x; V[nv + 1] = y; V[nv + 2] = u; V[nv + 3] = v; V[nv + 4] = cw; V[nv + 5] = r; V[nv + 6] = g; V[nv + 7] = b; V[nv + 8] = a; nv += 9; };
+  const x0 = ax - nx - ex, y0 = ay - ny - ey, x1 = ax + nx - ex, y1 = ay + ny - ey, x2 = bx + nx + ex, y2 = by + ny + ey, x3 = bx - nx + ex, y3 = by - ny + ey;
+  put(x0, y0, -1, -q); put(x1, y1, 1, -q); put(x2, y2, 1, q); put(x0, y0, -1, -q); put(x2, y2, 1, q); put(x3, y3, -1, q);
 };
 
 // The tree's shape, worked out once per puzzle: each guess forks (true to the right, false to the left), each forced move is a short twig
@@ -274,7 +277,8 @@ const card = (id: string, lines: [string, number, number[]][]) => { const k = do
       else { tx.fillStyle = vga(g[r]); tx.fillRect(X, Y, 9, 8); } } }); }); glow(k, 3); return k; };
 const tc = card("t", [["4.27", 250, [15, 11, 11, 3, 9, 1, 1]], ["P VS NP", 380, [15, 14, 14, 6, 12, 4, 4]]]);
 const ec = card("e", [["DARED BY", 280, [15, 7, 7, 7, 8, 8, 8]], ["ENZO", 376, [15, 10, 10, 2, 2, 3, 3]]]);
-let QZ = 1, eqOn = false, eqT = -1e9, gk = 0, tt = -9, te = -1e9, endT = 1e9, orc = -9, dz = -9, lastT = 0;
+const TOY = matchMedia("(pointer: coarse)").matches, TAPS: number[][] = []; // a touch screen: the toy; where fingers came down, and when
+let dsD = 0, dsT = -1, QZ = 1, eqOn = false, eqT = -1e9, gk = 0, tt = -9, te = -1e9, endT = 1e9, orc = -9, dz = -9, lastT = 0;
 // what the viewer has done to the camera (spin a, tilt p, zoom z, pan x y w), all easing back to 0, and the last frame's view, for panning
 let drag = { a: 0, p: 0, z: 0, x: 0, y: 0, w: 0, r: 0 }, view = { cy: 1, sy: 0, cp: 1, sp: 0, D: 1, f: 1, cr: 1, sr: 0 };
 
@@ -311,7 +315,7 @@ export function draw(T: number, w: number, h: number) {
   const sg = swing(T), yaw = T * .02 + 2 * Math.PI * orbit(T) + fc + shot[0] + .5 * Math.sin(o3[0]) + .3 * sg + fl[0] + drag.a, lp = loop(T), pit = 2 * Math.PI * lp + .55 * Math.sin(2 * Math.PI * lp) + shot[1] - .4 * Math.atan(c[6]) * hl + .3 * Math.sin(T * .04) + .45 * Math.sin(sg * .45) + fl[1] + drag.p;
   // gimbal lock, for real: the moments the orbit passes a pole (looking straight down or straight up), when spin and roll are one axis
   gk = Math.exp(-Math.pow(((pit % Math.PI) + Math.PI) % Math.PI - Math.PI / 2, 2) / .015);
-  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit), vz = Math.exp(.45 * Math.sin(T * .11 + .5 * Math.sin(T * .05))), D0 = 3 * vz * Math.exp(drag.z), FL = .55 * h / vz, ax = c[0] + fl[3] * 2.6 + drag.x, ay = c[1] + fl[4] * 2.6 + drag.y, az = c[3] + fl[5] * 2.6 + drag.w;
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit), vz = Math.exp(.45 * Math.sin(T * .11 + .5 * Math.sin(T * .05))), D0 = 3 * vz * Math.exp(drag.z), FL = .55 * Math.min(h, w * .62) / vz, ax = c[0] + fl[3] * 2.6 + drag.x, ay = c[1] + fl[4] * 2.6 + drag.y, az = c[3] + fl[5] * 2.6 + drag.w;
   // and it leans as the search pushes the lattice: a gentle roll, never a spiral
   const roll = .35 * Math.sin(o3[2] * .8) + .3 * ks + Math.PI * lp + T * .06 + .25 * Math.sin(T * .37) + drag.r, cr = Math.cos(roll), sr = Math.sin(roll);
   // The lattice moves too, in its own frame (so it tumbles against the sand, which turns only with the camera): around the focus it turns only
@@ -340,7 +344,9 @@ export function draw(T: number, w: number, h: number) {
   const bel = Math.sin(Math.PI * (lp - Math.floor(lp))) ** 2, dv = Math.min(1, Math.max(0, (Math.abs(loop(T + .6) - loop(T - .6)) - .09) / .2)); // bel: how far round under the belly
   const D1 = Math.min(D0 * 1.3, Math.max(D0, Dm * 1.08 * (1 - .6 * ks))) ;
   let reach = 2.5; for (const z of [q, p]) if (z) { const zs = shape(z); for (let j = 1; j < zs.x.length && zs.born[j] <= T; j += 2) reach = Math.max(reach, Math.hypot(zs.x[j] - c[0], zs.y[j] - c[1], zs.z[j] - c[3])); } // (the last puzzle too: its tree is still there round the new one)
-  const Dc = D1 * 1.05 * (1 - .2 * bel), Do = Math.min(D1 * 2.6, Math.max(D1 * 1.9, vz * 1.4 * reach)), D = Math.max(Dc + (Do - Dc) * (1 - dv) ** 1.5, Dm * 1.06); // in close only while it dives round the loop, and never so close a note is lost
+  const Dc = D1 * 1.05 * (1 - .2 * bel), Do = Math.min(D1 * 2.6, Math.max(D1 * 1.9, vz * 1.4 * reach)), Dt = Dc + (Do - Dc) * (1 - dv) ** 1.5;
+  if (dsT >= 0 && T > dsT && T - dsT < .5) dsD += (Dt - dsD) * (1 - Math.exp(-(T - dsT) / 1.1)); else dsD = Dt; dsT = T;
+  const D = Math.max(dsD, Dm * 1.06); // in close only while it dives round the loop, and never so close a note is lost
   view = { cy, sy, cp, sp, D, f: FL, cr, sr }; if (DEBUG) (view as any).dbg = [yaw, pit, roll, dv, D, hl, c[4], c[5], c[6], shot[0], 0, lp, D0, Dm];
   // and it wobbles: sine waves run through the cloud along all three axes (a few waves across the view, sized by the camera's distance so the
   // wobble reads the same near or far), as in the hair's shader
@@ -423,6 +429,10 @@ export function draw(T: number, w: number, h: number) {
     quad(X, Y, X, Y, sz * .9, sz * .18 * (1 + 2 * f), 1, 1, 1, 6 * f); // the hot white point
     quad(X, Y, X, Y, sz * 1.8, sz * .4, r, g, b, 3 * f); // its colour round it
     for (let k = 0; k < 8; k++) { const a = t0 + k * Math.PI / 4, l = k % 2 ? L * .45 : L; quad(X - l * Math.cos(a), Y - l * Math.sin(a), X + l * Math.cos(a), Y + l * Math.sin(a), Math.min(sz * .1, 4 * px), Math.min(sz * .025, 1 * px) + .7 * px, .4 + .6 * r, .4 + .6 * g, .4 + .6 * b, 3.6 * f); } };
+  for (let i = TAPS.length - 1; i >= 0; i--) { const tp = TAPS[i], a = (performance.now() - tp[2]) / 1000; if (a > 1.6) { TAPS.splice(i, 1); continue; }
+    const X = tp[0] * w / innerWidth, Y = tp[1] * h / innerHeight, [r, g, b] = hue(tp[3]), f = Math.exp(-a * 2.5), rr = h * .18 * (1 - Math.exp(-a * 4));
+    star(X, Y, 46 * px, r, g, b, f, tp[3] * 9);
+    for (let k = 0; k < 20; k++) { const t0 = k / 20 * 6.2832, t1 = (k + 1) / 20 * 6.2832; quad(X + rr * Math.cos(t0), Y + rr * Math.sin(t0), X + rr * Math.cos(t1), Y + rr * Math.sin(t1), 6 * px, 1.6 * px, r, g, b, 1.6 * f); } }
   // every note is a little supernova where it was played: a white-hot flash, a shockwave ring racing out, and ejecta flung every way in its
   // switch's colour, slowing as they go. A guess is the big one, a forced pluck a small one, a clash blows up red and widest, and a back-up
   // runs backwards: the ring falls in and the ejecta are pulled home (a branch giving up)
@@ -526,7 +536,7 @@ function readout(T: number, p: Puzzle, i0: number) {
   if (hud.width != w || hud.height != h) { hud.width = w; hud.height = h; }
   x.globalAlpha = 1; x.globalCompositeOperation = "source-over"; x.textAlign = "start"; x.setLineDash([]); x.clearRect(0, 0, w, h); x.font = `${u * 1.15}px Menlo,Consolas,monospace`; x.textBaseline = "top";
   if (DEBUG && qs.has("dbg")) { const d = (view as any).dbg || []; x.fillStyle = "#0f0"; x.fillText(`T=${T.toFixed(1)} dv=${(+d[3]).toFixed(2)} D=${(+d[4]).toFixed(2)} lp=${(+d[11]).toFixed(2)} D0=${(+d[12]).toFixed(2)} Dm=${(+d[13]).toFixed(2)}`, u * 2.5, h * .5); }
-  const show = Math.min(1, Math.max(0, (T - 3) / 2)); if (!show) return; x.globalAlpha = show;
+  const show = TOY ? 0 : Math.min(1, Math.max(0, (T - 3) / 2)); if (!show) return; // (the toy has no readouts) x.globalAlpha = show;
   // the switches as the search has them at T: replay its steps (a back-up clears its guess and everything forced after it)
   val.fill(0); const trail: number[][] = [];
   for (let i = 0; i <= i0; i++) { const e = p.ev[i];
@@ -573,14 +583,7 @@ function readout(T: number, p: Puzzle, i0: number) {
     else if (ph == 2) { x.fillStyle = "#fd5"; x.fillText(`φ = 1   all ${p.m} rules kept, checked in one pass  →  ♪ check, then the answer`, x0, y0 + lh * 1.2); }
     else if (ph == 3) { x.fillStyle = "#f66"; x.fillText(`φ = 0 for every setting: no answer exists  →  ♪ the boom`, x0, y0 + lh * 1.2); }
     x.font = `${u * 1.15}px Menlo,Consolas,monospace`; x.globalAlpha = show; }
-  // the curve: steps to solve (up, log) against rules per switch (across), every finished puzzle a dot: cyan solved, red impossible
-  const gw = u * 22, gh = u * 11, gx = w - gw - cx, gy = u * 3, ax = (a: number) => gx + Math.log(a) / Math.log(16) * gw, ay = (st: number) => gy + gh - Math.log(st) / Math.log(400) * gh;
-  x.strokeStyle = "#245"; x.lineWidth = 1; x.strokeRect(gx, gy, gw, gh);
-  x.strokeStyle = "#fd5"; x.setLineDash([u * .3, u * .3]); x.beginPath(); x.moveTo(ax(4.27), gy); x.lineTo(ax(4.27), gy + gh); x.stroke(); x.setLineDash([]);
-  x.fillStyle = "#fd5"; x.fillText("4.27", ax(4.27) + u * .4, gy + gh - u * 1.4);
-  x.fillStyle = "#678"; x.fillText("steps", gx + u * .4, gy + u * .4); x.fillText("rules per switch →", gx + gw - u * 13, gy + gh + u * .4);
-  for (const d of done(T)) { const f = Math.max(.25, 1 - (T - d.te) / 600); x.globalAlpha = show * f; x.fillStyle = d.ok ? "#5ff" : "#f55"; x.beginPath(); x.arc(ax(d.a * (1 + (d.sweep % 5 - 2) * .006)), ay(d.ev.length), u * .35, 0, 7); x.fill(); }
-  x.globalAlpha = show; if (ph == 1) { x.fillStyle = "#fff"; x.beginPath(); x.arc(ax(p.a), ay(Math.max(1, n)), u * .45 * (1 + .3 * Math.sin(T * 20)), 0, 7); x.fill(); }
+  x.globalAlpha = show;
   if (orc >= 0 && T - orc < 4) { x.globalAlpha = Math.min(1, 4 - (T - orc)); x.fillStyle = "#fd5"; x.font = `${u * 1.6}px Menlo,monospace`; x.textAlign = "center";
     x.fillText(p.ok ? "ORACLE: here is the answer, for free. if only P = NP." : "ORACLE: there is no answer. proving that is the hard part.", w / 2, h * .82); x.textAlign = "start"; }
   // up front: it is live. It comes and goes: eight seconds in every fifty, and not for forty seconds after anyone has touched it (never in
@@ -665,17 +668,19 @@ if (DEBUG && hs.length > 1) {
   // (back through the lattice's own turn, VM: its transpose undoes the turn, near enough for a finger with the stretch)
   const panBy = (sx: number, sy: number) => { const v = view, k = v.D / v.f, dx = sx * v.cr + sy * v.sr, dy = sy * v.cr - sx * v.sr, a = (v.cy * dx + v.cp * v.sy * dy) * k, b = (v.cp * v.cy * dy - v.sy * dx) * k, c = -v.sp * dy * k;
     drag.x -= VM[0] * a + VM[3] * b + VM[6] * c; drag.y -= VM[1] * a + VM[4] * b + VM[7] * c; drag.w -= VM[2] * a + VM[5] * b + VM[8] * c; };
-  cv.addEventListener("pointerdown", e => { flew = performance.now(); pts.set(e.pointerId, [e.clientX, e.clientY, e.button == 2 || e.shiftKey ? 1 : 0]); cv.setPointerCapture(e.pointerId); touched = performance.now(); });
-  cv.addEventListener("pointermove", e => { const o = pts.get(e.pointerId); if (!o) return; touched = performance.now();
+  let va = 0, vp = 0, lm = 0;
+  addEventListener("pointerdown", e => { if (e.pointerType == "touch" || TOY) TAPS.push([e.clientX, e.clientY, performance.now(), (performance.now() / 1700) % 1]); va = vp = 0; flew = performance.now(); pts.set(e.pointerId, [e.clientX, e.clientY, e.button == 2 || e.shiftKey ? 1 : 0]); cv.setPointerCapture(e.pointerId); touched = performance.now(); });
+  addEventListener("pointermove", e => { const o = pts.get(e.pointerId); if (!o) return; touched = performance.now();
     const dx = e.clientX - o[0], dy = e.clientY - o[1], r = W / innerWidth, s = 2 / innerHeight;
     if (pts.size == 2) { const [a, b] = [...pts.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); o[0] = e.clientX; o[1] = e.clientY; drag.z = zc(drag.z - Math.log(Math.hypot(a[0] - b[0], a[1] - b[1]) / (d0 || 1))); panBy(dx * r / 2, dy * r / 2); return; }
     o[0] = e.clientX; o[1] = e.clientY;
-    if (o[2]) panBy(dx * r, dy * r); else { drag.a += dx * s * 1.4; drag.p = Math.max(-2, Math.min(1, drag.p - dy * s * 1.4)); } });
+    if (o[2]) panBy(dx * r, dy * r); else { const ms = Math.max(8, performance.now() - lm); lm = performance.now(); drag.a += dx * s * 1.4; drag.p = Math.max(-3, Math.min(3, drag.p - dy * s * 1.4)); va = va * .6 + .4 * dx * s * 1.4 / ms; vp = vp * .6 - .4 * dy * s * 1.4 / ms; } });
   const up = (e: PointerEvent) => { pts.delete(e.pointerId); drag.a -= Math.round(drag.a / (2 * Math.PI)) * 2 * Math.PI; };
-  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up); cv.addEventListener("contextmenu", e => e.preventDefault());
+  addEventListener("pointerup", up); addEventListener("pointercancel", up); cv.addEventListener("contextmenu", e => e.preventDefault());
   cv.addEventListener("wheel", e => { e.preventDefault(); flew = performance.now(); touched = performance.now(); drag.z = zc(drag.z + e.deltaY * .0015); }, { passive: false });
   cv.addEventListener("dblclick", () => { touched = 0; });
-  const ease = () => { const now = performance.now(), f = !pts.size && now - touched > 2500 ? Math.exp(-(now - tl) / 1500) : 1; tl = now; for (const k in drag) (drag as any)[k] *= f; requestAnimationFrame(ease); }; ease();
+  const ease = () => { const now = performance.now(), dt = Math.min(50, now - tl), f = !pts.size && now - touched > (TOY ? 6000 : 2500) ? Math.exp(-(now - tl) / 1500) : 1;
+    if (!pts.size && (va || vp)) { drag.a += va * dt; drag.p = Math.max(-3, Math.min(3, drag.p + vp * dt)); const k = Math.exp(-dt / 900); va *= k; vp *= k; if (Math.abs(va) + Math.abs(vp) < 1e-5) va = vp = 0; else touched = now; } tl = now; for (const k in drag) (drag as any)[k] *= f; requestAnimationFrame(ease); }; ease();
   // keys: t the title again, Esc the end card and goodbye; and type p, n, p for the oracle, or the name of the friend who dared it
   let typed = "";
   addEventListener("keydown", e => { wake(); if (e.key != "Escape" && !e.repeat) { eqOn = !eqOn; eqT = performance.now() - Math.max(0, 300 - (performance.now() - eqT)); } typed = (typed + e.key).slice(-4).toLowerCase();
