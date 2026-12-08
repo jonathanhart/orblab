@@ -83,7 +83,9 @@ let rw = 0, rh = 0;
 const pass = (o: WebGLProgram, dx: number, dy: number) => { gl.useProgram(o); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, rw, rh);
   gl.uniform2f(gl.getUniformLocation(o, "d"), dx, dy); gl.drawArrays(gl.TRIANGLES, 0, 3); };
 /** Colour: a cosine rainbow, h going once round from 0 to 1 */
-const hue = (h: number) => [0, 1, 2].map(i => .5 + .5 * Math.cos(2 * Math.PI * (h - i / 3)));
+const ring = (n: number) => { const R = Array.from({ length: 64 }, () => new Array(n).fill(0)); let i = 0; return () => R[i++ & 63]; };
+const r3 = ring(3), r3b = ring(3), r4 = ring(4), r5 = ring(5), r3c = ring(3);
+const hue = (h: number) => { const o = r3(), a = 2 * Math.PI * h; o[0] = .5 + .5 * Math.cos(a); o[1] = .5 + .5 * Math.cos(a - 2.0944); o[2] = .5 + .5 * Math.cos(a - 4.1888); return o; };
 const hsh = (j: number, s: number) => { const v = Math.sin(j * 12.9898 + s * 78.233) * 43758.5453; return v - Math.floor(v); };
 let V = new Float32Array(9 * 6 * 4096), nv = 0;
 const quad = (ax: number, ay: number, bx: number, by: number, hw: number, core: number, r: number, g: number, b: number, a: number) => {
@@ -278,7 +280,7 @@ const card = (id: string, lines: [string, number, number[]][]) => { const k = do
 const tc = card("t", [["4.27", 250, [15, 11, 11, 3, 9, 1, 1]], ["P VS NP", 380, [15, 14, 14, 6, 12, 4, 4]]]);
 const ec = card("e", [["DARED BY", 280, [15, 7, 7, 7, 8, 8, 8]], ["ENZO", 376, [15, 10, 10, 2, 2, 3, 3]]]);
 const TOY = matchMedia("(pointer: coarse)").matches, TAPS: number[][] = []; // a touch screen: the toy; where fingers came down, and when
-let dsD = 0, dsT = -1, QZ = 1, eqOn = false, eqT = -1e9, gk = 0, tt = -9, te = -1e9, endT = 1e9, orc = -9, dz = -9, lastT = 0;
+let dsD = 0, dsT = -1, QZ = 1, eqOn = true, eqT = -1e9, gk = 0, tt = -9, te = -1e9, endT = 1e9, orc = -9, dz = -9, lastT = 0;
 // what the viewer has done to the camera (spin a, tilt p, zoom z, pan x y w), all easing back to 0, and the last frame's view, for panning
 let drag = { a: 0, p: 0, z: 0, x: 0, y: 0, w: 0, r: 0 }, view = { cy: 1, sy: 0, cp: 1, sp: 0, D: 1, f: 1, cr: 1, sr: 0 };
 
@@ -336,7 +338,7 @@ export function draw(T: number, w: number, h: number) {
   // gliding, never jumping. D: the swim (D0), or further when the notes need it
   let Dm = 0; const fit = Math.min(w, h) * .55 / FL;
   for (const z of [q, p]) if (z) { const zs = shape(z); for (let k = Math.max(0, last(z, T - 2)); k < z.ev.length && z.t[k] < T + 1.4; k++) { const e = z.ev[k], a = T - z.t[k]; if (e.k > 3) continue;
-    const n = e.k == 3 ? z.nodes[e.node].up : e.node, [u, v, t] = Wp(zs.x[n], zs.y[n], zs.z[n]).map((r, i) => r - wa[i]), dx = M[0] * u + M[1] * v + M[2] * t, dy = M[3] * u + M[4] * v + M[5] * t, dz = M[6] * u + M[7] * v + M[8] * t;
+    const n = e.k == 3 ? z.nodes[e.node].up : e.node, X0 = zs.x[n], Y0 = zs.y[n], Z0 = zs.z[n], u = X0 + .7 * Math.sin(Y0 * .6 + T * .15) + .25 * Math.sin(Z0 * 1.7 - T * .23) - wa[0], v = Y0 + .7 * Math.sin(Z0 * .6 + T * .12) + .25 * Math.sin(X0 * 1.7 - T * .19) - wa[1], t = Z0 + .7 * Math.sin(X0 * .6 + T * .1) + .25 * Math.sin(Y0 * 1.7 - T * .21) - wa[2], dx = M[0] * u + M[1] * v + M[2] * t, dy = M[3] * u + M[4] * v + M[5] * t, dz = M[6] * u + M[7] * v + M[8] * t;
     const x1 = dx * cy - dy * sy, y1 = dx * sy + dy * cy, sw = a < 0 ? Math.max(0, 1 + a / .7) : a > 1 ? Math.max(0, 1 - (a - 1) / 1) : 1;
     Dm = Math.max(Dm, sw * sw * (3 - 2 * sw) * (y1 * sp + dz * cp + Math.hypot(x1, y1 * cp - dz * sp) / fit)); } }
   // dv: how hard it is diving round the loop (its speed, in turns a second, over a second either side). It only comes in close while it
@@ -351,9 +353,9 @@ export function draw(T: number, w: number, h: number) {
   // and it wobbles: sine waves run through the cloud along all three axes (a few waves across the view, sized by the camera's distance so the
   // wobble reads the same near or far), as in the hair's shader
   const WA = .035 * D, WF = 2.5 / D;
-  const P = (x: number, y: number, z: number) => { const [u, v, t] = Wp(x, y, z).map((q, i) => q - wa[i]), d0 = M[0] * u + M[1] * v + M[2] * t, d1 = M[3] * u + M[4] * v + M[5] * t, d2 = M[6] * u + M[7] * v + M[8] * t,
+  const P = (x: number, y: number, z: number) => { const u = x + .7 * Math.sin(y * .6 + T * .15) + .25 * Math.sin(z * 1.7 - T * .23) - wa[0], v = y + .7 * Math.sin(z * .6 + T * .12) + .25 * Math.sin(x * 1.7 - T * .19) - wa[1], t = z + .7 * Math.sin(x * .6 + T * .1) + .25 * Math.sin(y * 1.7 - T * .21) - wa[2], d0 = M[0] * u + M[1] * v + M[2] * t, d1 = M[3] * u + M[4] * v + M[5] * t, d2 = M[6] * u + M[7] * v + M[8] * t,
     dx = d0 + WA * Math.sin(d1 * WF + T * 1.3), dy = d1 + WA * Math.sin(d2 * WF + T * 1.1), dz = d2 + WA * Math.sin(d0 * WF + T * .9), x1 = dx * cy - dy * sy, y1 = dx * sy + dy * cy, y2 = y1 * cp - dz * sp, dp = D - (y1 * sp + dz * cp);
-    return dp < D * .04 ? null : [w / 2 + (x1 * cr - y2 * sr) * FL / dp, h / 2 + (x1 * sr + y2 * cr) * FL / dp, D / dp]; };
+    if (dp < D * .04) return null; const o = r3b(); o[0] = w / 2 + (x1 * cr - y2 * sr) * FL / dp; o[1] = h / 2 + (x1 * sr + y2 * cr) * FL / dp; o[2] = D / dp; return o; };
   nv = 0;
   const ph = phase(p, T), ok = ph == 2, k = T - p.te, i0 = last(p, T), fr = i0 >= 0 ? (p.ev[i0].k == 3 ? p.nodes[p.ev[i0].node].up : p.ev[i0].node) : 0;
   const win = ok ? Math.exp(-Math.max(0, k - .5) / 1.6) : 0;
@@ -373,16 +375,16 @@ export function draw(T: number, w: number, h: number) {
     else if (ok && !red) { const d = s.g[j] / Math.max(1, s.g[fr]), wave = Math.exp(-Math.pow((d - k * 2) * 4, 2)), m = Math.min(1, Math.max(0, (k - d * 1.3) / 1.1));
       [r, g, bl] = [r + (1 - r) * m, g + (.7 + .15 * hsh(j, lv) - g) * m, bl + (.25 + .2 * lv / 3 - bl) * m]; a = a + (.8 + win - a) * m + 2.5 * wave; } // the colours arrive at gold: a tide up the tree, root to tips, each branch blending from its own colour
     const sk = shock(j); if (T >= s.die[j]) a += .5 * sk;
-    return [r * (1 + .5 * sk) + fresh + .12 * sk, g * (1 + .5 * sk) + fresh + .08 * sk, bl * (1 + .5 * sk) + fresh + .04 * sk, (a + fresh * 2.5) * (1 + .8 * sk)];
+    const o = r4(); o[0] = r * (1 + .5 * sk) + fresh + .12 * sk; o[1] = g * (1 + .5 * sk) + fresh + .08 * sk; o[2] = bl * (1 + .5 * sk) + fresh + .04 * sk; o[3] = (a + fresh * 2.5) * (1 + .8 * sk); return o;
   };
   // a line on screen, or null when it is off screen or behind the camera; [x0, y0, x1, y1, how much thicker for being near]
   const seg = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => { const a = P(x0, y0, z0), b = P(x1, y1, z1); if (!a || !b) return null;
-    return Math.max(a[0], b[0]) < -50 || Math.min(a[0], b[0]) > w + 50 || Math.max(a[1], b[1]) < -50 || Math.min(a[1], b[1]) > h + 50 ? null : [a[0], a[1], b[0], b[1], Math.min(4, Math.max(.3, (a[2] + b[2]) / 2))]; };
+    if (Math.max(a[0], b[0]) < -50 || Math.min(a[0], b[0]) > w + 50 || Math.max(a[1], b[1]) < -50 || Math.min(a[1], b[1]) > h + 50) return null; const o = r5(); o[0] = a[0]; o[1] = a[1]; o[2] = b[0]; o[3] = b[1]; o[4] = Math.min(4, Math.max(.3, (a[2] + b[2]) / 2)); return o; };
   // a branch bent through the warp: n pieces, each its own line (the warp curves what was a straight stick)
   const bend = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, n: number, f: (q: number[]) => void) => { for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n, q = seg(x0 + (x1 - x0) * a, y0 + (y1 - y0) * a, z0 + (z1 - z0) * a, x0 + (x1 - x0) * b, y0 + (y1 - y0) * b, z0 + (z1 - z0) * b); if (q) f(q); } };
   const fog = (n: number) => Math.min(1.3, .25 + .75 * n); // deep water: the far side of the tree dims, what swims past glows
   // and air: the further past the focus, the more a strand takes the sand's colour (as the hair's shader does), so distance reads as depth
-  const hz = (n: number, r: number, g: number, b: number) => { const f = Math.min(.25, Math.max(0, (1 - n) * .7)); return [r + (.82 - r) * f, g + (.66 - g) * f, b + (.46 - b) * f]; };
+  const hz = (n: number, r: number, g: number, b: number) => { const f = Math.min(.25, Math.max(0, (1 - n) * .7)), o = r3c(); o[0] = r + (.82 - r) * f; o[1] = g + (.66 - g) * f; o[2] = b + (.46 - b) * f; return o; };
   for (const f of s.fil) {
     if (f.t > T) continue;
     const gr = Math.min(1, (T - f.t) / .22), q4 = seg(f.x0, f.y0, f.z0, f.x0 + (f.x1 - f.x0) * gr, f.y0 + (f.y1 - f.y0) * gr, f.z0 + (f.z1 - f.z0) * gr); if (!q4) continue;
@@ -561,13 +563,13 @@ function readout(T: number, p: Puzzle, i0: number) {
   // saying what the step did to the formula and the sound it made
   const eqa = eqOn ? Math.min(1, (performance.now() - eqT) / 300) : Math.max(0, 1 - (performance.now() - eqT) / 300); // any key puts the equation away, any key brings it back
   if (eqa > .01) { x.globalAlpha = show * eqa; const SB = "₀₁₂₃₄₅₆₇₈₉", xs = (l: number) => (l < 0 ? "¬" : "") + "x" + [...String(Math.abs(l))].map(d => SB[+d]).join(""), NM = "C C# D D# E F F# G G# A A# B".split(" ");
-    const bw = Math.min(w - 2 * cx, u * 62), x0 = (w - bw) / 2, lh = u * 1.6, y0 = h * .8;
-    x.fillStyle = "rgba(0,4,10,.74)"; x.fillRect(x0 - u * .8, y0 - lh * 6, bw + u * 1.6, lh * 8.2); x.strokeStyle = "#245"; x.strokeRect(x0 - u * .8, y0 - lh * 6, bw + u * 1.6, lh * 8.2);
-    x.font = `${u * 1.3}px Menlo,Consolas,monospace`;
-    x.fillStyle = "#9bd"; x.fillText(`φ = ${p.m} rules, all at once:  (a ∨ b ∨ c) ∧ (a ∨ b ∨ c) ∧ …`, x0, y0 - lh * 5.2);
+    const bw = Math.min(w * .42, u * 38), x0 = cx, lh = u * 1.2, y0 = h - u * 7.4;
+    x.globalAlpha = show * .4; x.fillStyle = "#00040a"; x.fillRect(x0 - u * .5, y0 - lh * 3.7, bw + u, lh * 5.3); x.globalAlpha = show * .8;
+    x.font = `${u * .95}px Menlo,Consolas,monospace`;
+    x.fillStyle = "#9bd"; x.fillText(`φ = ${p.m} rules, all at once:  (a ∨ b ∨ c) ∧ (a ∨ b ∨ c) ∧ …`, x0, y0 - lh * 3.2);
     if (ph == 1 && e && e.k < 4) {
       const v = Math.abs(e.v), cl = e.k == 2 ? [e.c] : p.cl.map((c, j) => c.some(l => Math.abs(l) == v) ? j : -1).filter(j => j >= 0);
-      let X = x0, Y = y0 - lh * 4, kp = 0, sq = 0;
+      let X = x0, Y = y0 - lh * 2.1, kp = 0, sq = 0;
       for (const j of cl.slice(0, 18)) { const c = p.cl[j], parts: [string, string][] = [["(", "#567"]];
         c.forEach((l, i) => { const sv = val[Math.abs(l)] * Math.sign(l); if (Math.abs(l) == v && e.k < 2) sv > 0 ? kp++ : sq++;
           parts.push([xs(l), Math.abs(l) == v && e.k != 2 ? "#fd5" : e.k == 2 ? "#f55" : sv > 0 ? "#5ff" : sv < 0 ? "#a6f" : "#778"]); if (i < 2) parts.push([" ∨ ", "#567"]); });
@@ -579,9 +581,9 @@ function readout(T: number, p: Puzzle, i0: number) {
       x.fillText(e.k == 0 ? `guess ${xs(v)} = ${e.v > 0 ? 1 : 0}   keeps ${kp} rule${kp == 1 ? "" : "s"}, squeezes ${sq}   →  ♪ bell ${nn}` :
         e.k == 1 ? `forced ${xs(v)} = ${e.v > 0 ? 1 : 0}   (no other way)  keeps ${kp}, squeezes ${sq}   →  ♪ pluck ${nn}` :
         e.k == 2 ? `rule ${e.c + 1}: all three false, φ cannot hold here   →  ♪ stab ${p.cl[e.c].map(l => { const m = KEY + 13 + deg(Math.abs(l) % 14); return NM[m % 12]; }).join(" ")}` :
-        `back up: undo ${xs(v)}, try the other way   →  ♪ glide down from ${nn}`, x0, y0 + lh * 1.2); }
-    else if (ph == 2) { x.fillStyle = "#fd5"; x.fillText(`φ = 1   all ${p.m} rules kept, checked in one pass  →  ♪ check, then the answer`, x0, y0 + lh * 1.2); }
-    else if (ph == 3) { x.fillStyle = "#f66"; x.fillText(`φ = 0 for every setting: no answer exists  →  ♪ the boom`, x0, y0 + lh * 1.2); }
+        `back up: undo ${xs(v)}, try the other way   →  ♪ glide down from ${nn}`, x0, y0 + lh * .9); }
+    else if (ph == 2) { x.fillStyle = "#fd5"; x.fillText(`φ = 1   all ${p.m} rules kept, checked in one pass  →  ♪ check, then the answer`, x0, y0 + lh * .9); }
+    else if (ph == 3) { x.fillStyle = "#f66"; x.fillText(`φ = 0 for every setting: no answer exists  →  ♪ the boom`, x0, y0 + lh * .9); }
     x.font = `${u * 1.15}px Menlo,Consolas,monospace`; x.globalAlpha = show; }
   x.globalAlpha = show;
   { const fw = u * 25, fx = w - cx - fw, fy = h - u * 9.2, ns = ph == 0 ? 0 : i0 + 1, all = Math.log(2 ** N);
@@ -692,7 +694,7 @@ if (DEBUG && hs.length > 1) {
     if (!pts.size && (va || vp)) { drag.a += va * dt; drag.p = Math.max(-3, Math.min(3, drag.p + vp * dt)); const k = Math.exp(-dt / 900); va *= k; vp *= k; if (Math.abs(va) + Math.abs(vp) < 1e-5) va = vp = 0; else touched = now; } tl = now; for (const k in drag) (drag as any)[k] *= f; requestAnimationFrame(ease); }; ease();
   // keys: t the title again, Esc the end card and goodbye; and type p, n, p for the oracle, or the name of the friend who dared it
   let typed = "";
-  addEventListener("keydown", e => { wake(); if (e.key != "Escape" && !e.repeat) { eqOn = !eqOn; eqT = performance.now() - Math.max(0, 300 - (performance.now() - eqT)); } typed = (typed + e.key).slice(-4).toLowerCase();
+  addEventListener("keydown", e => { wake(); typed = (typed + e.key).slice(-4).toLowerCase();
     if (typed.endsWith("pnp")) orc = lastT;
     if (typed == "enzo") { dz = lastT; te = performance.now(); } // the credits: DARED BY ENZO, for whoever types his name
     if (e.key == "t") tt = lastT;
