@@ -293,27 +293,82 @@ let W = 0, H = 0;
 let NP: number[] | null = null; // where the newest note's branch is on screen (0..1), for the score's thread
 let flew = -1e9; // when someone last touched it (the hint that it is live bows out for a while after)
 let VM = [1, 0, 0, 0, 1, 0, 0, 0, 1]; // the lattice's own turn and stretch, last frame (for panning)
+/** The camera, for proj and segm (filled once a frame in draw; see there). */
+const CV = new Float64Array(25);
+/** A point on screen: [x, y, how much nearer than the aim], or null behind the camera. The warp, the lattice's turn, the wobble, the camera. */
+function proj(x: number, y: number, z: number) {
+  const T = CV[12], u = x + .7 * Math.sin(y * .6 + T * .15) + .25 * Math.sin(z * 1.7 - T * .23) - CV[9], v = y + .7 * Math.sin(z * .6 + T * .12) + .25 * Math.sin(x * 1.7 - T * .19) - CV[10], t = z + .7 * Math.sin(x * .6 + T * .1) + .25 * Math.sin(y * 1.7 - T * .21) - CV[11];
+  const d0 = CV[0] * u + CV[1] * v + CV[2] * t, d1 = CV[3] * u + CV[4] * v + CV[5] * t, d2 = CV[6] * u + CV[7] * v + CV[8] * t, WA = CV[13], WF = CV[14];
+  const dx = d0 + WA * Math.sin(d1 * WF + T * 1.3), dy = d1 + WA * Math.sin(d2 * WF + T * 1.1), dz = d2 + WA * Math.sin(d0 * WF + T * .9), x1 = dx * CV[15] - dy * CV[16], y1 = dx * CV[16] + dy * CV[15], y2 = y1 * CV[17] - dz * CV[18], D = CV[19], dp = D - (y1 * CV[18] + dz * CV[17]);
+  if (dp < D * .04) return null; const o = r3b(), k = CV[22] / dp; o[0] = CV[23] / 2 + (x1 * CV[20] - y2 * CV[21]) * k; o[1] = CV[24] / 2 + (x1 * CV[21] + y2 * CV[20]) * k; o[2] = D / dp; return o;
+}
+/** A line on screen, or null off screen or behind the camera: [x0, y0, x1, y1, how much thicker for being near]. */
+function segm(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) {
+  const a = proj(x0, y0, z0); if (!a) return null; const ax = a[0], ay = a[1], an = a[2], b = proj(x1, y1, z1); if (!b) return null; const w = CV[23], h = CV[24];
+  if (Math.max(ax, b[0]) < -50 || Math.min(ax, b[0]) > w + 50 || Math.max(ay, b[1]) < -50 || Math.min(ay, b[1]) > h + 50) return null;
+  const o = r5(); o[0] = ax; o[1] = ay; o[2] = b[0]; o[3] = b[1]; o[4] = Math.min(4, Math.max(.3, (an + b[2]) / 2)); return o;
+}
+/** The stars' own constants, worked out once (they were hashed afresh every frame): per star, its 4 random numbers. */
+const SKC = new Float64Array(480 * 4); for (let j = 0; j < 480; j++) { SKC[j * 4] = hsh(j, 16); SKC[j * 4 + 1] = hsh(j, 17); SKC[j * 4 + 2] = hsh(j, 13); SKC[j * 4 + 3] = hsh(j, 15); }
+/** Where each switch is for the web this frame (x y z, by switch number). */
+const WSP = new Float64Array((24 + 1) * 3), WPT = new Float64Array(4 * 3);
+/** The rules' web: every rule a woven triangle of arcs between its three switches, each switch where the search last set it (on its branch),
+ *  or, still open, floating in a cloud of possibility round the focus. Kept rules glow gold, open ones a faint violet, a broken one flares red
+ *  the moment it breaks, all gold once solved. Number-only: the projection and the line quads written out in place. */
+function web(cls: number[][], sv: Int8Array, bk: number, ok: boolean, na0: number, px: number, pulse: number) {
+  const T = CV[12], WA = CV[13], WF = CV[14], Dc = CV[19], hw2 = CV[23] / 2, hh2 = CV[24] / 2, W = CV[23], H = CV[24];
+  for (let ci = 0; ci < cls.length; ci++) { const cl = cls[ci];
+    let kept = false, set = 0; for (let q = 0; q < 3; q++) { const vq = sv[Math.abs(cl[q])]; if (vq * Math.sign(cl[q]) > 0) kept = true; if (vq) set++; }
+    const st = kept ? 2 : set == 3 ? 0 : 1, br = ci == bk, fb = br ? Math.exp(-na0 * 2) : 0, C = ok ? RC_OK : br ? RC_BR : st == 2 ? RC_KEPT : st == 1 ? RC_OPEN : RC_BAD, al = (br ? .3 + 1.6 * fb : C[3]) * (1 + 3 * pulse), core0 = (1 + 2 * fb) * px;
+    for (let k = 0; k < 3; k++) { const A = Math.abs(cl[k]) * 3, B = Math.abs(cl[(k + 1) % 3]) * 3;
+      // the edge's four points, projected (WPT: x, y, nearness; nearness < 0 behind the camera)
+      for (let i = 0; i < 4; i++) { const X = WSP[A] + (WSP[B] - WSP[A]) * i / 3, Y = WSP[A + 1] + (WSP[B + 1] - WSP[A + 1]) * i / 3, Z = WSP[A + 2] + (WSP[B + 2] - WSP[A + 2]) * i / 3;
+        const pu = X + .7 * Math.sin(Y * .6 + T * .15) + .25 * Math.sin(Z * 1.7 - T * .23) - CV[9], pv = Y + .7 * Math.sin(Z * .6 + T * .12) + .25 * Math.sin(X * 1.7 - T * .19) - CV[10], pt = Z + .7 * Math.sin(X * .6 + T * .1) + .25 * Math.sin(Y * 1.7 - T * .21) - CV[11];
+        const d0 = CV[0] * pu + CV[1] * pv + CV[2] * pt, d1 = CV[3] * pu + CV[4] * pv + CV[5] * pt, d2 = CV[6] * pu + CV[7] * pv + CV[8] * pt;
+        const ex = d0 + WA * Math.sin(d1 * WF + T * 1.3), ey = d1 + WA * Math.sin(d2 * WF + T * 1.1), ez = d2 + WA * Math.sin(d0 * WF + T * .9), x1 = ex * CV[15] - ey * CV[16], y1 = ex * CV[16] + ey * CV[15], y2 = y1 * CV[17] - ez * CV[18], dp = Dc - (y1 * CV[18] + ez * CV[17]);
+        const kf = CV[22] / dp; WPT[i * 3] = hw2 + (x1 * CV[20] - y2 * CV[21]) * kf; WPT[i * 3 + 1] = hh2 + (x1 * CV[21] + y2 * CV[20]) * kf; WPT[i * 3 + 2] = dp < Dc * .04 ? -1 : Dc / dp; }
+      for (let i = 0; i < 3; i++) { const ax = WPT[i * 3], ay = WPT[i * 3 + 1], an = WPT[i * 3 + 2], bx = WPT[i * 3 + 3], by = WPT[i * 3 + 4], bn = WPT[i * 3 + 5];
+        if (an < 0 || bn < 0 || Math.max(ax, bx) < -50 || Math.min(ax, bx) > W + 50 || Math.max(ay, by) < -50 || Math.min(ay, by) > H + 50) continue;
+        const nr = Math.min(4, Math.max(.3, (an + bn) / 2)), core = core0 * nr, hwd = core * 6, hf = Math.min(.25, Math.max(0, (1 - nr) * .7)), aa = al * Math.min(1.3, .25 + .75 * nr);
+        const cr = C[0] + (.82 - C[0]) * hf, cg = C[1] + (.66 - C[1]) * hf, cb = C[2] + (.46 - C[2]) * hf, cw = core / hwd;
+        let dx = bx - ax, dy = by - ay; const L = Math.sqrt(dx * dx + dy * dy); if (L) { dx /= L; dy /= L; } else dx = 1; const nx = -dy * hwd, ny = dx * hwd;
+        if (nv + 54 > V.length) { const W2 = new Float32Array(V.length * 2); W2.set(V); V = W2; }
+        for (let q = 0; q < 6; q++) { const c4 = LQC[q], side = c4 == 1 || c4 == 2 ? 1 : -1, px_ = c4 < 2 ? ax : bx, py_ = c4 < 2 ? ay : by;
+          V[nv] = px_ + side * nx; V[nv + 1] = py_ + side * ny; V[nv + 2] = side; V[nv + 3] = 0; V[nv + 4] = cw; V[nv + 5] = cr; V[nv + 6] = cg; V[nv + 7] = cb; V[nv + 8] = aa; nv += 9; } } } }
+}
+/** A line quad's corners as two triangles, 0 1 2, 0 2 3 (0, 1 at the start, 2, 3 at the end; 1 and 2 on the + side). */
+const LQC = [0, 1, 2, 0, 2, 3];
 /** The notes sounding now, for the sky: 8 numbers each (x y z, age, weight, r g b), up to 28. */
 const NSB = new Float64Array(28 * 8);
 /** The sky: a field of stars hangs round the search (fixed in its space, so they swing past as the camera flies), and every one of them lights
  *  on every note: each note sends a ripple out through the whole field from where it was played, every star flashing in the note's colour as
  *  the wave reaches it (a guess bright, a clash brightest); between notes they glow faintly, twinkling. Through the slow parts they drift apart
  *  (ap), and each answer found draws them back. And every joint of the lattice glows up the same way as each ripple passes through it. */
-function sky(T: number, c: number[], P: (x: number, y: number, z: number) => number[] | null, ap: number, nn: number, s: Shape, p: Puzzle, px: number) {
+const SPX = [-1, 1, 1, -1, 1, -1], SPY = [-1, -1, 1, -1, 1, 1]; // a sprite's corners, as two triangles
+function sky(T: number, c: number[], ap: number, nn: number, s: Shape, p: Puzzle, px: number) {
+  const WA = CV[13], WF = CV[14], Dc = CV[19], hw2 = CV[23] / 2, hh2 = CV[24] / 2;
   for (let j = 0; j < 480; j++) {
-    const y0 = 1 - 2 * (j + .5) / 480, th = j * 2.39996 + ap * 1.2 * (hsh(j, 16) - .5), y = Math.max(-1, Math.min(1, y0 + ap * .25 * (hsh(j, 17) - .5))), rr = Math.sqrt(1 - y * y), R = (3 + 4 * hsh(j, 13)) * (1 + ap * (.3 + .7 * hsh(j, 15))), X = c[0] + R * rr * Math.cos(th), Yy = c[1] + R * y, Z = c[3] + R * rr * Math.sin(th);
+    const y0 = 1 - 2 * (j + .5) / 480, th = j * 2.39996 + ap * 1.2 * (SKC[j * 4] - .5), y = Math.max(-1, Math.min(1, y0 + ap * .25 * (SKC[j * 4 + 1] - .5))), rr = Math.sqrt(1 - y * y), R = (3 + 4 * SKC[j * 4 + 2]) * (1 + ap * (.3 + .7 * SKC[j * 4 + 3])), X = c[0] + R * rr * Math.cos(th), Yy = c[1] + R * y, Z = c[3] + R * rr * Math.sin(th);
     let br = .1 * (.6 + .4 * Math.sin(T * 3 + j * 1.7)), r = .9 * br, g = .8 * br, b = .7 * br;
     for (let q = 0; q < nn * 8; q += 8) { const dx = X - NSB[q], dy = Yy - NSB[q + 1], dz = Z - NSB[q + 2], ag = NSB[q + 3] - Math.sqrt(dx * dx + dy * dy + dz * dz) / 14; if (ag < 0) continue;
       const fl = NSB[q + 4] * Math.exp(-ag * 4) * Math.min(1, ag * 40); br += fl; r += fl * NSB[q + 5]; g += fl * NSB[q + 6]; b += fl * NSB[q + 7]; }
-    const o = P(X, Yy, Z); if (!o) continue;
-    const m = Math.max(.6, Math.min(2, o[2])) * px, k = 1 / br; quad(o[0], o[1], o[0], o[1], 12 * m, 2 * m * (1 + Math.min(2, br)), .1 + .9 * r * k, .1 + .9 * g * k, .1 + .9 * b * k, 2.2 * Math.min(3, br)); }
+    const pu = X + .7 * Math.sin(Yy * .6 + T * .15) + .25 * Math.sin(Z * 1.7 - T * .23) - CV[9], pv = Yy + .7 * Math.sin(Z * .6 + T * .12) + .25 * Math.sin(X * 1.7 - T * .19) - CV[10], pt = Z + .7 * Math.sin(X * .6 + T * .1) + .25 * Math.sin(Yy * 1.7 - T * .21) - CV[11];
+    const d0 = CV[0] * pu + CV[1] * pv + CV[2] * pt, d1 = CV[3] * pu + CV[4] * pv + CV[5] * pt, d2 = CV[6] * pu + CV[7] * pv + CV[8] * pt;
+    const ex = d0 + WA * Math.sin(d1 * WF + T * 1.3), ey = d1 + WA * Math.sin(d2 * WF + T * 1.1), ez = d2 + WA * Math.sin(d0 * WF + T * .9), x1 = ex * CV[15] - ey * CV[16], y1 = ex * CV[16] + ey * CV[15], y2 = y1 * CV[17] - ez * CV[18], dp = Dc - (y1 * CV[18] + ez * CV[17]);
+    if (dp < Dc * .04) continue; const kf = CV[22] / dp, ox = hw2 + (x1 * CV[20] - y2 * CV[21]) * kf, oy = hh2 + (x1 * CV[21] + y2 * CV[20]) * kf, on = Dc / dp;
+    const m = Math.max(.6, Math.min(2, on)) * px, k = 1 / br; { const sh = 12 * m, cw = (2 * m * (1 + Math.min(2, br))) / sh, sr = .1 + .9 * r * k, sg = .1 + .9 * g * k, sb = .1 + .9 * b * k, sa = 2.2 * Math.min(3, br); if (nv + 54 > V.length) { const W2 = new Float32Array(V.length * 2); W2.set(V); V = W2; }
+      for (let q = 0; q < 6; q++) { const cx = SPX[q], cz = SPY[q]; V[nv] = ox + cx * sh; V[nv + 1] = oy + cz * sh; V[nv + 2] = cx; V[nv + 3] = cz; V[nv + 4] = cw; V[nv + 5] = sr; V[nv + 6] = sg; V[nv + 7] = sb; V[nv + 8] = sa; nv += 9; } } }
   for (let j = 1; j < p.nodes.length; j++) { if (s.born[j] > T) break; const X = s.x[j], Yy = s.y[j], Z = s.z[j];
     let br = .25, r = .25 * .9, g = .25 * .8, b = .25 * .6;
     for (let q = 0; q < nn * 8; q += 8) { const dx = X - NSB[q], dy = Yy - NSB[q + 1], dz = Z - NSB[q + 2], ag = NSB[q + 3] - Math.sqrt(dx * dx + dy * dy + dz * dz) / 10; if (ag < 0) continue;
       const fl = NSB[q + 4] * 1.6 * Math.exp(-ag * 3.5) * Math.min(1, ag * 40); br += fl; r += fl * NSB[q + 5]; g += fl * NSB[q + 6]; b += fl * NSB[q + 7]; }
-    const o = P(X, Yy, Z); if (!o) continue;
-    const m = Math.max(.7, Math.min(2.5, o[2])) * px, k = 1 / br, dead = T >= s.die[j] ? .5 : 1;
-    quad(o[0], o[1], o[0], o[1], 16 * m, 2.6 * m * (1 + Math.min(2.5, br)), .15 + .85 * r * k, .15 + .85 * g * k, .15 + .85 * b * k, 2.4 * Math.min(3.5, br) * dead); }
+    const pu = X + .7 * Math.sin(Yy * .6 + T * .15) + .25 * Math.sin(Z * 1.7 - T * .23) - CV[9], pv = Yy + .7 * Math.sin(Z * .6 + T * .12) + .25 * Math.sin(X * 1.7 - T * .19) - CV[10], pt = Z + .7 * Math.sin(X * .6 + T * .1) + .25 * Math.sin(Yy * 1.7 - T * .21) - CV[11];
+    const d0 = CV[0] * pu + CV[1] * pv + CV[2] * pt, d1 = CV[3] * pu + CV[4] * pv + CV[5] * pt, d2 = CV[6] * pu + CV[7] * pv + CV[8] * pt;
+    const ex = d0 + WA * Math.sin(d1 * WF + T * 1.3), ey = d1 + WA * Math.sin(d2 * WF + T * 1.1), ez = d2 + WA * Math.sin(d0 * WF + T * .9), x1 = ex * CV[15] - ey * CV[16], y1 = ex * CV[16] + ey * CV[15], y2 = y1 * CV[17] - ez * CV[18], dp = Dc - (y1 * CV[18] + ez * CV[17]);
+    if (dp < Dc * .04) continue; const kf = CV[22] / dp, ox = hw2 + (x1 * CV[20] - y2 * CV[21]) * kf, oy = hh2 + (x1 * CV[21] + y2 * CV[20]) * kf, on = Dc / dp;
+    const m = Math.max(.7, Math.min(2.5, on)) * px, k = 1 / br, dead = T >= s.die[j] ? .5 : 1;
+    { const sh = 16 * m, cw = (2.6 * m * (1 + Math.min(2.5, br))) / sh, sr = .15 + .85 * r * k, sg = .15 + .85 * g * k, sb = .15 + .85 * b * k, sa = 2.4 * Math.min(3.5, br) * dead; if (nv + 54 > V.length) { const W2 = new Float32Array(V.length * 2); W2.set(V); V = W2; }
+      for (let q = 0; q < 6; q++) { const cx = SPX[q], cz = SPY[q]; V[nv] = ox + cx * sh; V[nv + 1] = oy + cz * sh; V[nv + 2] = cx; V[nv + 3] = cz; V[nv + 4] = cw; V[nv + 5] = sr; V[nv + 6] = sg; V[nv + 7] = sb; V[nv + 8] = sa; nv += 9; } } }
 }
 /** Draw the moment T: the tree, the sparks, and the readout. */
 export function draw(T: number, w: number, h: number) {
@@ -380,9 +435,8 @@ export function draw(T: number, w: number, h: number) {
   // and it wobbles: sine waves run through the cloud along all three axes (a few waves across the view, sized by the camera's distance so the
   // wobble reads the same near or far), as in the hair's shader
   const WA = .035 * D, WF = 2.5 / D;
-  const P = (x: number, y: number, z: number) => { const u = x + .7 * Math.sin(y * .6 + T * .15) + .25 * Math.sin(z * 1.7 - T * .23) - wa[0], v = y + .7 * Math.sin(z * .6 + T * .12) + .25 * Math.sin(x * 1.7 - T * .19) - wa[1], t = z + .7 * Math.sin(x * .6 + T * .1) + .25 * Math.sin(y * 1.7 - T * .21) - wa[2], d0 = M[0] * u + M[1] * v + M[2] * t, d1 = M[3] * u + M[4] * v + M[5] * t, d2 = M[6] * u + M[7] * v + M[8] * t,
-    dx = d0 + WA * Math.sin(d1 * WF + T * 1.3), dy = d1 + WA * Math.sin(d2 * WF + T * 1.1), dz = d2 + WA * Math.sin(d0 * WF + T * .9), x1 = dx * cy - dy * sy, y1 = dx * sy + dy * cy, y2 = y1 * cp - dz * sp, dp = D - (y1 * sp + dz * cp);
-    if (dp < D * .04) return null; const o = r3b(); o[0] = w / 2 + (x1 * cr - y2 * sr) * FL / dp; o[1] = h / 2 + (x1 * sr + y2 * cr) * FL / dp; o[2] = D / dp; return o; };
+  for (let i = 0; i < 9; i++) CV[i] = M[i]; CV[9] = wa[0]; CV[10] = wa[1]; CV[11] = wa[2]; CV[12] = T; CV[13] = WA; CV[14] = WF; CV[15] = cy; CV[16] = sy; CV[17] = cp; CV[18] = sp; CV[19] = D; CV[20] = cr; CV[21] = sr; CV[22] = FL; CV[23] = w; CV[24] = h;
+  const P = proj;
   nv = 0;
   const ph = phase(p, T), ok = ph == 2, k = T - p.te, i0 = last(p, T), fr = i0 >= 0 ? (p.ev[i0].k == 3 ? p.nodes[p.ev[i0].node].up : p.ev[i0].node) : 0;
   const win = ok ? Math.exp(-Math.max(0, k - .5) / 1.6) : 0;
@@ -405,8 +459,7 @@ export function draw(T: number, w: number, h: number) {
     const o = r4(); o[0] = r * (1 + .5 * sk) + fresh + .12 * sk; o[1] = g * (1 + .5 * sk) + fresh + .08 * sk; o[2] = bl * (1 + .5 * sk) + fresh + .04 * sk; o[3] = (a + fresh * 2.5) * (1 + .8 * sk); return o;
   };
   // a line on screen, or null when it is off screen or behind the camera; [x0, y0, x1, y1, how much thicker for being near]
-  const seg = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => { const a = P(x0, y0, z0), b = P(x1, y1, z1); if (!a || !b) return null;
-    if (Math.max(a[0], b[0]) < -50 || Math.min(a[0], b[0]) > w + 50 || Math.max(a[1], b[1]) < -50 || Math.min(a[1], b[1]) > h + 50) return null; const o = r5(); o[0] = a[0]; o[1] = a[1]; o[2] = b[0]; o[3] = b[1]; o[4] = Math.min(4, Math.max(.3, (a[2] + b[2]) / 2)); return o; };
+  const seg = segm;
   // a branch bent through the warp: n pieces, each its own line (the warp curves what was a straight stick)
   const bend = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, n: number, f: (q: number[]) => void) => { for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n, q = seg(x0 + (x1 - x0) * a, y0 + (y1 - y0) * a, z0 + (z1 - z0) * a, x0 + (x1 - x0) * b, y0 + (y1 - y0) * b, z0 + (z1 - z0) * b); if (q) f(q); } };
   const fog = (n: number) => Math.min(1.3, .25 + .75 * n); // deep water: the far side of the tree dims, what swims past glows
@@ -435,11 +488,9 @@ export function draw(T: number, w: number, h: number) {
     const sat = (l: number) => { const v = Math.abs(l), o = r3d(); if (sv[v]) { o[0] = s.x[sn[v]]; o[1] = s.y[sn[v]]; o[2] = s.z[sn[v]]; return o; }
       const y = 1 - 2 * (v - .5) / N, r = Math.sqrt(1 - y * y), a = v * 2.39996 + T * .03; o[0] = c[0] + 2.2 * r * Math.cos(a); o[1] = c[1] + 2.2 * y; o[2] = c[3] + 2.2 * r * Math.sin(a); return o; };
     const bk = ne && ne.k == 2 && na0 < 1 ? ne.c : -1;
-    p.cl.forEach((cl, ci) => { let kept = false, set = 0; for (let q = 0; q < 3; q++) { const vq = sv[Math.abs(cl[q])]; if (vq * Math.sign(cl[q]) > 0) kept = true; if (vq) set++; } const st = kept ? 2 : set == 3 ? 0 : 1, br = ci == bk, f = br ? Math.exp(-na0 * 2) : 0;
-      const C = ok ? RC_OK : br ? RC_BR : st == 2 ? RC_KEPT : st == 1 ? RC_OPEN : RC_BAD, a = br ? .3 + 1.6 * f : C[3], core0 = (1 + 2 * f) * px;
-      for (let k = 0; k < 3; k++) { const A = sat(cl[k]), B = sat(cl[(k + 1) % 3]), ax = A[0], ay = A[1], az = A[2], dx = B[0] - ax, dy = B[1] - ay, dz = B[2] - az;
-        for (let i = 0; i < 3; i++) { const q4 = seg(ax + dx * i / 3, ay + dy * i / 3, az + dz * i / 3, ax + dx * (i + 1) / 3, ay + dy * (i + 1) / 3, az + dz * (i + 1) / 3); if (!q4) continue;
-          const core = core0 * q4[4], hc = hz(q4[4], C[0], C[1], C[2]); quad(q4[0], q4[1], q4[2], q4[3], core * 6, core, hc[0], hc[1], hc[2], a * fog(q4[4]) * (1 + 3 * pulse)); } } }); }
+    for (let v = 1; v <= N; v++) { const o = v * 3; if (sv[v]) { WSP[o] = s.x[sn[v]]; WSP[o + 1] = s.y[sn[v]]; WSP[o + 2] = s.z[sn[v]]; }
+      else { const y = 1 - 2 * (v - .5) / N, r = Math.sqrt(1 - y * y), an = v * 2.39996 + T * .03; WSP[o] = c[0] + 2.2 * r * Math.cos(an); WSP[o + 1] = c[1] + 2.2 * y; WSP[o + 2] = c[3] + 2.2 * r * Math.sin(an); } }
+    web(p.cl, sv, bk, ok, na0, px, pulse); }
   // the last puzzle lingers (a solved one longer), and its answer's gold path stays lit, the new tree growing out of its tip
   // a gold answer never leaves: it settles into the backdrop (the last two, the older dimmer) that each new tree grows over
   const pv = p.t0 > 0 ? at(p.t0 - 1e-3).p : p, pfd = pv.ok ? Math.max(.45, Math.exp(-(T - p.t0) / 12)) : Math.exp(-(T - p.t0) / 5), pv2 = pv.t0 > 0 ? at(pv.t0 - 1e-3).p : pv;
@@ -501,7 +552,7 @@ export function draw(T: number, w: number, h: number) {
   { let nn = 0; const ap = apart(T);
     for (let i = i0; i >= 0 && T - p.t[i] < 1.4 && nn < 28; i--) { const e = p.ev[i]; if (e.k > 3) continue; const n = e.k == 3 ? p.nodes[e.node].up : e.node, o = nn * 8, cl = e.k == 2 ? C3_9 : hue(Math.abs(e.v) / N * .8 + T * .03);
       NSB[o] = s.x[n]; NSB[o + 1] = s.y[n]; NSB[o + 2] = s.z[n]; NSB[o + 3] = T - p.t[i]; NSB[o + 4] = K_NS[e.k]; NSB[o + 5] = cl[0]; NSB[o + 6] = cl[1]; NSB[o + 7] = cl[2]; nn++; }
-    sky(T, c, P, ap, nn, s, p, px); }
+    sky(T, c, ap, nn, s, p, px); }
   if (orc >= 0 && T - orc < 4 && p.ok) { const f = 1 - (T - orc) / 4; let n = p.nodes.length - 1; while (n > 0 && s.die[n] < 1e8) n--; for (; n > 0; n = p.nodes[n].up) { const u = p.nodes[n].up, q4 = seg(s.x[u], s.y[u], s.z[u], s.x[n], s.y[n], s.z[n]); if (q4) quad(q4[0], q4[1], q4[2], q4[3], 14 * px, 3 * px, 1, .85, .3, 2 * f); } }
   rw = w; rh = h;
   // No textures anywhere: the background (sand and the ray-marched web) is drawn straight onto the screen, then the lattice over it, every
@@ -671,14 +722,14 @@ if (DEBUG && hs.length > 1) {
   // the click that lets the sound out starts the piece from the top
   const show = () => { const on = ctx.state == "running"; btn.textContent = "▶ click anywhere to begin"; btn.className = on ? "" : "go"; btn.style.display = on ? "none" : ""; };
   ctx.onstatechange = () => { show(); if (ctx.state != "running") wake(); };
-  let started = false; restart(0);
+  const AT = Math.max(0, +(qs.get("at") || 0)); let started = false; restart(AT);
   // the sound is fed from a timer, not the frame loop: a browser stops drawing frames in a hidden or covered tab, and the music must not stop with it
   setInterval(() => { if (ctx.state == "running" && started) pump(); }, 100);
   let fl = performance.now(), fe = 16, lastF = performance.now(), errs = 0, rq = 0;
   const go = () => { const nw = performance.now(), dt = Math.min(500, nw - fl); fl = nw; fe += (dt - fe) * .1;
     if (fe > 34 && QZ > .35) { QZ *= .85; fe = 20; fit(); } else if (fe < 13 && QZ < 1) { QZ = Math.min(1, QZ * 1.03); fe = 16; fit(); } // slow: fewer pixels; quick: back up
     rq = requestAnimationFrame(go); lastF = nw;
-    if (ctx.state == "running") { if (!started) { started = true; restart(0); show(); } pump(); }
+    if (ctx.state == "running") { if (!started) { started = true; restart(AT); show(); } pump(); }
     try { draw(started ? Math.max(0, ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) - base + from) : 0, W, H); }
     catch (er) { (window as any).synjaErr = [errs, String((er as Error)?.stack || er)]; if (errs++ < 5) console.error("synja 4.27: a frame failed (skipped):", er); } }; go();
   setInterval(() => { if (document.visibilityState == "visible" && performance.now() - lastF > 1500) { lastF = performance.now(); cancelAnimationFrame(rq); rq = requestAnimationFrame(go); } }, 1000);
