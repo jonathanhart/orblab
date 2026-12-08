@@ -212,7 +212,13 @@ const pause = () => new Promise<void>(r => { const c = new MessageChannel(); c.p
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const screenOf = (c: HTMLCanvasElement) => { cv.hidden = c != cv; k.hidden = c != k; document.body.style.cursor = c == cv ? "none" : "";/*s if (c == cv) document.body.style.cursor = "grab"; onPic = +(c == cv); lv[15] = 0;*/ };
 const quit = () => { console.log("T2QUIT"); if (/^http/.test(location.protocol)) fetch("/quit").catch(() => {}); };
-let buf: AudioBuffer | undefined, ctx: AudioContext, esc = false;
+let buf: AudioBuffer | undefined, ctx: AudioContext, esc = false, out: GainNode;
+const unlock = () => { if (!ctx) { ctx = new AudioContext({ sampleRate: SR }); out = ctx.createGain(); out.connect(ctx.destination); } if (ctx.state != "running") ctx.resume(); };
+for (const ev of ["pointerdown", "touchend", "keydown", "click"]) addEventListener(ev, unlock, { capture: true, passive: true });
+{ const b = document.createElement("button"); let on = true; b.textContent = "♪ on";
+  b.style.cssText = "position:fixed;top:8px;right:8px;z-index:99;font:13px/1.35 Menlo,Consolas,monospace;padding:3px 9px;background:rgba(0,0,0,.72);color:#5ff;border:1px solid #055;cursor:pointer";
+  b.addEventListener("pointerdown", e => { e.stopPropagation(); unlock(); on = !on; out.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, .03); b.textContent = on ? "♪ on" : "♪ off"; });
+  b.addEventListener("click", e => e.stopPropagation()); b.addEventListener("keydown", e => e.preventDefault()); addEventListener("load", () => document.body.appendChild(b)); }
 
 async function compose() {
   const ui = loading(), beat = async (ms: number) => { await sleep(ms); return !esc; };
@@ -235,7 +241,7 @@ function piece() {
   screenOf(cv);/*s lv[15] = 0; lv[21] = 1;*/
   cv.width = cv.height = size = opts.hi ? 540 : 1080; reset(); draw(0, size);
   const src = ctx.createBufferSource(), t0 = ctx.currentTime + 0.2;
-  src.buffer = buf!; if (opts.snd < 2) src.connect(ctx.destination);
+  src.buffer = buf!; if (opts.snd < 2) src.connect(out);
   src.start(t0);
   h.key = e => { if ("key" in e) { if (e.key == "Enter") rst = true; else/*s if (e.key != "g" && e.key != " ")*/ esc = true; } }; esc = false; rst = false;
   return new Promise<boolean>(res => {
@@ -260,7 +266,7 @@ async function main() {
     const o = await setup();
     let ended = false;
     if (o) {
-      ctx ||= new AudioContext({ sampleRate: SR }); ctx.resume();
+      unlock();
       if (buf || await compose()) {
         await intro();
         if (!esc) { do ended = await piece(); while (ended && (opts.loop == 0 || rst)); }
@@ -341,7 +347,7 @@ async function main() {
     }
     for (let q = 0; q < n; q++) { L[q] = Math.tanh(L[q] * 1.5) * .7; R[q] = Math.tanh(R[q] * 1.5) * .7; }
     if (DEBUG && vid) { const f = new Float32Array(2 * n); f.set(L); f.set(R, n); for (let q = 0; q < 2 * n; q++) f[q] *= kind ? .8 : .5; fetch(`http://127.0.0.1:4322/ding?t=${lastT}`, { method: "POST", body: f }); return; } // (#video: the sound goes to tools/video.ts, at its time in the piece)
-    const s = ctx.createBufferSource(), gn = ctx.createGain(); gn.gain.value = kind ? .8 : .5; s.buffer = b; s.connect(gn); gn.connect(ctx.destination); s.start();
+    const s = ctx.createBufferSource(), gn = ctx.createGain(); gn.gain.value = kind ? .8 : .5; s.buffer = b; s.connect(gn); gn.connect(out); s.start();
   };
   var siteFx = (T: number, X: number, ct: number, fx: number, fy: number, fz: number, ux: number, uy: number, uz: number, rx: number, ry: number, rz: number) => {
     if (T < lastT - .5) { cel = rT = zT = -9; armC = armR = 1; rIdx = -1; celOn = 0; lastHi = -1; spA.fill(0); spU.fill(0); }
