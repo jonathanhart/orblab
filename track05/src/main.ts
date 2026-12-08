@@ -272,7 +272,7 @@ const card = (id: string, lines: [string, number, number[]][]) => { const k = do
       else { tx.fillStyle = vga(g[r]); tx.fillRect(X, Y, 9, 8); } } }); }); glow(k, 3); return k; };
 const tc = card("t", [["4.27", 250, [15, 11, 11, 3, 9, 1, 1]], ["P VS NP", 380, [15, 14, 14, 6, 12, 4, 4]]]);
 const ec = card("e", [["DARED BY", 280, [15, 7, 7, 7, 8, 8, 8]], ["ENZO", 376, [15, 10, 10, 2, 2, 3, 3]]]);
-let gk = 0, tt = -9, te = -1e9, endT = 1e9, orc = -9, dz = -9, lastT = 0;
+let eqOn = true, eqT = -1e9, gk = 0, tt = -9, te = -1e9, endT = 1e9, orc = -9, dz = -9, lastT = 0;
 // what the viewer has done to the camera (spin a, tilt p, zoom z, pan x y w), all easing back to 0, and the last frame's view, for panning
 let drag = { a: 0, p: 0, z: 0, x: 0, y: 0, w: 0, r: 0 }, view = { cy: 1, sy: 0, cp: 1, sp: 0, D: 1, f: 1, cr: 1, sr: 0 };
 
@@ -546,7 +546,8 @@ function readout(T: number, p: Puzzle, i0: number) {
   // the equation, and each note's part in it: the puzzle is one formula, phi = every rule (a or b or c) at once. Under each step, the rules its
   // switch sits in, every switch coloured as the search has it (cyan true, violet false, grey open; the step's own switch gold), and a line
   // saying what the step did to the formula and the sound it made
-  { const SB = "₀₁₂₃₄₅₆₇₈₉", xs = (l: number) => (l < 0 ? "¬" : "") + "x" + [...String(Math.abs(l))].map(d => SB[+d]).join(""), NM = "C C# D D# E F F# G G# A A# B".split(" ");
+  const eqa = eqOn ? Math.min(1, (performance.now() - eqT) / 300) : Math.max(0, 1 - (performance.now() - eqT) / 300); // any key puts the equation away, any key brings it back
+  if (eqa > .01) { x.globalAlpha = show * eqa; const SB = "₀₁₂₃₄₅₆₇₈₉", xs = (l: number) => (l < 0 ? "¬" : "") + "x" + [...String(Math.abs(l))].map(d => SB[+d]).join(""), NM = "C C# D D# E F F# G G# A A# B".split(" ");
     const bw = Math.min(w - 2 * cx, u * 62), x0 = (w - bw) / 2, lh = u * 1.6, y0 = h * .8;
     x.fillStyle = "rgba(0,4,10,.74)"; x.fillRect(x0 - u * .8, y0 - lh * 6, bw + u * 1.6, lh * 8.2); x.strokeStyle = "#245"; x.strokeRect(x0 - u * .8, y0 - lh * 6, bw + u * 1.6, lh * 8.2);
     x.font = `${u * 1.3}px Menlo,Consolas,monospace`;
@@ -568,7 +569,7 @@ function readout(T: number, p: Puzzle, i0: number) {
         `back up: undo ${xs(v)}, try the other way   →  ♪ glide down from ${nn}`, x0, y0 + lh * 1.2); }
     else if (ph == 2) { x.fillStyle = "#fd5"; x.fillText(`φ = 1   all ${p.m} rules kept, checked in one pass  →  ♪ check, then the answer`, x0, y0 + lh * 1.2); }
     else if (ph == 3) { x.fillStyle = "#f66"; x.fillText(`φ = 0 for every setting: no answer exists  →  ♪ the boom`, x0, y0 + lh * 1.2); }
-    x.font = `${u * 1.15}px Menlo,Consolas,monospace`; }
+    x.font = `${u * 1.15}px Menlo,Consolas,monospace`; x.globalAlpha = show; }
   // the curve: steps to solve (up, log) against rules per switch (across), every finished puzzle a dot: cyan solved, red impossible
   const gw = u * 22, gh = u * 11, gx = w - gw - cx, gy = u * 3, ax = (a: number) => gx + Math.log(a) / Math.log(16) * gw, ay = (st: number) => gy + gh - Math.log(st) / Math.log(400) * gh;
   x.strokeStyle = "#245"; x.lineWidth = 1; x.strokeRect(gx, gy, gw, gh);
@@ -665,7 +666,7 @@ if (DEBUG && hs.length > 1) {
   const ease = () => { const now = performance.now(), f = !pts.size && now - touched > 2500 ? Math.exp(-(now - tl) / 1500) : 1; tl = now; for (const k in drag) (drag as any)[k] *= f; requestAnimationFrame(ease); }; ease();
   // keys: t the title again, Esc the end card and goodbye; and type p, n, p for the oracle, or the name of the friend who dared it
   let typed = "";
-  addEventListener("keydown", e => { wake(); typed = (typed + e.key).slice(-4).toLowerCase();
+  addEventListener("keydown", e => { wake(); if (e.key != "Escape" && !e.repeat) { eqOn = !eqOn; eqT = performance.now() - Math.max(0, 300 - (performance.now() - eqT)); } typed = (typed + e.key).slice(-4).toLowerCase();
     if (typed.endsWith("pnp")) orc = lastT;
     if (typed == "enzo") dz = lastT;
     if (e.key == "t") tt = lastT;
