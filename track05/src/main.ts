@@ -17,7 +17,7 @@ const gl = cv.getContext("webgl", { antialias: false, alpha: false, preserveDraw
 const sh = (type: number, src: string) => { const o = gl.createShader(type)!; gl.shaderSource(o, src); gl.compileShader(o); if (DEBUG && !gl.getShaderParameter(o, gl.COMPILE_STATUS)) { fetch("http://127.0.0.1:4322/error", { method: "POST", body: gl.getShaderInfoLog(o)! }); throw new Error(gl.getShaderInfoLog(o)!); } return o; };
 const prog = gl.createProgram()!;
 gl.attachShader(prog, sh(gl.VERTEX_SHADER, "attribute vec2 p,u;attribute float w;attribute vec4 c;uniform vec2 r;varying vec2 U;varying float W;varying vec4 C;void main(){U=u;W=w;C=c;gl_Position=vec4(p/r*2.-1.,0,1);}"));
-const FS = "precision mediump float;varying vec2 U;varying float W;varying vec4 C;void main(){float l=length(U),d=l/W;float k=exp(-d*d),g=.55*exp(-d*.28)*smoothstep(1.,.3,l);gl_FragColor=vec4(C.rgb*C.a*(k+g),clamp(k*C.a*1.6,0.,1.));}";
+const FS = "precision mediump float;varying vec2 U;varying float W;varying vec4 C;void main(){float l=length(U),d=l/W;float k=exp(-d*d),g=.55*exp(-d*.28)*smoothstep(1.,.3,l);vec3 c=max(mix(vec3(dot(C.rgb,vec3(.3,.59,.11))),C.rgb,1.45),0.),v=c*C.a*(k+g);float m=max(max(v.r,v.g),v.b);if(m>1.)v=v/m*(1.+.12*(m-1.));gl_FragColor=vec4(v,clamp(k*C.a*1.6,0.,1.));}";
 gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
 ["p", "u", "w", "c"].forEach((n, i) => gl.bindAttribLocation(prog, i, n));
 gl.linkProgram(prog);
@@ -244,8 +244,10 @@ const LOOP = [0], ORB = [0];
 /** The orbit, in turns: in the slow moments the camera, pulled right out, circles the whole lattice (a turn in about 25 s when all is quiet),
  *  easing off as the notes come back. Same grid as the loop. */
 function orbit(T: number) { loop(T); const k = Math.max(0, T * 10), i = k | 0; return ORB[i] + (ORB[i + 1] - ORB[i]) * (k - i); }
+// (it settles on the nearest half turn: on top, or underneath looking up into it, turn about; and the pitch warps so it passes over the top
+// quickly and lingers going under)
 function loop(T: number) { const k = Math.max(0, T * 10), i = k | 0;
-  while (LOOP.length < i + 2) { const h = heatAt(LOOP.length / 10), c = LOOP[LOOP.length - 1], to = Math.round(c) - c; LOOP.push(c + h * h * .02 + (1 - h) * Math.sign(to) * Math.min(Math.abs(to), .01)); ORB.push(ORB[ORB.length - 1] + (1 - h) ** 2 * .004); }
+  while (LOOP.length < i + 2) { const h = heatAt(LOOP.length / 10), c = LOOP[LOOP.length - 1], to = Math.round(c * 2) / 2 - c; LOOP.push(c + h * h * .03 + (1 - h) * Math.sign(to) * Math.min(Math.abs(to), .01)); ORB.push(ORB[ORB.length - 1] + (1 - h) ** 2 * .007); }
   return LOOP[i] + (LOOP[i + 1] - LOOP[i]) * (k - i); }
 function swing(T: number) { const k = Math.max(0, T * 2), i = k | 0; while (CALM.length < i + 2) { const q = Math.max(0, 1 - cam(CALM.length * .5)[7] * 2.5); CALM.push(CALM[CALM.length - 1] + q * q * .5); } return CALM[i] + (CALM[i + 1] - CALM[i]) * (k - i); }
 /** The camera: the aim over 3 s either side (the score is known ahead; the heading, which way the search is going, over a wider bell than the place, so the camera turns slower than it travels), sampled on a fixed grid so a note landing never ticks it, a bell curve wide enough that a new puzzle, an answer or a turn in
@@ -301,12 +303,12 @@ export function draw(T: number, w: number, h: number) {
   const ks = Math.min(1, Math.max(0, (.95 - fl[2]) / .4)) ** 2;
   // and it orbits, without bounds: round the cloud once every two minutes or so, and over the top once every 75 s, on over the pole and
   // down the other side (the camera is matrices, not a look-at, so it never flips): looking up becomes looking down, in time
-  const sg = swing(T), yaw = T * .02 + 2 * Math.PI * orbit(T) + fc + shot[0] + .5 * Math.sin(o3[0]) + .3 * sg + fl[0] + drag.a, lp = loop(T), pit = 2 * Math.PI * lp + shot[1] - .4 * Math.atan(c[6]) * hl + .3 * Math.sin(T * .04) + .45 * Math.sin(sg * .45) + fl[1] + drag.p;
+  const sg = swing(T), yaw = T * .02 + 2 * Math.PI * orbit(T) + fc + shot[0] + .5 * Math.sin(o3[0]) + .3 * sg + fl[0] + drag.a, lp = loop(T), pit = 2 * Math.PI * lp + .55 * Math.sin(2 * Math.PI * lp) + shot[1] - .4 * Math.atan(c[6]) * hl + .3 * Math.sin(T * .04) + .45 * Math.sin(sg * .45) + fl[1] + drag.p;
   // gimbal lock, for real: the moments the orbit passes a pole (looking straight down or straight up), when spin and roll are one axis
   gk = Math.exp(-Math.pow(((pit % Math.PI) + Math.PI) % Math.PI - Math.PI / 2, 2) / .015);
   const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit), vz = Math.exp(.45 * Math.sin(T * .11 + .5 * Math.sin(T * .05))), D0 = 3 * vz * Math.exp(drag.z), FL = .55 * h / vz, ax = c[0] + fl[3] * 2.6 + drag.x, ay = c[1] + fl[4] * 2.6 + drag.y, az = c[3] + fl[5] * 2.6 + drag.w;
   // and it leans as the search pushes the lattice: a gentle roll, never a spiral
-  const roll = .35 * Math.sin(o3[2] * .8) + .3 * ks + drag.r, cr = Math.cos(roll), sr = Math.sin(roll);
+  const roll = .35 * Math.sin(o3[2] * .8) + .3 * ks + Math.PI * lp + .25 * Math.sin(T * .37) + drag.r, cr = Math.cos(roll), sr = Math.sin(roll);
   // The lattice moves too, in its own frame (so it tumbles against the sand, which turns only with the camera): around the focus it turns only
   // as the search pushes it (o3: every note a nudge about its switch's axis, kept), and it breathes: it stretches along three axes that the
   // same pushes turn, each swelling while another squeezes, and beats like a heart (heart, above).
@@ -333,7 +335,7 @@ export function draw(T: number, w: number, h: number) {
   const bel = Math.sin(Math.PI * (lp - Math.floor(lp))) ** 2, dv = Math.min(1, Math.abs(loop(T + .6) - loop(T - .6)) / .18); // bel: how far round under the belly
   const D1 = Math.min(D0 * 1.3, Math.max(D0, Dm * 1.08 * (1 - .6 * ks))) ;
   let reach = 2.5; for (const z of [q, p]) if (z) { const zs = shape(z); for (let j = 1; j < zs.x.length && zs.born[j] <= T; j += 2) reach = Math.max(reach, Math.hypot(zs.x[j] - c[0], zs.y[j] - c[1], zs.z[j] - c[3])); } // (the last puzzle too: its tree is still there round the new one)
-  const Dc = D1 * .75 * (1 - .3 * bel), Do = Math.max(D1 * 2.4, vz * 1.7 * reach), D = Math.max(Dc + (Do - Dc) * (1 - dv) ** 1.5, Dm * 1.06); // in close only while it dives round the loop, and never so close a note is lost
+  const Dc = D1 * .75 * (1 - .3 * bel), Do = Math.min(D1 * 4, Math.max(D1 * 2.4, vz * 1.7 * reach)), D = Math.max(Dc + (Do - Dc) * (1 - dv) ** 1.5, Dm * 1.06); // in close only while it dives round the loop, and never so close a note is lost
   view = { cy, sy, cp, sp, D, f: FL, cr, sr }; if (DEBUG) (view as any).dbg = [yaw, pit, roll, dv, D, hl, c[4], c[5], c[6], shot[0], 0, lp, D0, Dm];
   // and it wobbles: sine waves run through the cloud along all three axes (a few waves across the view, sized by the camera's distance so the
   // wobble reads the same near or far), as in the hair's shader
@@ -369,7 +371,7 @@ export function draw(T: number, w: number, h: number) {
   const bend = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, n: number, f: (q: number[]) => void) => { for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n, q = seg(x0 + (x1 - x0) * a, y0 + (y1 - y0) * a, z0 + (z1 - z0) * a, x0 + (x1 - x0) * b, y0 + (y1 - y0) * b, z0 + (z1 - z0) * b); if (q) f(q); } };
   const fog = (n: number) => Math.min(1.3, .25 + .75 * n); // deep water: the far side of the tree dims, what swims past glows
   // and air: the further past the focus, the more a strand takes the sand's colour (as the hair's shader does), so distance reads as depth
-  const hz = (n: number, r: number, g: number, b: number) => { const f = Math.min(.5, Math.max(0, (1 - n) * 1.1)); return [r + (.82 - r) * f, g + (.66 - g) * f, b + (.46 - b) * f]; };
+  const hz = (n: number, r: number, g: number, b: number) => { const f = Math.min(.25, Math.max(0, (1 - n) * .7)); return [r + (.82 - r) * f, g + (.66 - g) * f, b + (.46 - b) * f]; };
   for (const f of s.fil) {
     if (f.t > T) continue;
     const gr = Math.min(1, (T - f.t) / .22), q4 = seg(f.x0, f.y0, f.z0, f.x0 + (f.x1 - f.x0) * gr, f.y0 + (f.y1 - f.y0) * gr, f.z0 + (f.z1 - f.z0) * gr); if (!q4) continue;
@@ -425,7 +427,7 @@ export function draw(T: number, w: number, h: number) {
     for (let k = 0; k < ns; k++) { const t0 = k / ns * 6.2832, t1 = (k + 1) / ns * 6.2832; quad(o[0] + rr * Math.cos(t0), o[1] + rr * Math.sin(t0), o[0] + rr * Math.cos(t1), o[1] + rr * Math.sin(t1), 5 * m, 1.3 * m, r, g, b, 1.6 * f); }
     const ne = e.k == 1 ? 6 : 11; // the ejecta
     for (let k = 0; k < ne; k++) { const th = (k + hsh(i * 7 + k, 4)) / ne * 6.2832, v = .6 + .8 * hsh(i * 13 + k, 5), d1 = R * 1.5 * v * gr, d0 = d1 * (inv ? 1.25 : .7), cs = Math.cos(th), sn = Math.sin(th);
-      quad(o[0] + d0 * cs, o[1] + d0 * sn, o[0] + d1 * cs, o[1] + d1 * sn, 4 * m, 1.1 * m, .4 + .6 * r, .4 + .6 * g, .4 + .6 * b, 2 * f * (.5 + .5 * v)); } }
+      quad(o[0] + d0 * cs, o[1] + d0 * sn, o[0] + d1 * cs, o[1] + d1 * sn, 4 * m, 1.1 * m, .1 + .9 * r, .1 + .9 * g, .1 + .9 * b, 2 * f * (.5 + .5 * v)); } }
   // and every other voice you hear has its place too, round the lattice (so they swing past with the camera): up for pitch, across for its
   // pan, each kind its own mark. The kick is a ring thrown out round the heart of it, the clap a pink spray, the hats little cyan blinks high
   // up, the bass a deep violet orb low down, a boom a great white swell, the check's ticks a gold run climbing across, the answer's chord gold
@@ -440,7 +442,7 @@ export function draw(T: number, w: number, h: number) {
     if (kd == 3 || kd == 6) { const rr = (kd == 6 ? h * .5 : h * .22) * (1 - Math.exp(-a * 4)) * mm / px; for (let q = 0; q < 24; q++) { const t0 = q / 24 * 6.2832, t1 = (q + 1) / 24 * 6.2832; quad(o[0] + rr * Math.cos(t0), o[1] + rr * Math.sin(t0), o[0] + rr * Math.cos(t1), o[1] + rr * Math.sin(t1), 6 * mm, 1.6 * mm, r, g, b, 1.4 * fl * (.5 + am)); } }
     else if (kd == 4) for (let q = 0; q < 8; q++) { const t = q / 8 * 6.2832 + hsh(st, q), d = 40 * mm * (1 - Math.exp(-a * 6)); quad(o[0], o[1], o[0] + d * Math.cos(t), o[1] + d * Math.sin(t), 4 * mm, 1.2 * mm, r, g, b, 2 * fl); }
     const sz = [14, 10, 30, 0, 12, 7, 0, 16, 10, 9, 22][kd] * mm * (.6 + am);
-    quad(o[0], o[1], o[0], o[1], sz * 2, sz * .22 * (1 + 2 * fl), .5 + .5 * r, .5 + .5 * g, .5 + .5 * b, 2.6 * fl * (kd == 10 ? .6 : 1)); }
+    quad(o[0], o[1], o[0], o[1], sz * 2, sz * .22 * (1 + 2 * fl), .15 + .85 * r, .15 + .85 * g, .15 + .85 * b, 2.6 * fl * (kd == 10 ? .6 : 1)); }
   // and the sky answers: a field of stars hangs round the search (fixed in its space, so they swing past as the camera flies), and every one
   // of them lights on every note: each note sends a ripple out through the whole field from where it was played, every star flashing in the
   // note's colour as the wave reaches it (a guess bright, a clash brightest), and between notes they glow faintly, twinkling
