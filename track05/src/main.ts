@@ -302,7 +302,13 @@ export function draw(T: number, w: number, h: number) {
     const n = e.k == 3 ? z.nodes[e.node].up : e.node, [u, v, t] = Wp(zs.x[n], zs.y[n], zs.z[n]).map((r, i) => r - wa[i]), dx = M[0] * u + M[1] * v + M[2] * t, dy = M[3] * u + M[4] * v + M[5] * t, dz = M[6] * u + M[7] * v + M[8] * t;
     const x1 = dx * cy - dy * sy, y1 = dx * sy + dy * cy, sw = a < 0 ? Math.max(0, 1 + a / .7) : a > 1 ? Math.max(0, 1 - (a - 1) / 1) : 1;
     Dm = Math.max(Dm, sw * sw * (3 - 2 * sw) * (y1 * sp + dz * cp + Math.hypot(x1, y1 * cp - dz * sp) / fit)); } }
-  const D = Math.min(D0 * 1.3, Math.max(D0, Dm * 1.08 * (1 - .6 * ks)));
+  // the heat: how hard the notes are coming (guesses and clashes weigh most), from the last few seconds and the next half second (the score is
+  // known), a smooth function of T. Hot: dive in close. When the heavy notes relent it pulls right out to take in the whole sky, and as they
+  // start back it is already diving in, arriving with them (it looks ahead a quarter second; it lets go over about a second)
+  let ht = 0; for (const z of [q, p]) if (z) for (let k = Math.max(0, last(z, T - 3)); k < z.ev.length && z.t[k] < T + .8; k++) { const e = z.ev[k], d = z.t[k] - T; if (e.k > 3) continue;
+    ht += Math.exp(-d * d / (d > 0 ? .125 : 2)) * [1.4, .6, 2.2, .8][e.k]; }
+  const heat = 1 - Math.exp(-ht / 3);
+  const D = Math.min(D0 * 1.3, Math.max(D0, Dm * 1.08 * (1 - .6 * ks))) * (.8 + 1.9 * (1 - heat));
   view = { cy, sy, cp, sp, D, f: FL, cr, sr }; if (DEBUG) (view as any).dbg = [yaw, pit, roll, 0, 0, hl, c[4], c[5], c[6], shot[0], 0];
   // and it wobbles: sine waves run through the cloud along all three axes (a few waves across the view, sized by the camera's distance so the
   // wobble reads the same near or far), as in the hair's shader
@@ -380,6 +386,26 @@ export function draw(T: number, w: number, h: number) {
   if (ph == 1 && fp) { const [r, g, bl] = hue(Math.abs(p.nodes[fr].v) / N * .8 + s.g[fr] * .05 + T * .03), m = Math.max(.9, Math.min(1.6, fp[2])); quad(fp[0], fp[1], fp[0], fp[1], 40 * px * m, 6 * px * m * (1 + .3 * Math.sin(T * 25)), .5 + r * .5, .5 + g * .5, .5 + bl * .5, 1.6); }
   for (let i = i0; i >= 0 && p.t[i] > T - .8; i--) if (p.ev[i].k == 2) { const o = at3(p.ev[i].node), f = Math.exp(-(T - p.t[i]) * 4); if (o) { const m = Math.max(.9, Math.min(3, o[2])); quad(o[0], o[1], o[0], o[1], 60 * px * m, (8 + 30 * (1 - f)) * px * m, 1, .2, .15, 2.5 * f); } }
   if (T >= p.te && T - p.te < 1.5) { const f = Math.exp(-(T - p.te) * 2), o = at3(ok ? fr : 0); if (o) quad(o[0], o[1], o[0], o[1], h * .5, h * (.03 + .2 * (1 - f)), ok ? 1 : .9, ok ? .8 : .1, ok ? .4 : .2, 1.2 * f); }
+  // every note is a little supernova where it was played: a white-hot flash, a shockwave ring racing out, and ejecta flung every way in its
+  // switch's colour, slowing as they go. A guess is the big one, a forced pluck a small one, a clash blows up red and widest, and a back-up
+  // runs backwards: the ring falls in and the ejecta are pulled home (a branch giving up)
+  for (let i = i0; i >= 0 && T - p.t[i] < 1.1; i--) { const e = p.ev[i]; if (e.k > 3) continue;
+    const a = T - p.t[i], n = e.k == 3 ? p.nodes[e.node].up : e.node, o = at3(n); if (!o) continue;
+    const m = Math.max(.7, Math.min(2.5, o[2])) * px, R = [70, 34, 110, 55][e.k] * m, inv = e.k == 3, f = Math.exp(-a * 3), gr = inv ? Math.exp(-a * 4) : 1 - Math.exp(-a * 5);
+    const [r, g, b] = e.k == 2 ? [1, .3, .15] : inv ? [.6, .4, 1] : hue(Math.abs(e.v) / N * .8 + s.g[n] * .05 + T * .03);
+    quad(o[0], o[1], o[0], o[1], R * .9, R * .12 * (1 + 2 * Math.exp(-a * 9)), .6 + .4 * r, .6 + .4 * g, .6 + .4 * b, 3 * Math.exp(-a * 7)); // the flash
+    const rr = R * gr, ns = 16; // the ring
+    for (let k = 0; k < ns; k++) { const t0 = k / ns * 6.2832, t1 = (k + 1) / ns * 6.2832; quad(o[0] + rr * Math.cos(t0), o[1] + rr * Math.sin(t0), o[0] + rr * Math.cos(t1), o[1] + rr * Math.sin(t1), 5 * m, 1.3 * m, r, g, b, 1.6 * f); }
+    const ne = e.k == 1 ? 6 : 11; // the ejecta
+    for (let k = 0; k < ne; k++) { const th = (k + hsh(i * 7 + k, 4)) / ne * 6.2832, v = .6 + .8 * hsh(i * 13 + k, 5), d1 = R * 1.5 * v * gr, d0 = d1 * (inv ? 1.25 : .7), cs = Math.cos(th), sn = Math.sin(th);
+      quad(o[0] + d0 * cs, o[1] + d0 * sn, o[0] + d1 * cs, o[1] + d1 * sn, 4 * m, 1.1 * m, .4 + .6 * r, .4 + .6 * g, .4 + .6 * b, 2 * f * (.5 + .5 * v)); } }
+  // and the sky answers: a field of stars hangs round the search (fixed in its space, so they swing past as the camera flies), dark until
+  // the notes light them: every note ignites a scatter of them, more for a guess, most for a clash, each twinkling up and out at its own pace
+  for (let i = i0; i >= 0 && T - p.t[i] < 1.6; i--) { const e = p.ev[i]; if (e.k > 3) continue; const a = T - p.t[i], [r, g, b] = e.k == 2 ? [1, .35, .2] : hue(Math.abs(e.v) / N * .8 + T * .03);
+    for (let k = 0, ns = [26, 14, 40, 10][e.k]; k < ns; k++) { const j = Math.floor(hsh(i * 97 + k, 11) * 900), lag = hsh(j, 12) * .25, ag = a - lag; if (ag < 0) continue;
+      const y = 1 - 2 * (j + .5) / 900, rr = Math.sqrt(1 - y * y), th = j * 2.39996, R = 3 + 4 * hsh(j, 13), o = P(c[0] + R * rr * Math.cos(th), c[1] + R * y, c[3] + R * rr * Math.sin(th)); if (!o) continue;
+      const f = Math.exp(-ag * (1.8 + 2 * hsh(j, 14))) * Math.min(1, ag * 30), m = Math.max(.6, Math.min(2, o[2])) * px, tw = .7 + .3 * Math.sin(T * 40 + j);
+      quad(o[0], o[1], o[0], o[1], 14 * m, 1.6 * m * (1 + f), .5 + .5 * r, .5 + .5 * g, .5 + .5 * b, 2.2 * f * tw); } }
   if (orc >= 0 && T - orc < 4 && p.ok) { const f = 1 - (T - orc) / 4; let n = p.nodes.length - 1; while (n > 0 && s.die[n] < 1e8) n--; for (; n > 0; n = p.nodes[n].up) { const u = p.nodes[n].up, q4 = seg(s.x[u], s.y[u], s.z[u], s.x[n], s.y[n], s.z[n]); if (q4) quad(q4[0], q4[1], q4[2], q4[3], 14 * px, 3 * px, 1, .85, .3, 2 * f); } }
   rw = w; rh = h;
   // No textures anywhere: the background (sand and the ray-marched web) is drawn straight onto the screen, then the lattice over it, every
