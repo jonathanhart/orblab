@@ -525,7 +525,7 @@ export function draw(T: number, w: number, h: number) {
   lattice(); gl.disable(gl.BLEND); gl.bindBuffer(gl.ARRAY_BUFFER, QB); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); for (let i = 1; i < 4; i++) gl.disableVertexAttribArray(i);
   readout(T, p, i0);
   tc.style.opacity = String(Math.max(1 - Math.min(1, Math.max(0, (T - 1.5) / 2.5)), T - tt < 5 ? Math.min(1, (T - tt) * 2, (5 - (T - tt)) / 2) : 0));
-  ec.style.opacity = String(Math.max(Math.min(1, Math.max(0, (T - endT + 4) / 1.5)), te < 0 ? 0 : Math.min(1, (performance.now() - te) / 800)));
+  ec.style.opacity = String(Math.max(Math.min(1, Math.max(0, (T - endT + 4) / 1.5)), te < 0 ? 0 : (a => Math.max(0, Math.min(1, a / .8, (6.5 - a) / 1.5)))((performance.now() - te) / 1000))); // (Esc: the card, then it goes again on the web; the app quits under it)
 }
 
 // the readout: what the solver is doing, the rules (one cell each: kept, open, broken), and the hardness curve, every puzzle so far
@@ -669,7 +669,7 @@ if (DEBUG && hs.length > 1) {
   const panBy = (sx: number, sy: number) => { const v = view, k = v.D / v.f, dx = sx * v.cr + sy * v.sr, dy = sy * v.cr - sx * v.sr, a = (v.cy * dx + v.cp * v.sy * dy) * k, b = (v.cp * v.cy * dy - v.sy * dx) * k, c = -v.sp * dy * k;
     drag.x -= VM[0] * a + VM[3] * b + VM[6] * c; drag.y -= VM[1] * a + VM[4] * b + VM[7] * c; drag.w -= VM[2] * a + VM[5] * b + VM[8] * c; };
   let va = 0, vp = 0, lm = 0;
-  addEventListener("pointerdown", e => { if (e.pointerType == "touch" || TOY) TAPS.push([e.clientX, e.clientY, performance.now(), (performance.now() / 1700) % 1]); va = vp = 0; flew = performance.now(); pts.set(e.pointerId, [e.clientX, e.clientY, e.button == 2 || e.shiftKey ? 1 : 0]); cv.setPointerCapture(e.pointerId); touched = performance.now(); });
+  addEventListener("pointerdown", e => { te = -1e9; if (e.pointerType == "touch" || TOY) TAPS.push([e.clientX, e.clientY, performance.now(), (performance.now() / 1700) % 1]); va = vp = 0; flew = performance.now(); pts.set(e.pointerId, [e.clientX, e.clientY, e.button == 2 || e.shiftKey ? 1 : 0]); cv.setPointerCapture(e.pointerId); touched = performance.now(); });
   addEventListener("pointermove", e => { const o = pts.get(e.pointerId); if (!o) return; touched = performance.now();
     const dx = e.clientX - o[0], dy = e.clientY - o[1], r = W / innerWidth, s = 2 / innerHeight;
     if (pts.size == 2) { const [a, b] = [...pts.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); o[0] = e.clientX; o[1] = e.clientY; drag.z = zc(drag.z - Math.log(Math.hypot(a[0] - b[0], a[1] - b[1]) / (d0 || 1))); panBy(dx * r / 2, dy * r / 2); return; }
