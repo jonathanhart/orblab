@@ -687,5 +687,5 @@ if (DEBUG && hs.length > 1) {
     if (typed.endsWith("pnp")) orc = lastT;
     if (typed == "enzo") dz = lastT;
     if (e.key == "t") tt = lastT;
-    if (e.key == "Escape") { te = performance.now(); setTimeout(() => console.log("T5QUIT"), 3e3); } });
+    if (e.key == "Escape") { if (location.protocol == "file:") { te = performance.now(); setTimeout(() => console.log("T5QUIT"), 3e3); } else te = -1e9; } }); // Esc: in the app, the goodbye card and quit; on the web it only ever puts the card away
 }
