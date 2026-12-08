@@ -27,7 +27,11 @@ export function struggle(T: number) {
 /** Where in its puzzle T is: 0 the rules appearing, 1 searching, 2 solved, 3 proved impossible. */
 export function phase(p: Puzzle, T: number) { return T < p.ts ? 0 : T < p.te ? 1 : p.ok ? 2 : 3; }
 
-type Voice = { kind: number; f: number; t: number; a: number; pan: number; e: number; dk: number; g: number; ph: number; ph2: number; lp: number; rv: number; hold: number; f2: number };
+type Voice = { kind: number; f: number; t: number; a: number; pan: number; e: number; dk: number; g: number; ph: number; ph2: number; lp: number; rv: number; hold: number; f2: number; P?: Float64Array };
+// The piano (kind 10), laid under the melody an octave down: three strings a note, a hair out of tune with each other so they beat, each with
+// 6 partials stretched the way a stiff string stretches them (inharmonicity B), the high ones dying first; a felt hammer's thump at the start.
+// Each partial is a rotating phasor (no sin per sample): P holds [re, im, cos, sin, amp, decay] for each of the 18.
+const PN = 6, PS = 3, PB = .00035;
 /** The synth: a continuous stream from time `from` (on the 32nd grid), a quarter second at a time. Same input, same samples, every run. */
 export class Synth {
   // dl: how late this step's voices start (the swing)
@@ -37,6 +41,15 @@ export class Synth {
   al = [new Float32Array(225), new Float32Array(556)]; ap = [0, 0];
   constructor(from = 0) { this.s0 = Math.round(from / STEP); }
   /** kind 0 bell, 1 pluck, 2 bass, 3 kick, 4 clap, 5 hat, 6 boom, 7 stab, 8 glide, 9 tick; dec: seconds to 1/e; hold: seconds before it decays */
+  /** A piano note: midi m, loudness a */
+  piano(m: number, a: number, pan: number) {
+    const f = mtof(m), P = new Float64Array(PN * PS * 6), t1 = Math.min(6, 2.6 * Math.sqrt(220 / f));
+    for (let n = 1, k = 0; n <= PN; n++) for (let st = 0; st < PS; st++, k += 6) {
+      const fn = n * f * Math.sqrt(1 + PB * n * n) * (1 + (st - 1) * .0007), w = TAU * fn / SR;
+      P[k] = 1; P[k + 1] = 0; P[k + 2] = Math.cos(w); P[k + 3] = Math.sin(w);
+      P[k + 4] = (fn < SR * .45 ? 1 : 0) * Math.pow(n, -1.25) * (n == 2 ? 1.15 : 1) / PS; P[k + 5] = Math.exp(-1 / (SR * t1 / (1 + .55 * (n - 1)))); }
+    this.vs.push({ kind: 10, f, f2: 0, t: -this.dl, a, pan, e: 1, dk: Math.exp(-1 / (SR * t1)), g: 1, ph: 0, ph2: 0, lp: 0, rv: .55, hold: 0, P });
+  }
   v(kind: number, m: number, a: number, pan: number, dec: number, rv: number, hold = 0, m2 = m) {
     this.vs.push({ kind, f: mtof(m), f2: mtof(m2), t: -this.dl, a, pan, e: 1, dk: Math.exp(-1 / (dec * SR)), g: 1, ph: 0, ph2: 0, lp: 0, rv, hold });
   }
@@ -45,15 +58,15 @@ export class Synth {
     const T = s * STEP, { p } = at(T), c = chord(T), ph = phase(p, T), sb = s % 32, beat = sb % 8 == 0, x = this.st;
     // the search's steps
     for (const { e, p: q, i } of stepsAt(s)) {
-      if (e.k == 0) this.v(0, note(e.v, c), .46, (Math.abs(e.v) % 5 - 2) * .2, .85, .5);
-      else if (e.k == 1) this.v(1, note(e.v, c), .34, (Math.abs(e.v) % 5 - 2) * .25, .42, .4);
+      if (e.k == 0) { this.v(0, note(e.v, c), .46, (Math.abs(e.v) % 5 - 2) * .2, .85, .5); this.piano(note(e.v, c) - 12, .5, (Math.abs(e.v) % 5 - 2) * .2); }
+      else if (e.k == 1) { this.v(1, note(e.v, c), .34, (Math.abs(e.v) % 5 - 2) * .25, .42, .4); this.piano(note(e.v, c) - 12, .32, (Math.abs(e.v) % 5 - 2) * .25); }
       else if (e.k == 2) { for (const l of q.cl[e.c]) this.v(7, KEY + 12 + deg(Math.abs(l) % 14) + 1, .19, (Math.abs(l) % 3 - 1) * .5, .5, .35); this.v(4, 0, .4, 0, .12, .4); }
       else if (e.k == 3) this.v(8, note(e.v, c), .32, 0, .5, .45, 0, note(e.v, c) - 19);
       else if (e.k == 4) { // the check: one pass over every rule, a rising tick per rule, across one beat; then the answer
         for (let r = 0; r < q.m; r++) { const d = Math.floor(r / q.m * 14); this.vs.push({ kind: 9, f: mtof(KEY + 24 + deg(d)), f2: 0, t: -r / q.m * BAR / 4 - this.dl, a: .07, pan: r / q.m - .5, e: 1, dk: Math.exp(-1 / (.05 * SR)), g: 1, ph: 0, ph2: 0, lp: 0, rv: .5, hold: 0 }); }
         this.v(6, 0, .9, 0, .9, .8, .5);
         const on = q.answer.map((a, v) => a > 0 ? v : 0).filter(v => v).slice(0, 6);
-        for (const v of on) this.v(0, note(v, chord(T + BAR / 4)), .14, (v % 5 - 2) * .2, 1.6, .7, .5);
+        for (const v of on) { this.v(0, note(v, chord(T + BAR / 4)), .14, (v % 5 - 2) * .2, 1.6, .7, .5); this.piano(note(v, chord(T + BAR / 4)) - 12, .3, (v % 5 - 2) * .2); }
       }
       else { this.v(6, 0, 1, 0, 1.4, .9); for (const d of [0, 1, 3]) this.v(7, KEY - 12 + d, .16, 0, 1.2, .5); }
     }
@@ -85,6 +98,8 @@ export class Synth {
         else if (o.kind == 6) { o.ph += (30 + 45 * o.g) * dt; y = Math.sin(TAU * o.ph) * e * 1.1 + NZ[(this.i * 5) & 65535] * o.g * .2; o.g *= .9996; }
         else if (o.kind == 7) { o.ph = (o.ph + o.f * dt) % 1; o.ph2 = (o.ph2 + o.f * 1.013 * dt) % 1; y = Math.tanh(3 * (o.ph + o.ph2 - 1)) * e; }
         else if (o.kind == 8) { o.ph += (o.f2 + (o.f - o.f2) * e * e) * dt; y = Math.sin(TAU * o.ph) * e; }
+        else if (o.kind == 10) { const P = o.P!; for (let q = 0; q < P.length; q += 6) { const re = P[q], im = P[q + 1]; P[q] = re * P[q + 2] - im * P[q + 3]; P[q + 1] = re * P[q + 3] + im * P[q + 2]; y += P[q + 1] * P[q + 4]; P[q + 4] *= P[q + 5]; }
+          y = y * Math.min(1, o.t * 600) + NZ[(this.i * 11 + k * 7) & 65535] * Math.exp(-o.t * 500) * .25; } // the strings, struck (a 2 ms rise), and the hammer's thump
         else { o.ph += o.f * dt; y = Math.sin(TAU * o.ph) * e; }
         y *= o.a; l += y * (1 - o.pan); r += y * (1 + o.pan); w += y * o.rv;
         if (o.t > o.hold) o.e *= o.dk;

@@ -373,7 +373,7 @@ export function draw(T: number, w: number, h: number) {
   const bel = Math.sin(Math.PI * (lp - Math.floor(lp))) ** 2, dv = heatAt(T) ** 1.3; // dives with the heavy notes // bel: how far round under the belly
   const D1 = Math.min(D0 * 1.3, Math.max(D0, Dm * 1.08 * (1 - .6 * ks))) ;
   let reach = 2.5; for (const z of [q, p]) if (z) { const zs = shape(z); for (let j = 1; j < zs.x.length && zs.born[j] <= T; j += 2) reach = Math.max(reach, Math.hypot(zs.x[j] - c[0], zs.y[j] - c[1], zs.z[j] - c[3])); } // (the last puzzle too: its tree is still there round the new one)
-  const Dc = D1 * .62 * (1 - .15 * bel), Do = Math.min(D1 * 2.6, Math.max(D1 * 1.9, vz * 1.4 * reach)), Dt = Dc + (Do - Dc) * (1 - dv) ** 1.5;
+  const Dc = D1 * .95 * (1 - .1 * bel), Do = Math.min(D1 * 1.9, Math.max(D1 * 1.5, vz * 1.2 * reach)), Dt = Dc + (Do - Dc) * (1 - dv) ** 1.5;
   if (dsT >= 0 && T > dsT && T - dsT < .5) dsD += (Dt - dsD) * (1 - Math.exp(-(T - dsT) / 2.2)); else dsD = Dt; dsT = T;
   const D = Math.max(dsD, Dm * 1.06); // in close only while it dives round the loop, and never so close a note is lost
   view = { cy, sy, cp, sp, D, f: FL, cr, sr }; if (DEBUG) (view as any).dbg = [yaw, pit, roll, dv, D, hl, c[4], c[5], c[6], shot[0], 0, lp, D0, Dm];
