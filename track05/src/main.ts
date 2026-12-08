@@ -584,6 +584,15 @@ function readout(T: number, p: Puzzle, i0: number) {
     else if (ph == 3) { x.fillStyle = "#f66"; x.fillText(`φ = 0 for every setting: no answer exists  →  ♪ the boom`, x0, y0 + lh * 1.2); }
     x.font = `${u * 1.15}px Menlo,Consolas,monospace`; x.globalAlpha = show; }
   x.globalAlpha = show;
+  { const fw = u * 25, fx = w - cx - fw, fy = h - u * 9.2, ns = ph == 0 ? 0 : i0 + 1, all = Math.log(2 ** N);
+    x.globalAlpha = show * .55; x.fillStyle = "#00040a"; x.fillRect(fx - u * .7, fy - u * .6, fw + u * 1.4, u * 6.1);
+    x.font = `${u * .95}px Menlo,Consolas,monospace`; x.globalAlpha = show * .8;
+    x.fillStyle = "#89a"; x.fillText(ph == 3 ? `find   none: ${ns} steps to prove it` : `find   ${ns} step${ns == 1 ? "" : "s"} of 2²⁴ = 16,777,216`, fx, fy);
+    x.fillStyle = "#5ff"; x.fillRect(fx, fy + u * 1.3, Math.max(1, fw * Math.log(1 + ns) / all), u * .3);
+    x.fillStyle = "#89a"; x.fillText(ph == 2 ? `check  ${p.m} rules, 1 pass: done` : `check  ${p.m} rules, 1 pass`, fx, fy + u * 2.1);
+    x.fillStyle = "#fd5"; x.fillRect(fx, fy + u * 3.4, Math.max(1, fw * Math.log(1 + p.m) / all), u * .3);
+    x.fillStyle = "#567"; x.fillText("P = NP ?  is finding ever as quick as checking", fx, fy + u * 4.3);
+    x.font = `${u * 1.15}px Menlo,Consolas,monospace`; x.globalAlpha = show; }
   if (orc >= 0 && T - orc < 4) { x.globalAlpha = Math.min(1, 4 - (T - orc)); x.fillStyle = "#fd5"; x.font = `${u * 1.6}px Menlo,monospace`; x.textAlign = "center";
     x.fillText(p.ok ? "ORACLE: here is the answer, for free. if only P = NP." : "ORACLE: there is no answer. proving that is the hard part.", w / 2, h * .82); x.textAlign = "start"; }
   // up front: it is live. It comes and goes: eight seconds in every fifty, and not for forty seconds after anyone has touched it (never in
@@ -685,7 +694,7 @@ if (DEBUG && hs.length > 1) {
   let typed = "";
   addEventListener("keydown", e => { wake(); if (e.key != "Escape" && !e.repeat) { eqOn = !eqOn; eqT = performance.now() - Math.max(0, 300 - (performance.now() - eqT)); } typed = (typed + e.key).slice(-4).toLowerCase();
     if (typed.endsWith("pnp")) orc = lastT;
-    if (typed == "enzo") dz = lastT;
+    if (typed == "enzo") { dz = lastT; te = performance.now(); } // the credits: DARED BY ENZO, for whoever types his name
     if (e.key == "t") tt = lastT;
     if (e.key == "Escape") { if (location.protocol == "file:") { te = performance.now(); setTimeout(() => console.log("T5QUIT"), 3e3); } else te = -1e9; } }); // Esc: in the app, the goodbye card and quit; on the web it only ever puts the card away
 }
