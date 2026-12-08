@@ -274,7 +274,7 @@ const card = (id: string, lines: [string, number, number[]][]) => { const k = do
       else { tx.fillStyle = vga(g[r]); tx.fillRect(X, Y, 9, 8); } } }); }); glow(k, 3); return k; };
 const tc = card("t", [["4.27", 250, [15, 11, 11, 3, 9, 1, 1]], ["P VS NP", 380, [15, 14, 14, 6, 12, 4, 4]]]);
 const ec = card("e", [["DARED BY", 280, [15, 7, 7, 7, 8, 8, 8]], ["ENZO", 376, [15, 10, 10, 2, 2, 3, 3]]]);
-let QZ = 1, eqOn = true, eqT = -1e9, gk = 0, tt = -9, te = -1e9, endT = 1e9, orc = -9, dz = -9, lastT = 0;
+let QZ = 1, eqOn = false, eqT = -1e9, gk = 0, tt = -9, te = -1e9, endT = 1e9, orc = -9, dz = -9, lastT = 0;
 // what the viewer has done to the camera (spin a, tilt p, zoom z, pan x y w), all easing back to 0, and the last frame's view, for panning
 let drag = { a: 0, p: 0, z: 0, x: 0, y: 0, w: 0, r: 0 }, view = { cy: 1, sy: 0, cp: 1, sp: 0, D: 1, f: 1, cr: 1, sr: 0 };
 
@@ -646,11 +646,15 @@ if (DEBUG && hs.length > 1) {
   let started = false; restart(0);
   // the sound is fed from a timer, not the frame loop: a browser stops drawing frames in a hidden or covered tab, and the music must not stop with it
   setInterval(() => { if (ctx.state == "running" && started) pump(); }, 100);
-  let fl = performance.now(), fe = 16;
+  let fl = performance.now(), fe = 16, lastF = performance.now(), errs = 0, rq = 0;
   const go = () => { const nw = performance.now(), dt = Math.min(500, nw - fl); fl = nw; fe += (dt - fe) * .1;
     if (fe > 34 && QZ > .35) { QZ *= .85; fe = 20; fit(); } else if (fe < 13 && QZ < 1) { QZ = Math.min(1, QZ * 1.03); fe = 16; fit(); } // slow: fewer pixels; quick: back up
+    rq = requestAnimationFrame(go); lastF = nw;
     if (ctx.state == "running") { if (!started) { started = true; restart(0); show(); } pump(); }
-    draw(started ? Math.max(0, ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) - base + from) : 0, W, H); requestAnimationFrame(go); }; go(); // (the picture shows what is heard now, not what was just handed to the speakers)
+    try { draw(started ? Math.max(0, ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) - base + from) : 0, W, H); }
+    catch (er) { (window as any).synjaErr = [errs, String((er as Error)?.stack || er)]; if (errs++ < 5) console.error("synja 4.27: a frame failed (skipped):", er); } }; go();
+  setInterval(() => { if (document.visibilityState == "visible" && performance.now() - lastF > 1500) { lastF = performance.now(); cancelAnimationFrame(rq); rq = requestAnimationFrame(go); } }, 1000);
+  cv.addEventListener("webglcontextlost", e => { e.preventDefault(); console.error("synja 4.27: the GPU dropped the picture (WebGL context lost)"); }); // (the picture shows what is heard now, not what was just handed to the speakers)
   function wake() { if (ctx.state != "running") ctx.resume().then(show, () => {}); }
   for (const k of ["pointerdown", "pointerup", "click", "touchend", "keydown"]) addEventListener(k, wake, { passive: true }); wake(); show();
   btn.addEventListener("pointerdown", e => { e.stopPropagation(); wake(); });
