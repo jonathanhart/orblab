@@ -12,7 +12,9 @@ const WORKER = await wb.outputs[0].text();
 async function bundle(debug: boolean) {
   const r = await Bun.build({ entrypoints: [`${dir}/src/main.ts`], minify: true, target: "browser", format: "iife", define: { DEBUG: String(debug) },
     plugins: [{ name: "glsl", setup(b) {
-      b.onLoad({ filter: /\.glsl$/ }, async a => ({ contents: await Bun.file(a.path).text(), loader: "text" }));
+      // the shader without its comments and spaces (they are the notes for people; the GPU needs none of it). # lines keep their own line
+      b.onLoad({ filter: /\.glsl$/ }, async a => ({ loader: "text", contents: (await Bun.file(a.path).text()).split("\n").map(l => l.replace(/\/\/.*/, "")).reduce((o, l) => o + (/^\s*#/.test(l) ? "\n" + l.trim() + "\n" : " " + l), "")
+        .replace(/[ \t]+/g, " ").replace(/ ?([=+\-*\/,;(){}<>?:!&|\[\]]) ?/g, "$1").replace(/\n /g, "\n").trim() }));
       // worker:./x.ts is that file bundled on its own, as a string (the page starts it from a Blob)
       b.onResolve({ filter: /^worker:/ }, a => ({ path: `${dir}/src/${a.path.slice(9)}`, namespace: "worker" }));
       b.onLoad({ filter: /.*/, namespace: "worker" }, () => ({ contents: `export default ${JSON.stringify(WORKER)}`, loader: "js" }));
@@ -20,14 +22,14 @@ async function bundle(debug: boolean) {
   if (!r.success) throw new Error(r.logs.join("\n"));
   return (await r.outputs[0].text()).replace(/<\/script/gi, "<\\/script");
 }
-const page = (js: string) => `<meta charset=utf-8><title>Mandelbrot meets Julia</title><style>body{margin:0;background:#000;overflow:hidden}canvas{position:fixed;inset:0;margin:auto;touch-action:none;cursor:grab;width:min(100vw,100vh);height:min(100vw,100vh)}</style><canvas id=c width=1080 height=1080></canvas><button id=m style="position:fixed;top:8px;right:8px;z-index:99;font:13px/1.35 'SF Mono',Menlo,Consolas,monospace;padding:3px 9px;background:rgba(0,0,0,.72);color:#5ff;border:1px solid #055;cursor:pointer">♪ on</button><script>${js}</script>`;
+const page = (js: string) => `<meta charset=utf-8><title>Mandelbrot meets Julia</title><style>body{margin:0;background:#000;overflow:hidden}canvas{position:fixed;inset:0;margin:auto;touch-action:none;cursor:grab;width:min(100vw,100vh);height:min(100vw,100vh)}#c{width:100vw;height:100vh}#t,#e{pointer-events:none;image-rendering:pixelated}</style><canvas id=c width=1080 height=1080></canvas><canvas id=t width=720 height=720></canvas><canvas id=e width=720 height=720 style=opacity:0></canvas><button id=m style="position:fixed;top:8px;right:8px;z-index:99;font:13px/1.35 'SF Mono',Menlo,Consolas,monospace;padding:3px 9px;background:rgba(0,0,0,.72);color:#5ff;border:1px solid #055;cursor:pointer">♪ on</button><script>${js}</script>`;
 await mkdir(`${dir}/dist`, { recursive: true });
 await Bun.write(`${dir}/dist/track03.debug.html`, page(await bundle(true)));
 const js = await bundle(false), packed = Bun.argv.includes("--no-pack") ? js : await roadroller(js), release = page(packed);
 await Bun.write(`${dir}/dist/track03.html`, release); console.log(`track03.html ${Buffer.byteLength(release)} B`);
 async function roadroller(src: string) {
   const tmp = `${dir}/dist/.packme.js`; await Bun.write(tmp, src);
-  const p = Bun.spawnSync(["bunx", "roadroller", "-O1", "-D", tmp, "-o", `${tmp}.rr`], { stderr: "pipe", stdout: "pipe" });
+  const p = Bun.spawnSync(["bunx", "roadroller", "-O2", "-D", tmp, "-o", `${tmp}.rr`], { stderr: "pipe", stdout: "pipe" });
   if (p.exitCode) { console.error("roadroller failed:", p.stderr.toString().slice(-500)); process.exit(1); }
   return Bun.file(`${tmp}.rr`).text();
 }

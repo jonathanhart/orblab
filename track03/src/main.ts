@@ -23,12 +23,41 @@ gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER
 gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 const U = (n: string) => gl.getUniformLocation(prog, n);
 const uRes = U("uRes"), uT = U("uT"), uAP = U("uAP"), uAQ = U("uAQ"), uBP = U("uBP"), uBQ = U("uBQ"), uZ = U("uZ"), uY = U("uY"), uW = U("uW"), uN = U("uN"), uK = U("uK"), uG = U("uG");
+// Temporal smoothing: each frame is drawn shifted by a fraction of a pixel (eight places in turn) into a texture; a second pass blends it over
+// the frames before, after clamping their colour to the range of this frame's 3x3 neighbourhood (so a moving edge leaves no ghost, while a
+// thread finer than a pixel averages out instead of stepping and crawling as the zoom moves); a third shows the result. The tests and the
+// video draw exact single frames.
+const tex = [0, 1, 2].map(() => gl.createTexture()!), fbo = [0, 1, 2].map(() => gl.createFramebuffer()!); // 0: this frame; 1, 2: the history
+const P = (fs: string) => { const p = gl.createProgram()!; gl.attachShader(p, sh(gl.VERTEX_SHADER, "attribute vec2 p;void main(){gl_Position=vec4(p,0,1);}")); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.bindAttribLocation(p, 0, "p"); gl.linkProgram(p); return p; };
+const res = P("precision highp float;uniform sampler2D c,h;uniform vec3 r;void main(){vec2 q=gl_FragCoord.xy/r.xy;vec3 x=texture2D(c,q).rgb,a=x,b=x;for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){vec3 s=texture2D(c,q+vec2(i,j)/r.xy).rgb;a=min(a,s);b=max(b,s);}gl_FragColor=vec4(mix(clamp(texture2D(h,q).rgb,a,b),x,r.z),1);}");
+const blit = P("precision highp float;uniform sampler2D c;uniform vec2 r;void main(){gl_FragColor=texture2D(c,gl_FragCoord.xy/r);}");
+gl.useProgram(res); gl.uniform1i(gl.getUniformLocation(res, "h"), 1); gl.useProgram(prog);
+const uRr = gl.getUniformLocation(res, "r"), uBr = gl.getUniformLocation(blit, "r"), uA = U("uA");
+let tw = 0, th = 0, tk = 1, tf = 0; // the history's size, the texture holding the frames so far, the frame count (the jitter's place)
 
 import { deep } from "./hp";
 import { ss, mix, type C, type Layer, state, T0, CYC, FCYC, FT0, setSeed, SEED, rng } from "./flight";
 import { Synth, SR, CH, CHN, melody, kick, energy, chordHue, STEP } from "./music"; // Synth here only for the #bounce hook
 import WORKER from "worker:./worker.ts";
 const refA = new Float32Array(400), refB = new Float32Array(400);
+// The title card and the end card, demoscene ANSI style: big letters of VGA text-mode cells (9x8, the half-block grid) shaded down each
+// letter in the 16-colour palette, over a ░ shadow. The title (Mandelbrot in blue, Julia in rose) fades out as the Mandelbrot set fades in
+// (t: the title again). The end card is the dedication, to Tan Lei, who proved in 1990 that the two sets are the same picture deep down at
+// these doorways, the relationship this piece dances; she died in 2016. It closes the video and shows on Esc.
+const FT = "MhrllhhhAehhvhhhNhpljhhhDuhhhhhuEvgguggvLggggggvBuhhuhhuRuhhukihOehhhhheTv444444Sfgge11uJ72222icUhhhhhheIe44444eFvgguggg"; // 5x7 letters, a row per base-32 digit
+const vga = (i: number) => { const v = (m: number) => (i & m ? 170 : 0) + (i & 8 ? 85 : 0); return `rgb(${v(4)},${i == 6 ? 85 : v(2)},${v(1)})`; };
+const card = (id: string, lines: [string, number, number[]][]) => { const k = document.getElementById(id) as HTMLCanvasElement, tx = k.getContext("2d")!;
+  lines.forEach(([s, y, g]) => {
+    for (const sh of [1, 0]) [...s].forEach((ch, i) => { const f = FT.slice(FT.indexOf(ch) + 1);
+      if (ch > " ") for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) if (parseInt(f[r], 32) >> 4 - c & 1) {
+        const X = ((81 - s.length * 6 >> 1) + i * 6 + c + sh) * 9, Y = y + (r + sh) * 8;
+        if (sh) { tx.fillStyle = vga(8); for (let p = 0; p < 8; p += 2) for (let q = p & 2; q < 9; q += 4) tx.fillRect(X + q, Y + p, 1, 1); } // the shadow: ░
+        else { tx.fillStyle = vga(g[r]); tx.fillRect(X, Y, 9, 8); }
+      } });
+  }); return k; };
+const tc = card("t", [["MANDELBROT", 232, [15, 11, 11, 3, 9, 1, 1]], ["MEETS", 328, [15, 7, 7, 7, 8, 8, 8]], ["JULIA", 424, [15, 13, 13, 5, 12, 4, 4]]]);
+const ec = card("e", [["FOR", 280, [15, 7, 7, 7, 8, 8, 8]], ["TAN LEI", 376, [15, 14, 14, 6, 6, 4, 4]]]);
+let tt = -9, lastT = 0, te = -1e9, endT = 1e9; // tt: when t was pressed; te: when Esc was (ms); endT: the video's end (the end card closes it)
 /** A layer's reference: its view centre's orbit in doubles. Returns the reference's c and its length (entries before it escaped). */
 function reference(L: Layer, ref: Float32Array): number[] {
   // deep on a doorway: its high-precision orbit (the Julia set's z0 = c is the same orbit one step on)
@@ -89,46 +118,68 @@ function lastKick(T: number) {
 }
 /** Drag to turn and pitch: sideways turns the view round its centre, up and down tilts the plane away from you; let go and it drifts back. */
 export const drag = { x: 0, y: 0, a: 0, p: 0 }; // a: the turn, p: the pitch
-export function draw(T: number, size: number) {
+export function draw(T: number, size: number, h = size, temporal = false) { // size x h: the backing store (the tests draw squares; the page fills the window)
   gl.uniform4f(uG, 0, 0, drag.a, drag.p);
   const { A, B } = state(T), qa = reference(A, refA), qb = reference(B, refB);
-  gl.viewport(0, 0, size, size);
-  gl.uniform2f(uRes, size, size); const lk = lastKick(T); gl.uniform4f(uK, lk[0], lk[1], 0, 0);
+  gl.viewport(0, 0, size, h);
+  const fresh = temporal && (tw != size || th != h);
+  if (fresh) { tw = size; th = h; tex.forEach((t, i) => { gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
+    for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[i]); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); }); }
+  const jt = [[.5, .33], [.25, .67], [.75, .11], [.125, .44], [.625, .78], [.375, .22], [.875, .56], [.0625, .89]][tf++ & 7]; // Halton (2, 3)
+  gl.uniform2f(uA, temporal ? jt[0] - .5 : 0, temporal ? jt[1] - .5 : 0);
+  const blend = temporal && !fresh && Math.abs(T - lastT) < .5 ? .3 : 1; // a jump in time (i, a restart) starts afresh
+  gl.bindFramebuffer(gl.FRAMEBUFFER, temporal ? fbo[0] : null);
+  gl.uniform2f(uRes, size, h); const lk = lastKick(T); gl.uniform4f(uK, lk[0], lk[1], 0, 0);
   const hw = high(T), pu = pulse(T); hw[3] += chordHue(T) + .3 * pu; // colour on the beat: the chord's hue, and each kick swings it round and back
-  gl.uniform4f(uT, T, pu, .7 + .9 * energy(T), Math.min(1, T / 1.5)); gl.uniform4fv(uW, hw); gl.uniform4fv(uN, light(T)); // T.w: the fade in from black
+  const ea = (performance.now() - te) / 1000, es = ss(0, 1, ea) * (1 - ss(4, 5, ea)), eo = Math.max(ss(endT - 5, endT - 3, T), es); ec.style.opacity = String(eo); // the end card: the picture fades out under it
+  gl.uniform4f(uT, T, pu, .7 + .9 * energy(T), ss(1, 4, T) * (1 - Math.max(ss(endT - 6, endT - 3, T), es))); gl.uniform4fv(uW, hw); gl.uniform4fv(uN, light(T)); // T.w: the fade in from black, as the title fades out
+  lastT = T; tc.style.opacity = String(Math.max(1 - ss(1, 4, T), ss(0, .5, T - tt) * (1 - ss(2.5, 5, T - tt))));
   gl.uniform4f(uAP, A.m[0], A.m[1], A.k, A.on); gl.uniform4f(uAQ, qa[0], qa[1], qa[2], qa[3]); gl.uniform2fv(uZ, refA);
   gl.uniform4f(uBP, B.m[0], B.m[1], B.k, B.on); gl.uniform4f(uBQ, qb[0], qb[1], qb[2], qb[3]); gl.uniform2fv(uY, refB);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (temporal) {
+    gl.useProgram(res); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[3 - tk]); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tex[tk]); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex[0]);
+    gl.uniform3f(uRr, size, h, blend); gl.drawArrays(gl.TRIANGLES, 0, 3); tk = 3 - tk;
+    gl.useProgram(blit); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, tex[tk]); gl.uniform2f(uBr, size, h); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.useProgram(prog);
+  }
 }
 
 let size = 1080;
-const fit = () => { size = Math.min(2160, Math.round(Math.min(innerWidth, innerHeight) * devicePixelRatio)); cv.width = cv.height = size; };
+// the whole window, at the screen's pixel density up to about 3.7 million pixels (2560 x 1440): beyond that the frame would pass 16 ms, so it is drawn smaller and stretched
+const fit = () => { const s = Math.min(devicePixelRatio, Math.sqrt(3.7e6 / innerWidth / innerHeight)); cv.width = size = Math.round(innerWidth * s); cv.height = Math.round(innerHeight * s); };
 const hs = location.hash;
 if (DEBUG && hs.length > 1 && !hs.startsWith("#record")) {
   const LISTEN = "http://127.0.0.1:4322", post = (p: string, b: BodyInit) => fetch(LISTEN + p, { method: "POST", body: b });
   const px = new Uint8Array(4), sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
   const seed = (n: number) => { cv.width = cv.height = size = n; };
+  // the picture with the title over it while it shows (the frames and the video carry it too)
+  const shot = (type: string, q?: number) => { if (!(+tc.style.opacity > 0 || +ec.style.opacity > 0)) return cv.toDataURL(type, q);
+    const k = document.createElement("canvas"), x = k.getContext("2d")!; k.width = k.height = size; x.drawImage(cv, 0, 0); x.imageSmoothingEnabled = false;
+    for (const c of [tc, ec]) { x.globalAlpha = +c.style.opacity; x.drawImage(c, 0, 0, size, size); } return k.toDataURL(type, q); };
   addEventListener("error", e => post("/error", String(e.error?.stack || e.message)));
   // #frames=10,30,50[@px]: those instants as PNGs
   if (hs.startsWith("#frames=")) (async () => {
-    const [list, p] = hs.slice(8).split("@"); seed(+p || 720); drag.p = +(qs.get("pitch") ?? 0); drag.a = +(qs.get("turn") ?? 0); // ?pitch=, ?turn=: test the drag
-    for (const sec of list.split(",").map(Number)) { draw(sec, size); sync(); await post(`/frame?t=${sec}`, cv.toDataURL("image/png").split(",")[1]); }
+    const [list, p] = hs.slice(8).split("@"); seed(+p || 720); drag.p = +(qs.get("pitch") ?? 0); drag.a = +(qs.get("turn") ?? 0); endT = +(qs.get("end") ?? 1e9); // ?end=: test the end card // ?pitch=, ?turn=: test the drag
+    // ?taa: with temporal smoothing, as the page plays (the 8 frames before each build its history)
+    for (const sec of list.split(",").map(Number)) { if (qs.has("taa")) for (let k = 8; k > 0; k--) draw(sec - k / 60, size, size, true); draw(sec, size, size, qs.has("taa")); sync(); await post(`/frame?t=${sec}`, shot("image/png").split(",")[1]); }
   })();
   // #perf: ms per frame, waiting for the GPU, at 1080 and 2160 at several moments
   if (hs.startsWith("#perf")) (async () => { // #perf[=t1,t2,...]: those moments instead of the standard five
     const out: Record<string, number> = {};
     const at = hs.length > 6 ? hs.slice(6).split(",").map(Number) : [5, 20, 33, 45, 55];
     for (const n of [1080, 2160]) for (const sec of at) {
-      seed(n); draw(sec, n); sync();
-      const t = performance.now(); for (let i = 0; i < 20; i++) { draw(sec, n); sync(); }
+      seed(n); draw(sec, n, n, true); sync();
+      const t = performance.now(); for (let i = 0; i < 20; i++) { draw(sec, n, n, true); sync(); } // as the page draws: with temporal smoothing
       out[`frame_${n}_t${sec}`] = Math.round((performance.now() - t) / 20 * 100) / 100;
     }
     await post("/perf", JSON.stringify(out));
   })();
   // #video=<fps>@<px>[@end]: every frame at its exact instant as a JPEG, for tools/video.ts
   if (hs.startsWith("#video=")) (async () => {
-    const [f, p, e] = hs.slice(7).split("@"), fps = +f || 60, end = +e || DUR; seed(+p || 1080);
-    for (let i = 0; i < end * fps; i++) { draw(i / fps, size); await post(`/vframe?i=${i}`, cv.toDataURL("image/jpeg", .95).split(",")[1]); }
+    const [f, p, e] = hs.slice(7).split("@"), fps = +f || 60, end = +e || DUR; seed(+p || 1080); endT = end;
+    for (let i = 0; i < end * fps; i++) { draw(i / fps, size); await post(`/vframe?i=${i}`, shot("image/jpeg", .95).split(",")[1]); }
     await post("/vdone", "");
   })();
   // #jumps=<fps>@<px>[@from[@to]]: the jump detector. Every frame of the piece, and how much each differs from the one before (mean |diff| per channel,
@@ -202,7 +253,7 @@ if (DEBUG && hs.length > 1 && !hs.startsWith("#record")) {
       if (pcm.length >= secs * SR * 2) { sp.onaudioprocess = null; fetch("http://127.0.0.1:4322/wav", { method: "POST", body: new Float32Array(pcm).buffer }).then(() => fetch("http://127.0.0.1:4322/perf", { method: "POST", body: JSON.stringify({ recorded: pcm.length / 2 / SR }) })); } };
   }
   const go = () => { if (ctx.state == "running") { if (!started) { started = true; restart((performance.now() - p0) / 1000 + .5); show(); } pump(); } // the music joins where the picture is
-    const T = started ? Math.max(0, ctx.currentTime - base + from) : (performance.now() - p0) / 1000; draw(T, size); if (clock) document.title = T.toFixed(1); requestAnimationFrame(go); }; go();
+    const T = started ? Math.max(0, ctx.currentTime - base + from) : (performance.now() - p0) / 1000; draw(T, size, cv.height, true); if (clock) document.title = T.toFixed(1); requestAnimationFrame(go); }; go();
   const wake = () => { if (ctx.state != "running") ctx.resume().then(show); };
   addEventListener("pointerdown", wake); wake(); show(); // try at once: where autoplay is allowed, sound starts with the picture
   btn.addEventListener("pointerdown", e => { e.stopPropagation(); if (ctx.state != "running") { ctx.resume().then(show); if (muted) setMute(false); } else setMute(!muted); });
@@ -217,5 +268,6 @@ if (DEBUG && hs.length > 1 && !hs.startsWith("#record")) {
   addEventListener("keydown", e => { wake();
     if (e.key == "i" && started) restart(36); // i: straight to the kiss at c = i, music and all
     if (e.key == "m") setMute(!muted);
-    if (e.key == "Escape") console.log("T3QUIT"); }); // Esc: the executable closes its window
+    if (e.key == "t") tt = lastT;
+    if (e.key == "Escape") { te = performance.now(); setTimeout(() => console.log("T3QUIT"), 3e3); } }); // Esc: the dedication, then the executable closes its window
 }

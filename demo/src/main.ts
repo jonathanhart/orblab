@@ -288,6 +288,21 @@ if (DEBUG) {
     }
     document.title = "frames done";
   })();
+  // #video=<fps>@<px>: for demo/tools/video.ts. First the piece's sound (the same 90 s the page plays, the last 1.5 s faded) as raw floats, left
+  // then right; then every frame at its exact instant as a JPEG, the picture fading out with the sound, the way the page shows it.
+  if (h.startsWith("#video=")) (async () => {
+    const [f, p] = h.slice(7).split("@"), fps = +f || 60, px = +p || 1080;
+    AA = 4; cv.width = cv.height = px; W2 = px; screenOf(cv);
+    const got = drain(play()), [l, r] = drain(synth(got)), N = TICKS / 60 * SR, F = 1.5 * SR;
+    for (const c of [l, r]) for (let i = N - F; i < N; i++) c[i] *= (N - i) / F;
+    await post("/audio", new Blob([l.subarray(0, N), r.subarray(0, N)]));
+    reset(); first();
+    for (let i = 0, n = Math.round(TICKS / 60 * fps); i < n; i++) {
+      const T = i / fps; advance(Math.min(TICKS, Math.floor(T * 60))); show(Math.min(1, Math.max(0, (TICKS / 60 - T) / 1.5)));
+      await post(`/vframe?i=${i}`, cv.toDataURL("image/jpeg", 0.95).split(",")[1]);
+    }
+    await post("/vdone", "");
+  })();
   // #perf: ms per frame (sim + orb passes + shader, waiting for the GPU) at each AA; then where it goes (forcing a GPU wait after each
   // part), then the field shader alone at bigger backing stores.
   if (h === "#perf") (async () => {

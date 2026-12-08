@@ -2,11 +2,11 @@
 
 Generative audio-visual pieces by synja, where the music and the picture both come from the same math. Each track is a size-coded demo: one small executable that builds its audio and graphics at load time, plus a web version on [synja.com](https://synja.com/).
 
-| Track | Subject | Web | Release |
-|---|---|---|---|
-| 01 | a lattice of beads crossing planes | — | `demo/dist/TRACK01` |
-| 02 | Zeta Seeking Zero: the Riemann zeta function | [synja.com/02](https://synja.com/02/) | `track02/dist/TRACK02` |
-| 03 | Mandelbrot meets Julia: z² + c | [synja.com](https://synja.com/) | `track03/dist/TRACK03` |
+| Track | Subject | Web | Release | Size |
+|---|---|---|---|---|
+| 01 | a lattice of beads crossing planes | — | `demo/dist/TRACK01` | 16.0 KB |
+| 02 | Zeta Seeking Zero: the Riemann zeta function | [synja.com/02](https://synja.com/02/) | `track02/dist/TRACK02` | 17.0 KB |
+| 03 | Mandelbrot meets Julia: z² + c | [synja.com](https://synja.com/) | `track03/dist/TRACK03` | 15.1 KB |
 
 The releases run on macOS with Google Chrome. Everything builds with [Bun](https://bun.sh).
 
@@ -14,7 +14,7 @@ The releases run on macOS with Google Chrome. Everything builds with [Bun](https
 
 A 90-second piece in the style of a 90s intro: setup screen, loader, title card, the piece itself, ANSI credits, and an exit to a DOS prompt. A lattice of beads moves through invisible planes, and each crossing plays a note. The bass comes from a hex field and the chords from level sets across it. The notes come from a headless run of the simulation, the audio from an offline software synth, and the picture from WebGL. The ANSI art is generated too.
 
-The release is a single file of at most 16,384 bytes: a shell header followed by the gzipped page.
+The release is a single file of 16,334 bytes (16.0 KB, under the 16,384-byte limit): a shell header followed by the gzipped page.
 
 ```sh
 demo/dist/TRACK01          # run it; any key skips to the credits
@@ -29,7 +29,7 @@ A 5-minute piece built on the Riemann hypothesis. At load it computes the first 
 
 The picture shows ζ's contour and phase lines as 3D wireframe converging on each zero, with the critical line Re(s) = ½ as a lit axis. S(t) steers the camera. Unusual zeros (Gram's law failures, close pairs, wide gaps) are highlighted, and the equations are shown on screen as it plays.
 
-On the web, drag to turn and pitch, hold G or space to fall into a zero, and press any key to skip to the credits. The release is slightly over the 16K target.
+On the web, drag to turn and pitch, hold G or space to fall into a zero, and press any key to skip to the credits. The release is 17,357 bytes (17.0 KB), slightly over the 16K target.
 
 ```sh
 track02/dist/TRACK02       # run it
@@ -50,7 +50,7 @@ Each launch uses a random seed that sets the opening path, the tour, the colours
 
 - Web: [synja.com](https://synja.com/) (sound is on; the browser asks for a tap first). Drag to turn and pitch, press **m** or the ♪ button to mute, and press **i** to jump to the first meeting at c = i.
 - Video: [mandelbrot-meets-julia-1080p.mp4](https://media.synja.com/03/mandelbrot-meets-julia-1080p.mp4)
-- Release: `track03/dist/TRACK03`, 15,458 bytes, runs until you press Esc. To download it, take TRACK03.zip from the [release page](https://github.com/jonathanhart/orblab/releases/tag/track-03) and double-click `TRACK03.command` (the first time, right-click and choose Open).
+- Release: `track03/dist/TRACK03`, 15,458 bytes (15.1 KB), runs until you press Esc. To download it, take TRACK03.zip from the [release page](https://github.com/jonathanhart/orblab/releases/tag/track-03) and double-click `TRACK03.command` (the first time, right-click and choose Open).
 
 ```sh
 track03/dist/TRACK03                  # run it
