@@ -412,6 +412,11 @@ export function draw(T: number, w: number, h: number) {
   if (ph == 1 && fp) { const [r, g, bl] = hue(Math.abs(p.nodes[fr].v) / N * .8 + s.g[fr] * .05 + T * .03), m = Math.max(.9, Math.min(1.6, fp[2])); quad(fp[0], fp[1], fp[0], fp[1], 40 * px * m, 6 * px * m * (1 + .3 * Math.sin(T * 25)), .5 + r * .5, .5 + g * .5, .5 + bl * .5, 1.6); }
   for (let i = i0; i >= 0 && p.t[i] > T - .8; i--) if (p.ev[i].k == 2) { const o = at3(p.ev[i].node), f = Math.exp(-(T - p.t[i]) * 4); if (o) { const m = Math.max(.9, Math.min(3, o[2])); quad(o[0], o[1], o[0], o[1], 60 * px * m, (8 + 30 * (1 - f)) * px * m, 1, .2, .15, 2.5 * f); } }
   if (T >= p.te && T - p.te < 1.5) { const f = Math.exp(-(T - p.te) * 2), o = at3(ok ? fr : 0); if (o) quad(o[0], o[1], o[0], o[1], h * .5, h * (.03 + .2 * (1 - f)), ok ? 1 : .9, ok ? .8 : .1, ok ? .4 : .2, 1.2 * f); }
+  const star = (X: number, Y: number, sz: number, r: number, g: number, b: number, f: number, sd: number) => {
+    if (f < .02) return; sz *= 1.5; const L = sz * (1.4 + 3.2 * f), t0 = .3 * Math.sin(sd) + T * .2;
+    quad(X, Y, X, Y, sz * .9, sz * .18 * (1 + 2 * f), 1, 1, 1, 6 * f); // the hot white point
+    quad(X, Y, X, Y, sz * 1.8, sz * .4, r, g, b, 3 * f); // its colour round it
+    for (let k = 0; k < 8; k++) { const a = t0 + k * Math.PI / 4, l = k % 2 ? L * .45 : L; quad(X - l * Math.cos(a), Y - l * Math.sin(a), X + l * Math.cos(a), Y + l * Math.sin(a), sz * .14, sz * .035 + .8 * px, .4 + .6 * r, .4 + .6 * g, .4 + .6 * b, 3.6 * f); } };
   // every note is a little supernova where it was played: a white-hot flash, a shockwave ring racing out, and ejecta flung every way in its
   // switch's colour, slowing as they go. A guess is the big one, a forced pluck a small one, a clash blows up red and widest, and a back-up
   // runs backwards: the ring falls in and the ejecta are pulled home (a branch giving up)
@@ -422,6 +427,7 @@ export function draw(T: number, w: number, h: number) {
     const m = Math.max(.7, Math.min(2.5, o[2])) * px, R = [70, 34, 110, 55][e.k] * m, inv = e.k == 3, f = Math.exp(-a * 3), gr = inv ? Math.exp(-a * 4) : 1 - Math.exp(-a * 5);
     const [r, g, b] = e.k == 2 ? [1, .3, .15] : inv ? [.6, .4, 1] : hue(Math.abs(e.v) / N * .8 + s.g[n] * .05 + T * .03);
     quad(o[0], o[1], o[0], o[1], R * .9, R * .12 * (1 + 2 * Math.exp(-a * 9)), .6 + .4 * r, .6 + .4 * g, .6 + .4 * b, 3 * Math.exp(-a * 7)); // the flash
+    star(o[0], o[1], [34, 24, 44, 22][e.k] * m, r, g, b, Math.exp(-a * 4.5), i); // and its star
     const rr = R * gr, ns = 16; // the ring
     for (let k = 0; k < ns; k++) { const t0 = k / ns * 6.2832, t1 = (k + 1) / ns * 6.2832; quad(o[0] + rr * Math.cos(t0), o[1] + rr * Math.sin(t0), o[0] + rr * Math.cos(t1), o[1] + rr * Math.sin(t1), 5 * m, 1.3 * m, r, g, b, 1.6 * f); }
     const ne = e.k == 1 ? 6 : 11; // the ejecta
@@ -435,11 +441,12 @@ export function draw(T: number, w: number, h: number) {
     if (kd == 1 || kd == 8 || (kd == 0 && am > .2) || (kd == 7 && am < .15)) continue; // the search's notes: drawn at their branches
     const a = T - st * STEP - dl; if (a < 0 || a > 1.3) continue;
     const el = kd == 3 || kd == 6 ? 0 : kd == 5 ? 1.6 : kd == 2 ? -1.6 : Math.max(-1.4, Math.min(1.6, (m - 66) / 14)), az = pan * 1.6 + [0, 0, 3.4, 0, 1.2, 2.2, 0, 4, 0, -.9, 5.2][kd] + hsh(st, kd) * .3;
-    const R = kd == 3 || kd == 6 ? 0 : 3.3, o = P(c[0] + R * Math.cos(az), c[1] + el * 1.4, c[3] + R * Math.sin(az)); if (!o) continue;
+    const sr = Math.min(1, D * .16), R = kd == 3 || kd == 6 ? 0 : 3.3 * sr, o = P(c[0] + R * Math.cos(az), c[1] + el * 1.4 * sr, c[3] + R * Math.sin(az)); // (the shell shrinks as the camera comes in, so it is always in front of it) if (!o) continue;
     const mm = Math.max(.7, Math.min(2.2, o[2])) * px, fl = Math.exp(-a * [4, 4, 3, 5, 5, 9, 2, 4, 4, 6, 1.5][kd]);
     const [r, g, b] = kd == 3 ? [1, .85, .6] : kd == 4 ? [1, .4, .8] : kd == 5 ? [.4, 1, 1] : kd == 2 ? [.55, .3, 1] : kd == 6 ? [1, 1, 1] : kd == 7 ? [1, .3, .2] : kd == 9 || kd == 0 ? [1, .8, .35] : hue(m / 12);
     if (kd == 3 || kd == 6) { const rr = (kd == 6 ? h * .5 : h * .22) * (1 - Math.exp(-a * 4)) * mm / px; for (let q = 0; q < 24; q++) { const t0 = q / 24 * 6.2832, t1 = (q + 1) / 24 * 6.2832; quad(o[0] + rr * Math.cos(t0), o[1] + rr * Math.sin(t0), o[0] + rr * Math.cos(t1), o[1] + rr * Math.sin(t1), 6 * mm, 1.6 * mm, r, g, b, 1.4 * fl * (.5 + am)); } }
     else if (kd == 4) for (let q = 0; q < 8; q++) { const t = q / 8 * 6.2832 + hsh(st, q), d = 40 * mm * (1 - Math.exp(-a * 6)); quad(o[0], o[1], o[0] + d * Math.cos(t), o[1] + d * Math.sin(t), 4 * mm, 1.2 * mm, r, g, b, 2 * fl); }
+    star(o[0], o[1], [26, 22, 30, 40, 26, 16, 50, 26, 22, 18, 22][kd] * mm, r, g, b, Math.exp(-a * 5) * (kd == 10 ? .6 : 1), st * 11 + kd);
     const sz = [14, 10, 30, 0, 12, 7, 0, 16, 10, 9, 22][kd] * mm * (.6 + am);
     quad(o[0], o[1], o[0], o[1], sz * 2, sz * .22 * (1 + 2 * fl), .15 + .85 * r, .15 + .85 * g, .15 + .85 * b, 2.6 * fl * (kd == 10 ? .6 : 1)); }
   // and the sky answers: a field of stars hangs round the search (fixed in its space, so they swing past as the camera flies), and every one
