@@ -240,13 +240,17 @@ ear.v = (k: number, m: number, a: number, pan: number) => { ears.push([k, m, a, 
 ear.vs = { push: (o: { f: number; a: number; pan: number; t: number }) => ears.push([9, 69 + 12 * Math.log2(o.f / 440), o.a, o.pan, -o.t]) } as any;
 function heard(st: number) { while (HEARD.length <= st) { const i = HEARD.length; ears = []; ear.st += (struggle(i * STEP) - ear.st) * .25; ear.schedule(i);
   if (i % 32 == 0) for (const d of [0, 2, 4, 6]) ears.push([10, KEY + deg(chord(i * STEP) + d), .1, (d - 3) * .2, 0]); HEARD.push(ears); } return HEARD[st]; }
-const LOOP = [0], ORB = [0];
+const LOOP = [0], ORB = [0], APART = [0];
+/** How far apart the stars have drifted (0 together): they wander off through the slow parts, and every answer found draws them back
+ *  together over a couple of seconds (and then they start drifting off again). Same grid as the loop. */
+function apart(T: number) { loop(T); const k = Math.max(0, T * 10), i = k | 0; return APART[i] + (APART[i + 1] - APART[i]) * (k - i); }
 /** The orbit, in turns: the camera always circles the lattice, faster in the slow moments when it is pulled right out. Same grid as the loop. */
 function orbit(T: number) { loop(T); const k = Math.max(0, T * 10), i = k | 0; return ORB[i] + (ORB[i + 1] - ORB[i]) * (k - i); }
 function loop(T: number) { const k = Math.max(0, T * 10), i = k | 0;
   while (LOOP.length < i + 2) { const h = heatAt(LOOP.length / 10), c = LOOP[LOOP.length - 1];
     LOOP.push(c + .007 + h * h * .028); // never at rest, no up or down: always tumbling round, the heavy notes driving it faster
-    ORB.push(ORB[ORB.length - 1] + .004 + (1 - h) ** 2 * .005); }
+    ORB.push(ORB[ORB.length - 1] + .004 + (1 - h) ** 2 * .005);
+    { const t = APART.length / 10, z = at(t).p, a = APART[APART.length - 1]; APART.push(z.ok && t > z.te && t - z.te < 2.5 ? a * .93 : Math.min(3, a + (1 - h) ** 2 * .012)); } }
   return LOOP[i] + (LOOP[i + 1] - LOOP[i]) * (k - i); }
 function swing(T: number) { const k = Math.max(0, T * 2), i = k | 0; while (CALM.length < i + 2) { const q = Math.max(0, 1 - cam(CALM.length * .5)[7] * 2.5); CALM.push(CALM[CALM.length - 1] + q * q * .5); } return CALM[i] + (CALM[i + 1] - CALM[i]) * (k - i); }
 /** The camera: the aim over 3 s either side (the score is known ahead; the heading, which way the search is going, over a wider bell than the place, so the camera turns slower than it travels), sampled on a fixed grid so a note landing never ticks it, a bell curve wide enough that a new puzzle, an answer or a turn in
@@ -416,7 +420,7 @@ export function draw(T: number, w: number, h: number) {
     if (f < .02) return; sz *= 1.5; const L = sz * (1.4 + 3.2 * f), t0 = .3 * Math.sin(sd) + T * .2;
     quad(X, Y, X, Y, sz * .9, sz * .18 * (1 + 2 * f), 1, 1, 1, 6 * f); // the hot white point
     quad(X, Y, X, Y, sz * 1.8, sz * .4, r, g, b, 3 * f); // its colour round it
-    for (let k = 0; k < 8; k++) { const a = t0 + k * Math.PI / 4, l = k % 2 ? L * .45 : L; quad(X - l * Math.cos(a), Y - l * Math.sin(a), X + l * Math.cos(a), Y + l * Math.sin(a), sz * .14, sz * .035 + .8 * px, .4 + .6 * r, .4 + .6 * g, .4 + .6 * b, 3.6 * f); } };
+    for (let k = 0; k < 8; k++) { const a = t0 + k * Math.PI / 4, l = k % 2 ? L * .45 : L; quad(X - l * Math.cos(a), Y - l * Math.sin(a), X + l * Math.cos(a), Y + l * Math.sin(a), Math.min(sz * .1, 4 * px), Math.min(sz * .025, 1 * px) + .7 * px, .4 + .6 * r, .4 + .6 * g, .4 + .6 * b, 3.6 * f); } };
   // every note is a little supernova where it was played: a white-hot flash, a shockwave ring racing out, and ejecta flung every way in its
   // switch's colour, slowing as they go. A guess is the big one, a forced pluck a small one, a clash blows up red and widest, and a back-up
   // runs backwards: the ring falls in and the ejecta are pulled home (a branch giving up)
@@ -452,11 +456,11 @@ export function draw(T: number, w: number, h: number) {
   // and the sky answers: a field of stars hangs round the search (fixed in its space, so they swing past as the camera flies), and every one
   // of them lights on every note: each note sends a ripple out through the whole field from where it was played, every star flashing in the
   // note's colour as the wave reaches it (a guess bright, a clash brightest), and between notes they glow faintly, twinkling
-  { const ns: number[][] = [];
+  { const ns: number[][] = [], ap = apart(T);
     for (let i = i0; i >= 0 && T - p.t[i] < 1.4 && ns.length < 28; i--) { const e = p.ev[i]; if (e.k > 3) continue; const n = e.k == 3 ? p.nodes[e.node].up : e.node;
       ns.push([s.x[n], s.y[n], s.z[n], T - p.t[i], [1.2, .7, 1.8, .6][e.k], ...(e.k == 2 ? [1, .35, .2] : hue(Math.abs(e.v) / N * .8 + T * .03))]); }
     for (let j = 0; j < 480; j++) {
-      const y = 1 - 2 * (j + .5) / 480, rr = Math.sqrt(1 - y * y), th = j * 2.39996, R = 3 + 4 * hsh(j, 13), X = c[0] + R * rr * Math.cos(th), Yy = c[1] + R * y, Z = c[3] + R * rr * Math.sin(th);
+      const y0 = 1 - 2 * (j + .5) / 480, th = j * 2.39996 + ap * 1.2 * (hsh(j, 16) - .5), y = Math.max(-1, Math.min(1, y0 + ap * .25 * (hsh(j, 17) - .5))), rr = Math.sqrt(1 - y * y), R = (3 + 4 * hsh(j, 13)) * (1 + ap * (.3 + .7 * hsh(j, 15))), X = c[0] + R * rr * Math.cos(th), Yy = c[1] + R * y, Z = c[3] + R * rr * Math.sin(th);
       let br = .1 * (.6 + .4 * Math.sin(T * 3 + j * 1.7)), r = .9 * br, g = .8 * br, b = .7 * br;
       for (const q of ns) { const ag = q[3] - Math.hypot(X - q[0], Yy - q[1], Z - q[2]) / 14; if (ag < 0) continue; const fl = q[4] * Math.exp(-ag * 4) * Math.min(1, ag * 40); br += fl; r += fl * q[5]; g += fl * q[6]; b += fl * q[7]; }
       const o = P(X, Yy, Z); if (!o) continue;
@@ -543,9 +547,9 @@ function readout(T: number, p: Puzzle, i0: number) {
   // switch sits in, every switch coloured as the search has it (cyan true, violet false, grey open; the step's own switch gold), and a line
   // saying what the step did to the formula and the sound it made
   { const SB = "₀₁₂₃₄₅₆₇₈₉", xs = (l: number) => (l < 0 ? "¬" : "") + "x" + [...String(Math.abs(l))].map(d => SB[+d]).join(""), NM = "C C# D D# E F F# G G# A A# B".split(" ");
-    const lh = u * 1.35, x0 = cx, y0 = h - u * 8.6;
-    x.fillStyle = "rgba(0,4,10,.72)"; x.fillRect(x0 - u * .6, y0 - lh * 6, w * .64, lh * 8.2);
-    x.font = `${u * 1.05}px Menlo,Consolas,monospace`;
+    const bw = Math.min(w - 2 * cx, u * 62), x0 = (w - bw) / 2, lh = u * 1.6, y0 = h * .8;
+    x.fillStyle = "rgba(0,4,10,.74)"; x.fillRect(x0 - u * .8, y0 - lh * 6, bw + u * 1.6, lh * 8.2); x.strokeStyle = "#245"; x.strokeRect(x0 - u * .8, y0 - lh * 6, bw + u * 1.6, lh * 8.2);
+    x.font = `${u * 1.3}px Menlo,Consolas,monospace`;
     x.fillStyle = "#9bd"; x.fillText(`φ = ${p.m} rules, all at once:  (a ∨ b ∨ c) ∧ (a ∨ b ∨ c) ∧ …`, x0, y0 - lh * 5.2);
     if (ph == 1 && e && e.k < 4) {
       const v = Math.abs(e.v), cl = e.k == 2 ? [e.c] : p.cl.map((c, j) => c.some(l => Math.abs(l) == v) ? j : -1).filter(j => j >= 0);
@@ -554,16 +558,16 @@ function readout(T: number, p: Puzzle, i0: number) {
         c.forEach((l, i) => { const sv = val[Math.abs(l)] * Math.sign(l); if (Math.abs(l) == v && e.k < 2) sv > 0 ? kp++ : sq++;
           parts.push([xs(l), Math.abs(l) == v && e.k != 2 ? "#fd5" : e.k == 2 ? "#f55" : sv > 0 ? "#5ff" : sv < 0 ? "#a6f" : "#778"]); if (i < 2) parts.push([" ∨ ", "#567"]); });
         parts.push([")", "#567"]); parts.push([" ∧ ", "#456"]);
-        const wd = parts.reduce((a, [t]) => a + x.measureText(t).width, 0); if (X + wd > w * .62) { X = x0; Y += lh; if (Y > y0) break; }
+        const wd = parts.reduce((a, [t]) => a + x.measureText(t).width, 0); if (X + wd > x0 + bw) { X = x0; Y += lh; if (Y > y0) break; }
         for (const [t, col] of parts) { x.fillStyle = col; x.fillText(t, X, Y); X += x.measureText(t).width; } }
       const nt = note(e.v, chord(p.t[i0])), nn = NM[nt % 12] + ((nt / 12 | 0) - 1);
       x.fillStyle = e.k == 2 ? "#f77" : "#fe9";
       x.fillText(e.k == 0 ? `guess ${xs(v)} = ${e.v > 0 ? 1 : 0}   keeps ${kp} rule${kp == 1 ? "" : "s"}, squeezes ${sq}   →  ♪ bell ${nn}` :
-        e.k == 1 ? `forced ${xs(v)} = ${e.v > 0 ? 1 : 0}   (a rule left it no other way)   keeps ${kp}, squeezes ${sq}   →  ♪ pluck ${nn}` :
+        e.k == 1 ? `forced ${xs(v)} = ${e.v > 0 ? 1 : 0}   (no other way)  keeps ${kp}, squeezes ${sq}   →  ♪ pluck ${nn}` :
         e.k == 2 ? `rule ${e.c + 1}: all three false, φ cannot hold here   →  ♪ stab ${p.cl[e.c].map(l => { const m = KEY + 13 + deg(Math.abs(l) % 14); return NM[m % 12]; }).join(" ")}` :
         `back up: undo ${xs(v)}, try the other way   →  ♪ glide down from ${nn}`, x0, y0 + lh * 1.2); }
-    else if (ph == 2) { x.fillStyle = "#fd5"; x.fillText(`φ = 1   every one of the ${p.m} rules kept, checked in one pass   →  ♪ the check, then the answer's chord`, x0, y0 + lh * 1.2); }
-    else if (ph == 3) { x.fillStyle = "#f66"; x.fillText(`φ = 0 for every setting of all ${N} switches: no answer exists   →  ♪ the boom`, x0, y0 + lh * 1.2); }
+    else if (ph == 2) { x.fillStyle = "#fd5"; x.fillText(`φ = 1   all ${p.m} rules kept, checked in one pass  →  ♪ check, then the answer`, x0, y0 + lh * 1.2); }
+    else if (ph == 3) { x.fillStyle = "#f66"; x.fillText(`φ = 0 for every setting: no answer exists  →  ♪ the boom`, x0, y0 + lh * 1.2); }
     x.font = `${u * 1.15}px Menlo,Consolas,monospace`; }
   // the curve: steps to solve (up, log) against rules per switch (across), every finished puzzle a dot: cyan solved, red impossible
   const gw = u * 22, gh = u * 11, gx = w - gw - cx, gy = u * 3, ax = (a: number) => gx + Math.log(a) / Math.log(16) * gw, ay = (st: number) => gy + gh - Math.log(st) / Math.log(400) * gh;
@@ -577,7 +581,7 @@ function readout(T: number, p: Puzzle, i0: number) {
     x.fillText(p.ok ? "ORACLE: here is the answer, for free. if only P = NP." : "ORACLE: there is no answer. proving that is the hard part.", w / 2, h * .82); x.textAlign = "start"; }
   // up front: it is live. A few seconds in, until the first touch (never in a video, where nobody can)
   if (!flew && T > 5 && endT > 1e8) { x.globalAlpha = Math.min(1, (T - 5) / 1.5) * (.75 + .25 * Math.sin(T * 2)); x.fillStyle = "#fff"; x.textAlign = "center"; x.font = `${u * 1.5}px Menlo,monospace`;
-    x.fillText("this is live, not a video  \u00b7  drag to fly through it", w / 2, h - u * 9); x.textAlign = "start"; x.font = `${u * 1.15}px Menlo,Consolas,monospace`; x.globalAlpha = show; }
+    x.fillText("this is live, not a video  \u00b7  drag to fly through it", w / 2, u * 9); x.textAlign = "start"; x.font = `${u * 1.15}px Menlo,Consolas,monospace`; x.globalAlpha = show; }
   if (gk > .5) { x.globalAlpha = gk * (.6 + .4 * Math.sin(T * 30)); x.fillStyle = "#fd5"; x.fillText("GIMBAL LOCK", cx, u * 7.2); }
   glow(hud, u * .35);
 }
