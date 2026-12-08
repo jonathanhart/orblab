@@ -227,9 +227,9 @@ function heatAt(T: number) { const { p, q } = at(T); let ht = 0;
   for (const z of [q, p]) if (z) for (let k = Math.max(0, last(z, T - 3)); k < z.ev.length && z.t[k] < T + .8; k++) { const e = z.ev[k], d = z.t[k] - T; if (e.k > 3) continue;
     ht += Math.exp(-d * d / (d > 0 ? .125 : 2)) * [1.4, .6, 2.2, .8][e.k]; }
   return 1 - Math.exp(-ht / 3); }
-/** The loop, in turns: the camera goes round the lattice end over end, pushed by the heat. When the heavy notes come it dives in and swims
- *  down under the belly, and as they relent it carries on up and over and settles back on top (it heads for the nearest whole turn, a turn
- *  of the loop being "on top" again). Integrated on a 10 Hz grid and kept, so it is a pure function of T. */
+/** The loop, in turns: the camera tumbles round the lattice end over end, over the top and under the belly and on round, never resting and
+ *  with no up or down (no gravity); the heavy notes drive it faster and bring it in, diving. Integrated on a 10 Hz grid and kept, so it is a
+ *  pure function of T. */
 /** Every voice the synth plays, step by step (32nds): [kind, pitch (midi), loudness, pan, delay (s)]. The synth's own schedule() is run
  *  here with its voice calls caught instead of sounded, and its struggle carried the same way render() carries it, so this is exactly
  *  what is heard. Kinds as music.ts (0 bell, 1 pluck, 2 bass, 3 kick, 4 clap, 5 hat, 6 boom, 7 stab, 8 glide, 9 tick), and 10 the pad
@@ -241,13 +241,12 @@ ear.vs = { push: (o: { f: number; a: number; pan: number; t: number }) => ears.p
 function heard(st: number) { while (HEARD.length <= st) { const i = HEARD.length; ears = []; ear.st += (struggle(i * STEP) - ear.st) * .25; ear.schedule(i);
   if (i % 32 == 0) for (const d of [0, 2, 4, 6]) ears.push([10, KEY + deg(chord(i * STEP) + d), .1, (d - 3) * .2, 0]); HEARD.push(ears); } return HEARD[st]; }
 const LOOP = [0], ORB = [0];
-/** The orbit, in turns: in the slow moments the camera, pulled right out, circles the whole lattice (a turn in about 25 s when all is quiet),
- *  easing off as the notes come back. Same grid as the loop. */
+/** The orbit, in turns: the camera always circles the lattice, faster in the slow moments when it is pulled right out. Same grid as the loop. */
 function orbit(T: number) { loop(T); const k = Math.max(0, T * 10), i = k | 0; return ORB[i] + (ORB[i + 1] - ORB[i]) * (k - i); }
-// (it settles on the nearest half turn: on top, or underneath looking up into it, turn about; and the pitch warps so it passes over the top
-// quickly and lingers going under)
 function loop(T: number) { const k = Math.max(0, T * 10), i = k | 0;
-  while (LOOP.length < i + 2) { const h = heatAt(LOOP.length / 10), c = LOOP[LOOP.length - 1], to = Math.round(c * 2) / 2 - c; LOOP.push(c + h * h * .03 + (1 - h) * Math.sign(to) * Math.min(Math.abs(to), .01)); ORB.push(ORB[ORB.length - 1] + (1 - h) ** 2 * .007); }
+  while (LOOP.length < i + 2) { const h = heatAt(LOOP.length / 10), c = LOOP[LOOP.length - 1];
+    LOOP.push(c + .007 + h * h * .028); // never at rest, no up or down: always tumbling round, the heavy notes driving it faster
+    ORB.push(ORB[ORB.length - 1] + .004 + (1 - h) ** 2 * .005); }
   return LOOP[i] + (LOOP[i + 1] - LOOP[i]) * (k - i); }
 function swing(T: number) { const k = Math.max(0, T * 2), i = k | 0; while (CALM.length < i + 2) { const q = Math.max(0, 1 - cam(CALM.length * .5)[7] * 2.5); CALM.push(CALM[CALM.length - 1] + q * q * .5); } return CALM[i] + (CALM[i + 1] - CALM[i]) * (k - i); }
 /** The camera: the aim over 3 s either side (the score is known ahead; the heading, which way the search is going, over a wider bell than the place, so the camera turns slower than it travels), sampled on a fixed grid so a note landing never ticks it, a bell curve wide enough that a new puzzle, an answer or a turn in
@@ -308,7 +307,7 @@ export function draw(T: number, w: number, h: number) {
   gk = Math.exp(-Math.pow(((pit % Math.PI) + Math.PI) % Math.PI - Math.PI / 2, 2) / .015);
   const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit), vz = Math.exp(.45 * Math.sin(T * .11 + .5 * Math.sin(T * .05))), D0 = 3 * vz * Math.exp(drag.z), FL = .55 * h / vz, ax = c[0] + fl[3] * 2.6 + drag.x, ay = c[1] + fl[4] * 2.6 + drag.y, az = c[3] + fl[5] * 2.6 + drag.w;
   // and it leans as the search pushes the lattice: a gentle roll, never a spiral
-  const roll = .35 * Math.sin(o3[2] * .8) + .3 * ks + Math.PI * lp + .25 * Math.sin(T * .37) + drag.r, cr = Math.cos(roll), sr = Math.sin(roll);
+  const roll = .35 * Math.sin(o3[2] * .8) + .3 * ks + Math.PI * lp + T * .06 + .25 * Math.sin(T * .37) + drag.r, cr = Math.cos(roll), sr = Math.sin(roll);
   // The lattice moves too, in its own frame (so it tumbles against the sand, which turns only with the camera): around the focus it turns only
   // as the search pushes it (o3: every note a nudge about its switch's axis, kept), and it breathes: it stretches along three axes that the
   // same pushes turn, each swelling while another squeezes, and beats like a heart (heart, above).
@@ -332,10 +331,10 @@ export function draw(T: number, w: number, h: number) {
     Dm = Math.max(Dm, sw * sw * (3 - 2 * sw) * (y1 * sp + dz * cp + Math.hypot(x1, y1 * cp - dz * sp) / fit)); } }
   // dv: how hard it is diving round the loop (its speed, in turns a second, over a second either side). It only comes in close while it
   // dives through the turn; everything else, slow or busy, is watched from out wide
-  const bel = Math.sin(Math.PI * (lp - Math.floor(lp))) ** 2, dv = Math.min(1, Math.abs(loop(T + .6) - loop(T - .6)) / .18); // bel: how far round under the belly
+  const bel = Math.sin(Math.PI * (lp - Math.floor(lp))) ** 2, dv = Math.min(1, Math.max(0, (Math.abs(loop(T + .6) - loop(T - .6)) - .09) / .2)); // bel: how far round under the belly
   const D1 = Math.min(D0 * 1.3, Math.max(D0, Dm * 1.08 * (1 - .6 * ks))) ;
   let reach = 2.5; for (const z of [q, p]) if (z) { const zs = shape(z); for (let j = 1; j < zs.x.length && zs.born[j] <= T; j += 2) reach = Math.max(reach, Math.hypot(zs.x[j] - c[0], zs.y[j] - c[1], zs.z[j] - c[3])); } // (the last puzzle too: its tree is still there round the new one)
-  const Dc = D1 * .75 * (1 - .3 * bel), Do = Math.min(D1 * 4, Math.max(D1 * 2.4, vz * 1.7 * reach)), D = Math.max(Dc + (Do - Dc) * (1 - dv) ** 1.5, Dm * 1.06); // in close only while it dives round the loop, and never so close a note is lost
+  const Dc = D1 * 1.05 * (1 - .2 * bel), Do = Math.min(D1 * 2.6, Math.max(D1 * 1.9, vz * 1.4 * reach)), D = Math.max(Dc + (Do - Dc) * (1 - dv) ** 1.5, Dm * 1.06); // in close only while it dives round the loop, and never so close a note is lost
   view = { cy, sy, cp, sp, D, f: FL, cr, sr }; if (DEBUG) (view as any).dbg = [yaw, pit, roll, dv, D, hl, c[4], c[5], c[6], shot[0], 0, lp, D0, Dm];
   // and it wobbles: sine waves run through the cloud along all three axes (a few waves across the view, sized by the camera's distance so the
   // wobble reads the same near or far), as in the hair's shader
@@ -533,6 +532,32 @@ function readout(T: number, p: Puzzle, i0: number) {
   p.cl.forEach((_, j) => { x.fillStyle = j == bk ? "#f33" : ph == 2 && j / p.m < ck ? "#fd5" : ph == 3 && T > p.te ? "#511" : st[j] == 2 ? "#1a6" : st[j] == 1 ? "#334" : "#a22";
     x.fillRect(cx + j * cw, h - u * 3.2, Math.max(1, cw * .8), u * 1.2); });
   x.fillStyle = "#888"; x.fillText(`rules kept ${ph == 2 ? p.m : kept}/${p.m}`, cx, h - u * 5);
+  // the equation, and each note's part in it: the puzzle is one formula, phi = every rule (a or b or c) at once. Under each step, the rules its
+  // switch sits in, every switch coloured as the search has it (cyan true, violet false, grey open; the step's own switch gold), and a line
+  // saying what the step did to the formula and the sound it made
+  { const SB = "₀₁₂₃₄₅₆₇₈₉", xs = (l: number) => (l < 0 ? "¬" : "") + "x" + [...String(Math.abs(l))].map(d => SB[+d]).join(""), NM = "C C# D D# E F F# G G# A A# B".split(" ");
+    const lh = u * 1.35, x0 = cx, y0 = h - u * 8.6;
+    x.fillStyle = "rgba(0,4,10,.72)"; x.fillRect(x0 - u * .6, y0 - lh * 6, w * .64, lh * 8.2);
+    x.font = `${u * 1.05}px Menlo,Consolas,monospace`;
+    x.fillStyle = "#9bd"; x.fillText(`φ = ${p.m} rules, all at once:  (a ∨ b ∨ c) ∧ (a ∨ b ∨ c) ∧ …`, x0, y0 - lh * 5.2);
+    if (ph == 1 && e && e.k < 4) {
+      const v = Math.abs(e.v), cl = e.k == 2 ? [e.c] : p.cl.map((c, j) => c.some(l => Math.abs(l) == v) ? j : -1).filter(j => j >= 0);
+      let X = x0, Y = y0 - lh * 4, kp = 0, sq = 0;
+      for (const j of cl.slice(0, 18)) { const c = p.cl[j], parts: [string, string][] = [["(", "#567"]];
+        c.forEach((l, i) => { const sv = val[Math.abs(l)] * Math.sign(l); if (Math.abs(l) == v && e.k < 2) sv > 0 ? kp++ : sq++;
+          parts.push([xs(l), Math.abs(l) == v && e.k != 2 ? "#fd5" : e.k == 2 ? "#f55" : sv > 0 ? "#5ff" : sv < 0 ? "#a6f" : "#778"]); if (i < 2) parts.push([" ∨ ", "#567"]); });
+        parts.push([")", "#567"]); parts.push([" ∧ ", "#456"]);
+        const wd = parts.reduce((a, [t]) => a + x.measureText(t).width, 0); if (X + wd > w * .62) { X = x0; Y += lh; if (Y > y0) break; }
+        for (const [t, col] of parts) { x.fillStyle = col; x.fillText(t, X, Y); X += x.measureText(t).width; } }
+      const nt = note(e.v, chord(p.t[i0])), nn = NM[nt % 12] + ((nt / 12 | 0) - 1);
+      x.fillStyle = e.k == 2 ? "#f77" : "#fe9";
+      x.fillText(e.k == 0 ? `guess ${xs(v)} = ${e.v > 0 ? 1 : 0}   keeps ${kp} rule${kp == 1 ? "" : "s"}, squeezes ${sq}   →  ♪ bell ${nn}` :
+        e.k == 1 ? `forced ${xs(v)} = ${e.v > 0 ? 1 : 0}   (a rule left it no other way)   keeps ${kp}, squeezes ${sq}   →  ♪ pluck ${nn}` :
+        e.k == 2 ? `rule ${e.c + 1}: all three false, φ cannot hold here   →  ♪ stab ${p.cl[e.c].map(l => { const m = KEY + 13 + deg(Math.abs(l) % 14); return NM[m % 12]; }).join(" ")}` :
+        `back up: undo ${xs(v)}, try the other way   →  ♪ glide down from ${nn}`, x0, y0 + lh * 1.2); }
+    else if (ph == 2) { x.fillStyle = "#fd5"; x.fillText(`φ = 1   every one of the ${p.m} rules kept, checked in one pass   →  ♪ the check, then the answer's chord`, x0, y0 + lh * 1.2); }
+    else if (ph == 3) { x.fillStyle = "#f66"; x.fillText(`φ = 0 for every setting of all ${N} switches: no answer exists   →  ♪ the boom`, x0, y0 + lh * 1.2); }
+    x.font = `${u * 1.15}px Menlo,Consolas,monospace`; }
   // the curve: steps to solve (up, log) against rules per switch (across), every finished puzzle a dot: cyan solved, red impossible
   const gw = u * 22, gh = u * 11, gx = w - gw - cx, gy = u * 3, ax = (a: number) => gx + Math.log(a) / Math.log(16) * gw, ay = (st: number) => gy + gh - Math.log(st) / Math.log(400) * gh;
   x.strokeStyle = "#245"; x.lineWidth = 1; x.strokeRect(gx, gy, gw, gh);
