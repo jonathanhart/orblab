@@ -261,8 +261,10 @@ function cam(T: number) { const c = [0, 0, 0, 0, 0, 0, 0, 0], ws = [0, 0]; const
 const FT = "AehhvhhhNhpljhhhDuhhhhhuEvgguggvBuhhuhhuRuhhukihOehhhhheSfgge11uPuhhugggVhhhhha4Yhha4444Zv1248gv426aiv222eh168gv7v124888.00000cc"; // a letter, then its 7 rows (5 bits each, base 32)
 // glow for the 2D layers too: the layer, blurred, added back onto itself twice
 const glo = document.createElement("canvas"), gc = glo.getContext("2d")!;
-const glow = (k: HTMLCanvasElement, r: number) => { if (glo.width != k.width || glo.height != k.height) { glo.width = k.width; glo.height = k.height; } else gc.clearRect(0, 0, k.width, k.height); gc.drawImage(k, 0, 0);
-  const c = k.getContext("2d")!; c.save(); c.globalAlpha = 1; c.globalCompositeOperation = "lighter"; c.filter = `blur(${r}px)`; c.drawImage(glo, 0, 0); c.filter = `blur(${r * 3}px)`; c.drawImage(glo, 0, 0); c.restore(); };
+const glow = (k: HTMLCanvasElement, r: number) => { const gw = Math.max(1, k.width >> 2), gh = Math.max(1, k.height >> 2);
+  if (glo.width != gw || glo.height != gh) { glo.width = gw; glo.height = gh; } else gc.clearRect(0, 0, gw, gh);
+  gc.filter = `blur(${Math.max(1, r / 4)}px)`; gc.drawImage(k, 0, 0, gw, gh); gc.filter = "none";
+  const c = k.getContext("2d")!; c.save(); c.globalAlpha = 1; c.globalCompositeOperation = "lighter"; c.drawImage(glo, 0, 0, k.width, k.height); c.drawImage(glo, 0, 0, k.width, k.height); c.restore(); };
 const vga = (i: number) => { const v = (m: number) => (i & m ? 170 : 0) + (i & 8 ? 85 : 0); return `rgb(${v(4)},${i == 6 ? 85 : v(2)},${v(1)})`; };
 const card = (id: string, lines: [string, number, number[]][]) => { const k = document.getElementById(id) as HTMLCanvasElement, tx = k.getContext("2d")!;
   lines.forEach(([s, y, g]) => { for (const sd of [1, 0]) [...s].forEach((ch, i) => { let o = 0; while (o < FT.length && FT[o] != ch) o += 8; const f = FT.slice(o + 1);
@@ -272,13 +274,13 @@ const card = (id: string, lines: [string, number, number[]][]) => { const k = do
       else { tx.fillStyle = vga(g[r]); tx.fillRect(X, Y, 9, 8); } } }); }); glow(k, 3); return k; };
 const tc = card("t", [["4.27", 250, [15, 11, 11, 3, 9, 1, 1]], ["P VS NP", 380, [15, 14, 14, 6, 12, 4, 4]]]);
 const ec = card("e", [["DARED BY", 280, [15, 7, 7, 7, 8, 8, 8]], ["ENZO", 376, [15, 10, 10, 2, 2, 3, 3]]]);
-let eqOn = true, eqT = -1e9, gk = 0, tt = -9, te = -1e9, endT = 1e9, orc = -9, dz = -9, lastT = 0;
+let QZ = 1, eqOn = true, eqT = -1e9, gk = 0, tt = -9, te = -1e9, endT = 1e9, orc = -9, dz = -9, lastT = 0;
 // what the viewer has done to the camera (spin a, tilt p, zoom z, pan x y w), all easing back to 0, and the last frame's view, for panning
 let drag = { a: 0, p: 0, z: 0, x: 0, y: 0, w: 0, r: 0 }, view = { cy: 1, sy: 0, cp: 1, sp: 0, D: 1, f: 1, cr: 1, sr: 0 };
 
 let W = 0, H = 0;
 let NP: number[] | null = null; // where the newest note's branch is on screen (0..1), for the score's thread
-let flew = false; // has anyone touched it yet (then the hint that it is live bows out)
+let flew = -1e9; // when someone last touched it (the hint that it is live bows out for a while after)
 let VM = [1, 0, 0, 0, 1, 0, 0, 0, 1]; // the lattice's own turn and stretch, last frame (for panning)
 /** Draw the moment T: the tree, the sparks, and the readout. */
 export function draw(T: number, w: number, h: number) {
@@ -520,8 +522,9 @@ export function draw(T: number, w: number, h: number) {
 const val = new Int8Array(N + 1);
 const BLURB = ["guess", "forced", "contradiction", "back up"];
 function readout(T: number, p: Puzzle, i0: number) {
-  const w = hud.width = Math.round(innerWidth * Math.min(2, devicePixelRatio)), h = hud.height = Math.round(innerHeight * Math.min(2, devicePixelRatio)), u = h / 60, x = hx;
-  x.clearRect(0, 0, w, h); x.font = `${u * 1.15}px Menlo,Consolas,monospace`; x.textBaseline = "top";
+  const hs_ = Math.min(2, devicePixelRatio, Math.sqrt(2.6e6 / innerWidth / innerHeight)), w = Math.round(innerWidth * hs_), h = Math.round(innerHeight * hs_), u = h / 60, x = hx;
+  if (hud.width != w || hud.height != h) { hud.width = w; hud.height = h; }
+  x.globalAlpha = 1; x.globalCompositeOperation = "source-over"; x.textAlign = "start"; x.setLineDash([]); x.clearRect(0, 0, w, h); x.font = `${u * 1.15}px Menlo,Consolas,monospace`; x.textBaseline = "top";
   if (DEBUG && qs.has("dbg")) { const d = (view as any).dbg || []; x.fillStyle = "#0f0"; x.fillText(`T=${T.toFixed(1)} dv=${(+d[3]).toFixed(2)} D=${(+d[4]).toFixed(2)} lp=${(+d[11]).toFixed(2)} D0=${(+d[12]).toFixed(2)} Dm=${(+d[13]).toFixed(2)}`, u * 2.5, h * .5); }
   const show = Math.min(1, Math.max(0, (T - 3) / 2)); if (!show) return; x.globalAlpha = show;
   // the switches as the search has them at T: replay its steps (a back-up clears its guess and everything forced after it)
@@ -580,11 +583,13 @@ function readout(T: number, p: Puzzle, i0: number) {
   x.globalAlpha = show; if (ph == 1) { x.fillStyle = "#fff"; x.beginPath(); x.arc(ax(p.a), ay(Math.max(1, n)), u * .45 * (1 + .3 * Math.sin(T * 20)), 0, 7); x.fill(); }
   if (orc >= 0 && T - orc < 4) { x.globalAlpha = Math.min(1, 4 - (T - orc)); x.fillStyle = "#fd5"; x.font = `${u * 1.6}px Menlo,monospace`; x.textAlign = "center";
     x.fillText(p.ok ? "ORACLE: here is the answer, for free. if only P = NP." : "ORACLE: there is no answer. proving that is the hard part.", w / 2, h * .82); x.textAlign = "start"; }
-  // up front: it is live. A few seconds in, until the first touch (never in a video, where nobody can)
-  if (!flew && T > 5 && endT > 1e8) { x.globalAlpha = Math.min(1, (T - 5) / 1.5) * (.75 + .25 * Math.sin(T * 2)); x.fillStyle = "#fff"; x.textAlign = "center"; x.font = `${u * 1.5}px Menlo,monospace`;
+  // up front: it is live. It comes and goes: eight seconds in every fifty, and not for forty seconds after anyone has touched it (never in
+  // a video, where nobody can)
+  const hp = T % 50, hw = hp > 5 && hp < 13 ? Math.min(1, (hp - 5) / 1.2, (13 - hp) / 1.2) : 0;
+  if (hw > 0 && performance.now() - flew > 40000 && endT > 1e8) { x.globalAlpha = hw * (.75 + .25 * Math.sin(T * 2)); x.fillStyle = "#fff"; x.textAlign = "center"; x.font = `${u * 1.5}px Menlo,monospace`;
     x.fillText("this is live, not a video  \u00b7  drag to fly through it", w / 2, u * 9); x.textAlign = "start"; x.font = `${u * 1.15}px Menlo,Consolas,monospace`; x.globalAlpha = show; }
   if (gk > .5) { x.globalAlpha = gk * (.6 + .4 * Math.sin(T * 30)); x.fillStyle = "#fd5"; x.fillText("GIMBAL LOCK", cx, u * 7.2); }
-  glow(hud, u * .35);
+  if (QZ > .8) glow(hud, u * .35);
 }
 
 const hs = location.hash;
@@ -618,7 +623,7 @@ if (DEBUG && hs.length > 1) {
 } else {
   // the audio clock is the clock (as Track 03): the synth runs in a worker a quarter second at a time, queued about a second ahead, and the
   // picture shows what is being heard. Where the browser wants a touch first, the picture runs on its own and the music joins, in step.
-  const fit = () => { const s = Math.min(devicePixelRatio, Math.sqrt(2.6e6 / innerWidth / innerHeight)); W = Math.round(innerWidth * s); H = Math.round(innerHeight * s); };
+  const fit = () => { const s = Math.min(devicePixelRatio, Math.sqrt(2.6e6 / innerWidth / innerHeight)) * QZ; W = Math.round(innerWidth * s); H = Math.round(innerHeight * s); };
   fit(); addEventListener("resize", fit);
   console.log(`synja · 4.27 · seed ${SEED} (play it again: ?seed=${SEED})`);
   const ctx = new AudioContext({ sampleRate: SR }), btn = document.getElementById("m")!, master = ctx.createGain(), wk = new Worker(URL.createObjectURL(new Blob([WORKER])));
@@ -641,7 +646,10 @@ if (DEBUG && hs.length > 1) {
   let started = false; restart(0);
   // the sound is fed from a timer, not the frame loop: a browser stops drawing frames in a hidden or covered tab, and the music must not stop with it
   setInterval(() => { if (ctx.state == "running" && started) pump(); }, 100);
-  const go = () => { if (ctx.state == "running") { if (!started) { started = true; restart(0); show(); } pump(); }
+  let fl = performance.now(), fe = 16;
+  const go = () => { const nw = performance.now(), dt = Math.min(500, nw - fl); fl = nw; fe += (dt - fe) * .1;
+    if (fe > 34 && QZ > .35) { QZ *= .85; fe = 20; fit(); } else if (fe < 13 && QZ < 1) { QZ = Math.min(1, QZ * 1.03); fe = 16; fit(); } // slow: fewer pixels; quick: back up
+    if (ctx.state == "running") { if (!started) { started = true; restart(0); show(); } pump(); }
     draw(started ? Math.max(0, ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) - base + from) : 0, W, H); requestAnimationFrame(go); }; go(); // (the picture shows what is heard now, not what was just handed to the speakers)
   function wake() { if (ctx.state != "running") ctx.resume().then(show, () => {}); }
   for (const k of ["pointerdown", "pointerup", "click", "touchend", "keydown"]) addEventListener(k, wake, { passive: true }); wake(); show();
@@ -653,7 +661,7 @@ if (DEBUG && hs.length > 1) {
   // (back through the lattice's own turn, VM: its transpose undoes the turn, near enough for a finger with the stretch)
   const panBy = (sx: number, sy: number) => { const v = view, k = v.D / v.f, dx = sx * v.cr + sy * v.sr, dy = sy * v.cr - sx * v.sr, a = (v.cy * dx + v.cp * v.sy * dy) * k, b = (v.cp * v.cy * dy - v.sy * dx) * k, c = -v.sp * dy * k;
     drag.x -= VM[0] * a + VM[3] * b + VM[6] * c; drag.y -= VM[1] * a + VM[4] * b + VM[7] * c; drag.w -= VM[2] * a + VM[5] * b + VM[8] * c; };
-  cv.addEventListener("pointerdown", e => { flew = true; pts.set(e.pointerId, [e.clientX, e.clientY, e.button == 2 || e.shiftKey ? 1 : 0]); cv.setPointerCapture(e.pointerId); touched = performance.now(); });
+  cv.addEventListener("pointerdown", e => { flew = performance.now(); pts.set(e.pointerId, [e.clientX, e.clientY, e.button == 2 || e.shiftKey ? 1 : 0]); cv.setPointerCapture(e.pointerId); touched = performance.now(); });
   cv.addEventListener("pointermove", e => { const o = pts.get(e.pointerId); if (!o) return; touched = performance.now();
     const dx = e.clientX - o[0], dy = e.clientY - o[1], r = W / innerWidth, s = 2 / innerHeight;
     if (pts.size == 2) { const [a, b] = [...pts.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); o[0] = e.clientX; o[1] = e.clientY; drag.z = zc(drag.z - Math.log(Math.hypot(a[0] - b[0], a[1] - b[1]) / (d0 || 1))); panBy(dx * r / 2, dy * r / 2); return; }
@@ -661,7 +669,7 @@ if (DEBUG && hs.length > 1) {
     if (o[2]) panBy(dx * r, dy * r); else { drag.a += dx * s * 1.4; drag.p = Math.max(-2, Math.min(1, drag.p - dy * s * 1.4)); } });
   const up = (e: PointerEvent) => { pts.delete(e.pointerId); drag.a -= Math.round(drag.a / (2 * Math.PI)) * 2 * Math.PI; };
   cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up); cv.addEventListener("contextmenu", e => e.preventDefault());
-  cv.addEventListener("wheel", e => { e.preventDefault(); flew = true; touched = performance.now(); drag.z = zc(drag.z + e.deltaY * .0015); }, { passive: false });
+  cv.addEventListener("wheel", e => { e.preventDefault(); flew = performance.now(); touched = performance.now(); drag.z = zc(drag.z + e.deltaY * .0015); }, { passive: false });
   cv.addEventListener("dblclick", () => { touched = 0; });
   const ease = () => { const now = performance.now(), f = !pts.size && now - touched > 2500 ? Math.exp(-(now - tl) / 1500) : 1; tl = now; for (const k in drag) (drag as any)[k] *= f; requestAnimationFrame(ease); }; ease();
   // keys: t the title again, Esc the end card and goodbye; and type p, n, p for the oracle, or the name of the friend who dared it
