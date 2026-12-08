@@ -20,17 +20,22 @@ pre{margin:0;white-space:pre;font:inherit}
 <a id=sjg href="https://github.com/jonathanhart/orblab" target=_blank rel=noopener title="the source: every byte, open">&lt;/&gt; made of math · read the source ♥</a><div id=box><pre><span class=c>╔═════════════════════════════════════════════╗
 ║</span>  <span class=t>▓▓▒▒░░ S Y N J A ░░▒▒▓▓</span>  <span class=d>jukebox v1.0</span>      <span class=c>║
 ╠═════════════════════════════════════════════╣</span>
-<span id=list></span><span class=c>╚═════════════════════════════════════════════╝</span>
- <span class=d>↑↓ pick   ENTER play   or type: load track 01</span>
+<span id=list></span><span class=c>╠════════════════════ more ═══════════════════╣</span>
+<span id=more></span><span class=c>╚═════════════════════════════════════════════╝</span>
+ <span class=y>click any track to play it</span> <span class=d>(or ↑↓ ENTER, or type)</span>
 
 <span id=out></span><span id=p>C:\SYNJA&gt; <span id=typed></span><span id=cur>_</span></span></pre></div>
 <script>
 // The tracks come from site/build.ts (TRACKS), the one place a new track is added; its page lives at /NN/.
 const T = /*TRACKS*/;
+const X = /*EXTRAS*/; // everything else: the videos, the downloads, YouTube, the source
+const more = document.getElementById("more");
 const list = document.getElementById("list"), typed = document.getElementById("typed"), out = document.getElementById("out");
 const pad = (s, n) => (s + " ".repeat(n)).slice(0, n);
 let sel = 0, cmd = "";
 const play = n => { location.href = "/" + n + "/"; };
+// one selection runs down the tracks and on into the extras
+const go = i => { const n = live().length; if (i < n) return play(live()[i][0]); const [, href, ext] = X[i - n]; ext ? open(href, "_blank", "noopener") : (location.href = href); };
 function draw() {
   list.innerHTML = "";
   T.forEach(([n, name, size, len], i) => {
@@ -39,6 +44,13 @@ function draw() {
     a.innerHTML = "<span class=c>║</span><span class=in> " + (i === sel && n ? "► " : "  ") + pad(n ? n + "  " + name : "    " + name, 30) + pad(size, 5) + pad(len, 7) + "</span><span class=c>║</span>";
     if (n) { a.href = "/" + n + "/"; a.onmouseenter = () => { sel = i; draw(); }; }
     list.appendChild(a);
+  });
+  more.innerHTML = ""; const n = live().length;
+  X.forEach(([label, href, ext], i) => {
+    const a = document.createElement("a"), on = sel === n + i;
+    a.className = "row" + (on ? " on" : ""); a.href = href; if (ext) { a.target = "_blank"; a.rel = "noopener"; }
+    a.innerHTML = "<span class=c>║</span><span class=in> " + (on ? "► " : "  ") + pad(label, 42).replace(/[<>]/g, c => c == "<" ? "&lt;" : "&gt;") + "</span><span class=c>║</span>";
+    a.onmouseenter = () => { sel = n + i; draw(); }; more.appendChild(a);
   });
 }
 const say = s => { out.textContent = s + "\n"; };
@@ -69,7 +81,7 @@ function run(c) {
   if (u === "DIR" || u === "LS" || u === "LIST") return say(live().map(t => "TRACK" + t[0] + "    EXE   " + t[2] + "   " + t[1]).join("\n") + "\n        " + live().length + " file(s)");
   if (u === "VER") return say("SYNJA-DOS Version 1.0   (c) synja");
   if (u === "CLS" || u === "CLEAR") return say("");
-  if (u === "HELP" || u === "?") return say("type what you want: \"load track 01\", \"play zeta\", \"run TRACK02\", \"surprise me\"\nDIR  list    VER  version    CLS  clear");
+  if (u === "HELP" || u === "?") return say("type what you want: \"load track 01\", \"play zeta\", \"run TRACK02\", \"surprise me\"\nDIR  list    VER  version    CLS  clear    the videos, downloads and source are in the box under the tracks");
   if (u === "SYNJA") return say("watch from your ears, listen from your eyes");
   if (u === "EXIT" || u === "QUIT") return say("there is no escape from the jukebox. pick a track.");
   // Bare numbers are the catalogue: 0X now, XX later. A number with no track yet says so instead of "Bad command".
@@ -81,10 +93,10 @@ function run(c) {
 }
 addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const n = T.filter(t => t[0]).length;
+  const n = T.filter(t => t[0]).length + X.length;
   if (e.key === "ArrowDown") { sel = (sel + 1) % n; draw(); e.preventDefault(); }
   else if (e.key === "ArrowUp") { sel = (sel + n - 1) % n; draw(); e.preventDefault(); }
-  else if (e.key === "Enter") { if (cmd) { run(cmd); cmd = ""; } else play(T[sel][0]); }
+  else if (e.key === "Enter") { if (cmd) { run(cmd); cmd = ""; } else go(sel); }
   else if (e.key === "Backspace") cmd = cmd.slice(0, -1);
   else if (e.key === "Escape") cmd = "";
   else if (e.key.length === 1 && cmd.length < 32) cmd += e.key;
