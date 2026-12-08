@@ -7,7 +7,7 @@
 //   proved impossible: a low boom and a dark cluster
 // A switch's note is a tone of the bar's chord (i VI III VII in D minor), so the search is always in key; only contradictions clash.
 // The groove follows the struggle: how many contradictions in the last bar sets the drums, the bass and how far the pad's filter opens.
-import { STEP, BAR, at, stepsAt, last, type Puzzle } from "./score";
+import { STEP, BAR, SWD, at, stepsAt, last, type Puzzle } from "./score";
 
 export const SR = 44100, CH = 0.25, CHN = SR * CH;
 const TAU = 2 * Math.PI;
@@ -30,25 +30,27 @@ export function phase(p: Puzzle, T: number) { return T < p.ts ? 0 : T < p.te ? 1
 type Voice = { kind: number; f: number; t: number; a: number; pan: number; e: number; dk: number; g: number; ph: number; ph2: number; lp: number; rv: number; hold: number; f2: number };
 /** The synth: a continuous stream from time `from` (on the 32nd grid), a quarter second at a time. Same input, same samples, every run. */
 export class Synth {
-  i = 0; step = -1; vs: Voice[] = []; s0: number; st = 0; ph = 0;
+  // dl: how late this step's voices start (the swing)
+  dl = 0; i = 0; step = -1; vs: Voice[] = []; s0: number; st = 0; ph = 0;
   pad = new Float64Array(8); padF = [0, 0, 0, 0]; plp = [0, 0];
   cl = [1557, 1617, 1491, 1422].map(n => new Float32Array(n)); cr = [1580, 1640, 1514, 1445].map(n => new Float32Array(n)); cp = [0, 0, 0, 0]; cd = [0, 0, 0, 0];
   al = [new Float32Array(225), new Float32Array(556)]; ap = [0, 0];
   constructor(from = 0) { this.s0 = Math.round(from / STEP); }
   /** kind 0 bell, 1 pluck, 2 bass, 3 kick, 4 clap, 5 hat, 6 boom, 7 stab, 8 glide, 9 tick; dec: seconds to 1/e; hold: seconds before it decays */
   v(kind: number, m: number, a: number, pan: number, dec: number, rv: number, hold = 0, m2 = m) {
-    this.vs.push({ kind, f: mtof(m), f2: mtof(m2), t: 0, a, pan, e: 1, dk: Math.exp(-1 / (dec * SR)), g: 1, ph: 0, ph2: 0, lp: 0, rv, hold });
+    this.vs.push({ kind, f: mtof(m), f2: mtof(m2), t: -this.dl, a, pan, e: 1, dk: Math.exp(-1 / (dec * SR)), g: 1, ph: 0, ph2: 0, lp: 0, rv, hold });
   }
   schedule(s: number) {
+    this.dl = s & 1 ? SWD : 0; // an off-beat 32nd: everything it plays starts late
     const T = s * STEP, { p } = at(T), c = chord(T), ph = phase(p, T), sb = s % 32, beat = sb % 8 == 0, x = this.st;
     // the search's steps
     for (const { e, p: q, i } of stepsAt(s)) {
-      if (e.k == 0) this.v(0, note(e.v, c), .3, (Math.abs(e.v) % 5 - 2) * .2, .5, .45);
-      else if (e.k == 1) this.v(1, note(e.v, c), .2, (Math.abs(e.v) % 5 - 2) * .25, .25, .35);
-      else if (e.k == 2) { for (const l of q.cl[e.c]) this.v(7, KEY + 12 + deg(Math.abs(l) % 14) + 1, .13, (Math.abs(l) % 3 - 1) * .5, .35, .3); this.v(4, 0, .5, 0, .12, .4); }
-      else if (e.k == 3) this.v(8, note(e.v, c), .22, 0, .3, .4, 0, note(e.v, c) - 19);
+      if (e.k == 0) this.v(0, note(e.v, c), .46, (Math.abs(e.v) % 5 - 2) * .2, .85, .5);
+      else if (e.k == 1) this.v(1, note(e.v, c), .34, (Math.abs(e.v) % 5 - 2) * .25, .42, .4);
+      else if (e.k == 2) { for (const l of q.cl[e.c]) this.v(7, KEY + 12 + deg(Math.abs(l) % 14) + 1, .19, (Math.abs(l) % 3 - 1) * .5, .5, .35); this.v(4, 0, .4, 0, .12, .4); }
+      else if (e.k == 3) this.v(8, note(e.v, c), .32, 0, .5, .45, 0, note(e.v, c) - 19);
       else if (e.k == 4) { // the check: one pass over every rule, a rising tick per rule, across one beat; then the answer
-        for (let r = 0; r < q.m; r++) { const d = Math.floor(r / q.m * 14); this.vs.push({ kind: 9, f: mtof(KEY + 24 + deg(d)), f2: 0, t: -r / q.m * BAR / 4, a: .07, pan: r / q.m - .5, e: 1, dk: Math.exp(-1 / (.05 * SR)), g: 1, ph: 0, ph2: 0, lp: 0, rv: .5, hold: 0 }); }
+        for (let r = 0; r < q.m; r++) { const d = Math.floor(r / q.m * 14); this.vs.push({ kind: 9, f: mtof(KEY + 24 + deg(d)), f2: 0, t: -r / q.m * BAR / 4 - this.dl, a: .07, pan: r / q.m - .5, e: 1, dk: Math.exp(-1 / (.05 * SR)), g: 1, ph: 0, ph2: 0, lp: 0, rv: .5, hold: 0 }); }
         this.v(6, 0, .9, 0, .9, .8, .5);
         const on = q.answer.map((a, v) => a > 0 ? v : 0).filter(v => v).slice(0, 6);
         for (const v of on) this.v(0, note(v, chord(T + BAR / 4)), .14, (v % 5 - 2) * .2, 1.6, .7, .5);
@@ -57,11 +59,11 @@ export class Synth {
     }
     // the groove
     const on = T > BAR, solved = ph == 2 && T - p.te < BAR;
-    if (on && beat && !(ph == 3 && T - p.te < BAR)) this.v(3, 0, .45 + .45 * x, 0, .14, 0);
-    if (on && x > .35 && (sb == 8 || sb == 24)) this.v(4, 0, .35 + .3 * x, .1, .16, .35);
-    if (on && sb % (x > .5 ? 2 : 4) == 2) this.v(5, 0, .08 + .12 * x, .25, .03, 0);
+    if (on && beat && !(ph == 3 && T - p.te < BAR)) this.v(3, 0, .28 + .3 * x, 0, .14, 0);
+    if (on && x > .35 && (sb == 8 || sb == 24)) this.v(4, 0, .2 + .18 * x, .1, .16, .35);
+    if (on && sb % (x > .5 ? 2 : 4) == 2) this.v(5, 0, .04 + .06 * x, .25, .03, 0);
     const root = KEY - 12 + deg(c);
-    if (on && (x > .3 ? sb % 4 == 0 : sb % 16 == 0)) this.v(2, root + (x > .6 && sb % 8 == 4 ? 12 : 0), .45, 0, x > .3 ? .18 : .9, 0);
+    if (on && (x > .3 ? sb % 4 == 0 : sb % 16 == 0)) this.v(2, root + (x > .6 && sb % 8 == 4 ? 12 : 0), .3, 0, x > .3 ? .18 : .9, 0);
     if (solved && sb == 0) this.v(2, root, .5, 0, 1.4, 0);
     if (sb == 0) this.padF = [0, 2, 4, 6].map(d => mtof(KEY + deg(c + d)));
   }
@@ -91,7 +93,7 @@ export class Synth {
       // the pad: the bar's chord on detuned saws, through a lowpass the struggle opens
       let px = 0; for (let q = 0; q < 8; q++) { const f = this.padF[q & 3]; if (!f) continue; this.pad[q] = (this.pad[q] + f * (q < 4 ? 1.003 : .997) * dt) % 1; px += 2 * this.pad[q] - 1; }
       const cut = Math.min(.5, (250 + 2200 * this.st) / SR * TAU); this.plp[0] += cut * (px - this.plp[0]); this.plp[1] += cut * (this.plp[0] - this.plp[1]);
-      const pad = this.plp[1] * .05 * Math.min(1, this.i / SR / 2); l += pad; r += pad; w += pad * 1.5;
+      const pad = this.plp[1] * .03 * Math.min(1, this.i / SR / 2); l += pad; r += pad; w += pad * 1.5;
       // the reverb: four damped combs and two allpasses (Schroeder), shared, spread a little
       let wl = 0;
       for (let q = 0; q < 4; q++) { const a = this.cl[q], p = this.cp[q], y = a[p]; this.cd[q] += .3 * (y - this.cd[q]); a[p] = w * .1 + this.cd[q] * .84; this.cp[q] = (p + 1) % a.length; wl += y * (q & 1 ? 1.15 : .85); }

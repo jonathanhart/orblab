@@ -83,11 +83,17 @@ let rw = 0, rh = 0;
 const pass = (o: WebGLProgram, dx: number, dy: number) => { gl.useProgram(o); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, rw, rh);
   gl.uniform2f(gl.getUniformLocation(o, "d"), dx, dy); gl.drawArrays(gl.TRIANGLES, 0, 3); };
 /** Colour: a cosine rainbow, h going once round from 0 to 1 */
+const K_NS = [1.2, .7, 1.8, .6], K_SZ = [14, 10, 30, 0, 12, 7, 0, 16, 10, 9, 22], K_ST = [26, 22, 30, 40, 26, 16, 50, 26, 22, 18, 22], K_FL = [4, 4, 3, 5, 5, 9, 2, 4, 4, 6, 1.5],
+  K_AZ = [0, 0, 3.4, 0, 1.2, 2.2, 0, 4, 0, -.9, 5.2], K_SS = [34, 24, 44, 22], K_SR = [70, 34, 110, 55], K_HT = [1.4, .6, 2.2, .8], K_OM = [.12, .03, .22, -.14];
+// the rules' colours (gold kept, violet open, red broken, gold when solved), made once
+const RC_OK = [1, .78, .35, .3], RC_KEPT = [1, .8, .45, .16], RC_OPEN = [.65, .55, 1, .1], RC_BAD = [.9, .3, .3, .2], RC_BR = [1, .25, .2, .3];
+const C3_0 = [1, .3, .15], C3_1 = [.6, .4, 1], C3_2 = [1, .85, .6], C3_3 = [1, .4, .8], C3_4 = [.4, 1, 1], C3_5 = [.55, .3, 1], C3_6 = [1, 1, 1], C3_7 = [1, .3, .2], C3_8 = [1, .8, .35], C3_9 = [1, .35, .2]; // colours, made once
 const ring = (n: number) => { const R = Array.from({ length: 64 }, () => new Array(n).fill(0)); let i = 0; return () => R[i++ & 63]; };
-const r3 = ring(3), r3b = ring(3), r4 = ring(4), r5 = ring(5), r3c = ring(3);
+const r3 = ring(3), r3b = ring(3), r4 = ring(4), r5 = ring(5), r3c = ring(3), r3d = ring(3);
 const hue = (h: number) => { const o = r3(), a = 2 * Math.PI * h; o[0] = .5 + .5 * Math.cos(a); o[1] = .5 + .5 * Math.cos(a - 2.0944); o[2] = .5 + .5 * Math.cos(a - 4.1888); return o; };
 const hsh = (j: number, s: number) => { const v = Math.sin(j * 12.9898 + s * 78.233) * 43758.5453; return v - Math.floor(v); };
 let V = new Float32Array(9 * 6 * 4096), nv = 0;
+function put(x: number, y: number, u: number, v: number, cw: number, r: number, g: number, b: number, a: number) { V[nv] = x; V[nv + 1] = y; V[nv + 2] = u; V[nv + 3] = v; V[nv + 4] = cw; V[nv + 5] = r; V[nv + 6] = g; V[nv + 7] = b; V[nv + 8] = a; nv += 9; }
 const quad = (ax: number, ay: number, bx: number, by: number, hw: number, core: number, r: number, g: number, b: number, a: number) => {
   // a line from a to b, hw pixels either side (a spark when a == b: a square hw across)
   let dx = bx - ax, dy = by - ay; const L = Math.hypot(dx, dy); if (L) { dx /= L; dy /= L; } else dx = 1; const nx = -dy * hw, ny = dx * hw, sp = ax == bx && ay == by;
@@ -95,9 +101,8 @@ const quad = (ax: number, ay: number, bx: number, by: number, hw: number, core: 
   if (nv + 54 > V.length) { const W = new Float32Array(V.length * 2); W.set(V); V = W; }
   // the four corners (across, and along for a spark, in units of hw), as two triangles 0 1 2, 0 2 3, written straight into V
   const q = sp ? 1 : 0, cw = core / hw;
-  const put = (x: number, y: number, u: number, v: number) => { V[nv] = x; V[nv + 1] = y; V[nv + 2] = u; V[nv + 3] = v; V[nv + 4] = cw; V[nv + 5] = r; V[nv + 6] = g; V[nv + 7] = b; V[nv + 8] = a; nv += 9; };
   const x0 = ax - nx - ex, y0 = ay - ny - ey, x1 = ax + nx - ex, y1 = ay + ny - ey, x2 = bx + nx + ex, y2 = by + ny + ey, x3 = bx - nx + ex, y3 = by - ny + ey;
-  put(x0, y0, -1, -q); put(x1, y1, 1, -q); put(x2, y2, 1, q); put(x0, y0, -1, -q); put(x2, y2, 1, q); put(x3, y3, -1, q);
+  put(x0, y0, -1, -q, cw, r, g, b, a); put(x1, y1, 1, -q, cw, r, g, b, a); put(x2, y2, 1, q, cw, r, g, b, a); put(x0, y0, -1, -q, cw, r, g, b, a); put(x2, y2, 1, q, cw, r, g, b, a); put(x3, y3, -1, q, cw, r, g, b, a);
 };
 
 // The tree's shape, worked out once per puzzle: each guess forks (true to the right, false to the left), each forced move is a short twig
@@ -213,7 +218,7 @@ function aim(T: number): number[] {
  * hardest, a back-up back, a forced move barely), eased in over .8 s and kept, so its turn is the history of the search: it moves exactly
  * when the music does and rests in the silences. Nothing turns on a clock. Earlier puzzles' pushes are summed once and remembered (OMB) */
 const push = (z: Puzzle, k: number, o: number[], f: number) => { const e = z.ev[k]; if (e.k > 3) return; const s = e.k == 2 ? e.c * 3 + 1 : Math.abs(e.v), a = [hsh(s, 5) - .5, hsh(s, 6) - .5, hsh(s, 7) - .5],
-  r = [.12, .03, .22, -.14][e.k] * f / (Math.hypot(a[0], a[1], a[2]) || 1); for (let i = 0; i < 3; i++) o[i] += r * a[i]; };
+  r = K_OM[e.k] * f / (Math.hypot(a[0], a[1], a[2]) || 1); for (let i = 0; i < 3; i++) o[i] += r * a[i]; };
 const OMB = new Map<Puzzle, number[]>();
 function omBase(p: Puzzle): number[] { let b = OMB.get(p); if (b) return b; const q = p.t0 > 0 ? at(p.t0 - 1e-3).p : p; if (q == p) b = [0, 0, 0]; else { b = omBase(q).slice(); for (let k = 0; k < q.ev.length; k++) push(q, k, b, 1); } OMB.set(p, b); return b; }
 function om(T: number) { const p = at(T).p, o = omBase(p).slice(); for (let k = 0; k < p.ev.length && p.t[k] <= T; k++) { const x = Math.min(1, (T - p.t[k]) / .8); push(p, k, o, x * x * (3 - 2 * x)); } return o; }
@@ -230,7 +235,7 @@ const CALM = [0];
  *  (the score is known), so a smooth function of T */
 function heatAt(T: number) { const { p, q } = at(T); let ht = 0;
   for (const z of [q, p]) if (z) for (let k = Math.max(0, last(z, T - 3)); k < z.ev.length && z.t[k] < T + .8; k++) { const e = z.ev[k], d = z.t[k] - T; if (e.k > 3) continue;
-    ht += Math.exp(-d * d / (d > 0 ? .125 : 2)) * [1.4, .6, 2.2, .8][e.k]; }
+    ht += Math.exp(-d * d / (d > 0 ? .125 : 2)) * K_HT[e.k]; }
   return 1 - Math.exp(-ht / 3); }
 /** The loop, in turns: the camera tumbles round the lattice end over end, over the top and under the belly and on round, never resting and
  *  with no up or down (no gravity); the heavy notes drive it faster and bring it in, diving. Integrated on a 10 Hz grid and kept, so it is a
@@ -241,7 +246,7 @@ function heatAt(T: number) { const { p, q } = at(T); let ht = 0;
  *  taking up the bar's chord. Kept as it grows. */
 const HEARD: number[][][] = [], ear = new Synth(0);
 let ears: number[][] = [];
-ear.v = (k: number, m: number, a: number, pan: number) => { ears.push([k, m, a, pan, 0]); };
+ear.v = (k: number, m: number, a: number, pan: number) => { ears.push([k, m, a, pan, ear.dl]); };
 ear.vs = { push: (o: { f: number; a: number; pan: number; t: number }) => ears.push([9, 69 + 12 * Math.log2(o.f / 440), o.a, o.pan, -o.t]) } as any;
 function heard(st: number) { while (HEARD.length <= st) { const i = HEARD.length; ears = []; ear.st += (struggle(i * STEP) - ear.st) * .25; ear.schedule(i);
   if (i % 32 == 0) for (const d of [0, 2, 4, 6]) ears.push([10, KEY + deg(chord(i * STEP) + d), .1, (d - 3) * .2, 0]); HEARD.push(ears); } return HEARD[st]; }
@@ -253,8 +258,8 @@ function apart(T: number) { loop(T); const k = Math.max(0, T * 10), i = k | 0; r
 function orbit(T: number) { loop(T); const k = Math.max(0, T * 10), i = k | 0; return ORB[i] + (ORB[i + 1] - ORB[i]) * (k - i); }
 function loop(T: number) { const k = Math.max(0, T * 10), i = k | 0;
   while (LOOP.length < i + 2) { const h = heatAt(LOOP.length / 10), c = LOOP[LOOP.length - 1];
-    LOOP.push(c + .007 + h * h * .028); // never at rest, no up or down: always tumbling round, the heavy notes driving it faster
-    ORB.push(ORB[ORB.length - 1] + .004 + (1 - h) ** 2 * .005);
+    LOOP.push(c + .0045 * (1 - .55 * h * h)); // never at rest, no up or down: always tumbling round, the heavy notes driving it faster
+    ORB.push(ORB[ORB.length - 1] + .0018 + (1 - h) ** 2 * .0022);
     { const t = APART.length / 10, z = at(t).p, a = APART[APART.length - 1]; APART.push(z.ok && t > z.te && t - z.te < 2.5 ? a * .93 : Math.min(3, a + (1 - h) ** 2 * .012)); } }
   return LOOP[i] + (LOOP[i + 1] - LOOP[i]) * (k - i); }
 function swing(T: number) { const k = Math.max(0, T * 2), i = k | 0; while (CALM.length < i + 2) { const q = Math.max(0, 1 - cam(CALM.length * .5)[7] * 2.5); CALM.push(CALM[CALM.length - 1] + q * q * .5); } return CALM[i] + (CALM[i + 1] - CALM[i]) * (k - i); }
@@ -288,6 +293,28 @@ let W = 0, H = 0;
 let NP: number[] | null = null; // where the newest note's branch is on screen (0..1), for the score's thread
 let flew = -1e9; // when someone last touched it (the hint that it is live bows out for a while after)
 let VM = [1, 0, 0, 0, 1, 0, 0, 0, 1]; // the lattice's own turn and stretch, last frame (for panning)
+/** The notes sounding now, for the sky: 8 numbers each (x y z, age, weight, r g b), up to 28. */
+const NSB = new Float64Array(28 * 8);
+/** The sky: a field of stars hangs round the search (fixed in its space, so they swing past as the camera flies), and every one of them lights
+ *  on every note: each note sends a ripple out through the whole field from where it was played, every star flashing in the note's colour as
+ *  the wave reaches it (a guess bright, a clash brightest); between notes they glow faintly, twinkling. Through the slow parts they drift apart
+ *  (ap), and each answer found draws them back. And every joint of the lattice glows up the same way as each ripple passes through it. */
+function sky(T: number, c: number[], P: (x: number, y: number, z: number) => number[] | null, ap: number, nn: number, s: Shape, p: Puzzle, px: number) {
+  for (let j = 0; j < 480; j++) {
+    const y0 = 1 - 2 * (j + .5) / 480, th = j * 2.39996 + ap * 1.2 * (hsh(j, 16) - .5), y = Math.max(-1, Math.min(1, y0 + ap * .25 * (hsh(j, 17) - .5))), rr = Math.sqrt(1 - y * y), R = (3 + 4 * hsh(j, 13)) * (1 + ap * (.3 + .7 * hsh(j, 15))), X = c[0] + R * rr * Math.cos(th), Yy = c[1] + R * y, Z = c[3] + R * rr * Math.sin(th);
+    let br = .1 * (.6 + .4 * Math.sin(T * 3 + j * 1.7)), r = .9 * br, g = .8 * br, b = .7 * br;
+    for (let q = 0; q < nn * 8; q += 8) { const dx = X - NSB[q], dy = Yy - NSB[q + 1], dz = Z - NSB[q + 2], ag = NSB[q + 3] - Math.sqrt(dx * dx + dy * dy + dz * dz) / 14; if (ag < 0) continue;
+      const fl = NSB[q + 4] * Math.exp(-ag * 4) * Math.min(1, ag * 40); br += fl; r += fl * NSB[q + 5]; g += fl * NSB[q + 6]; b += fl * NSB[q + 7]; }
+    const o = P(X, Yy, Z); if (!o) continue;
+    const m = Math.max(.6, Math.min(2, o[2])) * px, k = 1 / br; quad(o[0], o[1], o[0], o[1], 12 * m, 2 * m * (1 + Math.min(2, br)), .1 + .9 * r * k, .1 + .9 * g * k, .1 + .9 * b * k, 2.2 * Math.min(3, br)); }
+  for (let j = 1; j < p.nodes.length; j++) { if (s.born[j] > T) break; const X = s.x[j], Yy = s.y[j], Z = s.z[j];
+    let br = .25, r = .25 * .9, g = .25 * .8, b = .25 * .6;
+    for (let q = 0; q < nn * 8; q += 8) { const dx = X - NSB[q], dy = Yy - NSB[q + 1], dz = Z - NSB[q + 2], ag = NSB[q + 3] - Math.sqrt(dx * dx + dy * dy + dz * dz) / 10; if (ag < 0) continue;
+      const fl = NSB[q + 4] * 1.6 * Math.exp(-ag * 3.5) * Math.min(1, ag * 40); br += fl; r += fl * NSB[q + 5]; g += fl * NSB[q + 6]; b += fl * NSB[q + 7]; }
+    const o = P(X, Yy, Z); if (!o) continue;
+    const m = Math.max(.7, Math.min(2.5, o[2])) * px, k = 1 / br, dead = T >= s.die[j] ? .5 : 1;
+    quad(o[0], o[1], o[0], o[1], 16 * m, 2.6 * m * (1 + Math.min(2.5, br)), .15 + .85 * r * k, .15 + .85 * g * k, .15 + .85 * b * k, 2.4 * Math.min(3.5, br) * dead); }
+}
 /** Draw the moment T: the tree, the sparks, and the readout. */
 export function draw(T: number, w: number, h: number) {
   if (cv.width != w || cv.height != h) { cv.width = w; cv.height = h; } W = w; H = h; lastT = T;
@@ -319,7 +346,7 @@ export function draw(T: number, w: number, h: number) {
   gk = Math.exp(-Math.pow(((pit % Math.PI) + Math.PI) % Math.PI - Math.PI / 2, 2) / .015);
   const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit), vz = Math.exp(.45 * Math.sin(T * .11 + .5 * Math.sin(T * .05))), D0 = 3 * vz * Math.exp(drag.z), FL = .55 * Math.min(h, w * .62) / vz, ax = c[0] + fl[3] * 2.6 + drag.x, ay = c[1] + fl[4] * 2.6 + drag.y, az = c[3] + fl[5] * 2.6 + drag.w;
   // and it leans as the search pushes the lattice: a gentle roll, never a spiral
-  const roll = .35 * Math.sin(o3[2] * .8) + .3 * ks + Math.PI * lp + T * .06 + .25 * Math.sin(T * .37) + drag.r, cr = Math.cos(roll), sr = Math.sin(roll);
+  const roll = .35 * Math.sin(o3[2] * .8) + .3 * ks + Math.PI * lp + T * .025 + .2 * Math.sin(T * .19) + drag.r, cr = Math.cos(roll), sr = Math.sin(roll);
   // The lattice moves too, in its own frame (so it tumbles against the sand, which turns only with the camera): around the focus it turns only
   // as the search pushes it (o3: every note a nudge about its switch's axis, kept), and it breathes: it stretches along three axes that the
   // same pushes turn, each swelling while another squeezes, and beats like a heart (heart, above).
@@ -343,11 +370,11 @@ export function draw(T: number, w: number, h: number) {
     Dm = Math.max(Dm, sw * sw * (3 - 2 * sw) * (y1 * sp + dz * cp + Math.hypot(x1, y1 * cp - dz * sp) / fit)); } }
   // dv: how hard it is diving round the loop (its speed, in turns a second, over a second either side). It only comes in close while it
   // dives through the turn; everything else, slow or busy, is watched from out wide
-  const bel = Math.sin(Math.PI * (lp - Math.floor(lp))) ** 2, dv = Math.min(1, Math.max(0, (Math.abs(loop(T + .6) - loop(T - .6)) - .09) / .2)); // bel: how far round under the belly
+  const bel = Math.sin(Math.PI * (lp - Math.floor(lp))) ** 2, dv = heatAt(T) ** 1.3; // dives with the heavy notes // bel: how far round under the belly
   const D1 = Math.min(D0 * 1.3, Math.max(D0, Dm * 1.08 * (1 - .6 * ks))) ;
   let reach = 2.5; for (const z of [q, p]) if (z) { const zs = shape(z); for (let j = 1; j < zs.x.length && zs.born[j] <= T; j += 2) reach = Math.max(reach, Math.hypot(zs.x[j] - c[0], zs.y[j] - c[1], zs.z[j] - c[3])); } // (the last puzzle too: its tree is still there round the new one)
-  const Dc = D1 * 1.05 * (1 - .2 * bel), Do = Math.min(D1 * 2.6, Math.max(D1 * 1.9, vz * 1.4 * reach)), Dt = Dc + (Do - Dc) * (1 - dv) ** 1.5;
-  if (dsT >= 0 && T > dsT && T - dsT < .5) dsD += (Dt - dsD) * (1 - Math.exp(-(T - dsT) / 1.1)); else dsD = Dt; dsT = T;
+  const Dc = D1 * .62 * (1 - .15 * bel), Do = Math.min(D1 * 2.6, Math.max(D1 * 1.9, vz * 1.4 * reach)), Dt = Dc + (Do - Dc) * (1 - dv) ** 1.5;
+  if (dsT >= 0 && T > dsT && T - dsT < .5) dsD += (Dt - dsD) * (1 - Math.exp(-(T - dsT) / 2.2)); else dsD = Dt; dsT = T;
   const D = Math.max(dsD, Dm * 1.06); // in close only while it dives round the loop, and never so close a note is lost
   view = { cy, sy, cp, sp, D, f: FL, cr, sr }; if (DEBUG) (view as any).dbg = [yaw, pit, roll, dv, D, hl, c[4], c[5], c[6], shot[0], 0, lp, D0, Dm];
   // and it wobbles: sine waves run through the cloud along all three axes (a few waves across the view, sized by the camera's distance so the
@@ -388,14 +415,14 @@ export function draw(T: number, w: number, h: number) {
   for (const f of s.fil) {
     if (f.t > T) continue;
     const gr = Math.min(1, (T - f.t) / .22), q4 = seg(f.x0, f.y0, f.z0, f.x0 + (f.x1 - f.x0) * gr, f.y0 + (f.y1 - f.y0) * gr, f.z0 + (f.z1 - f.z0) * gr); if (!q4) continue;
-    const [r, g, bl, a] = tint(f.o, f.t, f.l + 1, f.red), core = Math.max(.5, (1.2 - .25 * f.l) * px * q4[4]) * (1 + 1.5 * Math.exp(-(T - f.t) * 6));
-    quad(q4[0], q4[1], q4[2], q4[3], core * 9, core, ...hz(q4[4], r, g, bl) as [number, number, number], a * (f.red ? .8 : .55 - .1 * f.l) * (1 + s.ch[f.o] * .6) * fog(q4[4]));
+    const tc = tint(f.o, f.t, f.l + 1, f.red), core = Math.max(.5, (1.2 - .25 * f.l) * px * q4[4]) * (1 + 1.5 * Math.exp(-(T - f.t) * 6)), hc = hz(q4[4], tc[0], tc[1], tc[2]);
+    quad(q4[0], q4[1], q4[2], q4[3], core * 9, core, hc[0], hc[1], hc[2], tc[3] * (f.red ? .8 : .55 - .1 * f.l) * (1 + s.ch[f.o] * .6) * fog(q4[4]));
   }
   for (let j = 1; j < p.nodes.length; j++) {
     const b = s.born[j]; if (b > T) break;
-    const u = p.nodes[j].up, gr = Math.min(1, (T - b) / .1), gs = p.nodes[j].guess, [r, g, bl, a] = tint(j, b, 0, false);
+    const u = p.nodes[j].up, gr = Math.min(1, (T - b) / .1), gs = p.nodes[j].guess, tc = tint(j, b, 0, false), r = tc[0], g = tc[1], bl = tc[2], a = tc[3];
     bend(s.x[u], s.y[u], s.z[u], s.x[u] + (s.x[j] - s.x[u]) * gr, s.y[u] + (s.y[j] - s.y[u]) * gr, s.z[u] + (s.z[j] - s.z[u]) * gr, 4, q4 => { const core = (gs ? 2.4 : 1.5) * px * q4[4] * (1 + 2 * Math.exp(-(T - b) * 5));
-      quad(q4[0], q4[1], q4[2], q4[3], core * 11, core, ...hz(q4[4], r, g, bl) as [number, number, number], a * (gs ? 1 : .8) * fog(q4[4])); });
+      const hc = hz(q4[4], r, g, bl); quad(q4[0], q4[1], q4[2], q4[3], core * 11, core, hc[0], hc[1], hc[2], a * (gs ? 1 : .8) * fog(q4[4])); });
     // and its note: a spark at the branch's tip the moment it plays, in its colour, fading over a second
     if (T - b < 1.2) { const o = P(s.x[j], s.y[j], s.z[j]); if (o) { const m = Math.max(.9, Math.min(2.5, o[2])), f = Math.exp(-(T - b) * 3.5); quad(o[0], o[1], o[0], o[1], (gs ? 26 : 18) * px * m, (gs ? 3.5 : 2.5) * px * m * (1 + f), .5 + r * .5, .5 + g * .5, .5 + bl * .5, 2.4 * f); } }
   }
@@ -405,13 +432,14 @@ export function draw(T: number, w: number, h: number) {
   { const sv = new Int8Array(N + 1), sn = new Int32Array(N + 1), tr: number[] = [];
     for (let i = 0; i <= i0; i++) { const e = p.ev[i]; if (e.k < 2) { const v = Math.abs(e.v); sv[v] = Math.sign(e.v); sn[v] = e.node; tr.push(v); }
       if (e.k == 3) while (tr.length && sn[tr[tr.length - 1]] >= e.node) sv[tr.pop()!] = 0; }
-    const sat = (l: number) => { const v = Math.abs(l); if (sv[v]) return [s.x[sn[v]], s.y[sn[v]], s.z[sn[v]]];
-      const y = 1 - 2 * (v - .5) / N, r = Math.sqrt(1 - y * y), a = v * 2.39996 + T * .03; return [c[0] + 2.2 * r * Math.cos(a), c[1] + 2.2 * y, c[3] + 2.2 * r * Math.sin(a)]; };
+    const sat = (l: number) => { const v = Math.abs(l), o = r3d(); if (sv[v]) { o[0] = s.x[sn[v]]; o[1] = s.y[sn[v]]; o[2] = s.z[sn[v]]; return o; }
+      const y = 1 - 2 * (v - .5) / N, r = Math.sqrt(1 - y * y), a = v * 2.39996 + T * .03; o[0] = c[0] + 2.2 * r * Math.cos(a); o[1] = c[1] + 2.2 * y; o[2] = c[3] + 2.2 * r * Math.sin(a); return o; };
     const bk = ne && ne.k == 2 && na0 < 1 ? ne.c : -1;
-    p.cl.forEach((cl, ci) => { const st = cl.some(l => sv[Math.abs(l)] * Math.sign(l) > 0) ? 2 : cl.every(l => sv[Math.abs(l)]) ? 0 : 1, br = ci == bk, f = br ? Math.exp(-na0 * 2) : 0;
-      const [r, g, b, a] = ok ? [1, .78, .35, .3] : br ? [1, .25, .2, .3 + 1.6 * f] : st == 2 ? [1, .8, .45, .16] : st == 1 ? [.65, .55, 1, .1] : [.9, .3, .3, .2];
-      for (let k = 0; k < 3; k++) { const A = sat(cl[k]), B = sat(cl[(k + 1) % 3]);
-        bend(A[0], A[1], A[2], B[0], B[1], B[2], 3, q4 => { const core = (1 + 2 * f) * px * q4[4]; quad(q4[0], q4[1], q4[2], q4[3], core * 6, core, ...hz(q4[4], r, g, b) as [number, number, number], a * fog(q4[4]) * (1 + 3 * pulse)); }); } }); }
+    p.cl.forEach((cl, ci) => { let kept = false, set = 0; for (let q = 0; q < 3; q++) { const vq = sv[Math.abs(cl[q])]; if (vq * Math.sign(cl[q]) > 0) kept = true; if (vq) set++; } const st = kept ? 2 : set == 3 ? 0 : 1, br = ci == bk, f = br ? Math.exp(-na0 * 2) : 0;
+      const C = ok ? RC_OK : br ? RC_BR : st == 2 ? RC_KEPT : st == 1 ? RC_OPEN : RC_BAD, a = br ? .3 + 1.6 * f : C[3], core0 = (1 + 2 * f) * px;
+      for (let k = 0; k < 3; k++) { const A = sat(cl[k]), B = sat(cl[(k + 1) % 3]), ax = A[0], ay = A[1], az = A[2], dx = B[0] - ax, dy = B[1] - ay, dz = B[2] - az;
+        for (let i = 0; i < 3; i++) { const q4 = seg(ax + dx * i / 3, ay + dy * i / 3, az + dz * i / 3, ax + dx * (i + 1) / 3, ay + dy * (i + 1) / 3, az + dz * (i + 1) / 3); if (!q4) continue;
+          const core = core0 * q4[4], hc = hz(q4[4], C[0], C[1], C[2]); quad(q4[0], q4[1], q4[2], q4[3], core * 6, core, hc[0], hc[1], hc[2], a * fog(q4[4]) * (1 + 3 * pulse)); } } }); }
   // the last puzzle lingers (a solved one longer), and its answer's gold path stays lit, the new tree growing out of its tip
   // a gold answer never leaves: it settles into the backdrop (the last two, the older dimmer) that each new tree grows over
   const pv = p.t0 > 0 ? at(p.t0 - 1e-3).p : p, pfd = pv.ok ? Math.max(.45, Math.exp(-(T - p.t0) / 12)) : Math.exp(-(T - p.t0) / 5), pv2 = pv.t0 > 0 ? at(pv.t0 - 1e-3).p : pv;
@@ -440,12 +468,12 @@ export function draw(T: number, w: number, h: number) {
   // runs backwards: the ring falls in and the ejecta are pulled home (a branch giving up)
   for (let i = i0; i >= 0 && T - p.t[i] < 1.1; i--) { const e = p.ev[i]; if (e.k > 3) continue;
     const a = T - p.t[i], n = e.k == 3 ? p.nodes[e.node].up : e.node, o = at3(n); if (!o) continue;
-    if (o[0] < 0 || o[0] > w || o[1] < 0 || o[1] > h) { const ed = 14 * px, X = Math.min(w - ed, Math.max(ed, o[0])), Y = Math.min(h - ed, Math.max(ed, o[1])), [r, g, b] = e.k == 2 ? [1, .3, .15] : hue(Math.abs(e.v) / N * .8 + T * .03);
+    if (o[0] < 0 || o[0] > w || o[1] < 0 || o[1] > h) { const ed = 14 * px, X = Math.min(w - ed, Math.max(ed, o[0])), Y = Math.min(h - ed, Math.max(ed, o[1])), [r, g, b] = e.k == 2 ? C3_0 : hue(Math.abs(e.v) / N * .8 + T * .03);
       quad(X, Y, X, Y, 16 * px, 3 * px, r, g, b, 2.5 * Math.exp(-a * 3) * (.6 + .4 * Math.sin(T * 30))); continue; }
-    const m = Math.max(.7, Math.min(2.5, o[2])) * px, R = [70, 34, 110, 55][e.k] * m, inv = e.k == 3, f = Math.exp(-a * 3), gr = inv ? Math.exp(-a * 4) : 1 - Math.exp(-a * 5);
-    const [r, g, b] = e.k == 2 ? [1, .3, .15] : inv ? [.6, .4, 1] : hue(Math.abs(e.v) / N * .8 + s.g[n] * .05 + T * .03);
+    const m = Math.max(.7, Math.min(2.5, o[2])) * px, R = K_SR[e.k] * m, inv = e.k == 3, f = Math.exp(-a * 3), gr = inv ? Math.exp(-a * 4) : 1 - Math.exp(-a * 5);
+    const [r, g, b] = e.k == 2 ? C3_0 : inv ? C3_1 : hue(Math.abs(e.v) / N * .8 + s.g[n] * .05 + T * .03);
     quad(o[0], o[1], o[0], o[1], R * .9, R * .12 * (1 + 2 * Math.exp(-a * 9)), .6 + .4 * r, .6 + .4 * g, .6 + .4 * b, 3 * Math.exp(-a * 7)); // the flash
-    star(o[0], o[1], [34, 24, 44, 22][e.k] * m, r, g, b, Math.exp(-a * 4.5), i); // and its star
+    star(o[0], o[1], K_SS[e.k] * m, r, g, b, Math.exp(-a * 4.5), i); // and its star
     const rr = R * gr, ns = 16; // the ring
     for (let k = 0; k < ns; k++) { const t0 = k / ns * 6.2832, t1 = (k + 1) / ns * 6.2832; quad(o[0] + rr * Math.cos(t0), o[1] + rr * Math.sin(t0), o[0] + rr * Math.cos(t1), o[1] + rr * Math.sin(t1), 5 * m, 1.3 * m, r, g, b, 1.6 * f); }
     const ne = e.k == 1 ? 6 : 11; // the ejecta
@@ -458,35 +486,22 @@ export function draw(T: number, w: number, h: number) {
   for (let st = Math.floor(T / STEP), k0 = st; st >= 0 && st > k0 - 22; st--) for (const [kd, m, am, pan, dl] of heard(st)) {
     if (kd == 1 || kd == 8 || (kd == 0 && am > .2) || (kd == 7 && am < .15)) continue; // the search's notes: drawn at their branches
     const a = T - st * STEP - dl; if (a < 0 || a > 1.3) continue;
-    const el = kd == 3 || kd == 6 ? 0 : kd == 5 ? 1.6 : kd == 2 ? -1.6 : Math.max(-1.4, Math.min(1.6, (m - 66) / 14)), az = pan * 1.6 + [0, 0, 3.4, 0, 1.2, 2.2, 0, 4, 0, -.9, 5.2][kd] + hsh(st, kd) * .3;
-    const sr = Math.min(1, D * .16), R = kd == 3 || kd == 6 ? 0 : 3.3 * sr, o = P(c[0] + R * Math.cos(az), c[1] + el * 1.4 * sr, c[3] + R * Math.sin(az)); // (the shell shrinks as the camera comes in, so it is always in front of it) if (!o) continue;
-    const mm = Math.max(.7, Math.min(2.2, o[2])) * px, fl = Math.exp(-a * [4, 4, 3, 5, 5, 9, 2, 4, 4, 6, 1.5][kd]);
-    const [r, g, b] = kd == 3 ? [1, .85, .6] : kd == 4 ? [1, .4, .8] : kd == 5 ? [.4, 1, 1] : kd == 2 ? [.55, .3, 1] : kd == 6 ? [1, 1, 1] : kd == 7 ? [1, .3, .2] : kd == 9 || kd == 0 ? [1, .8, .35] : hue(m / 12);
+    const el = kd == 3 || kd == 6 ? 0 : kd == 5 ? 1.6 : kd == 2 ? -1.6 : Math.max(-1.4, Math.min(1.6, (m - 66) / 14)), az = pan * 1.6 + K_AZ[kd] + hsh(st, kd) * .3;
+    const sr = Math.min(1, D * .16), R = kd == 3 || kd == 6 ? 0 : 3.3 * sr, o = P(c[0] + R * Math.cos(az), c[1] + el * 1.4 * sr, c[3] + R * Math.sin(az)); if (!o) continue; // (the shell shrinks as the camera comes in, so it is always in front of it)
+    const mm = Math.max(.7, Math.min(2.2, o[2])) * px, fl = Math.exp(-a * K_FL[kd]);
+    const [r, g, b] = kd == 3 ? C3_2 : kd == 4 ? C3_3 : kd == 5 ? C3_4 : kd == 2 ? C3_5 : kd == 6 ? C3_6 : kd == 7 ? C3_7 : kd == 9 || kd == 0 ? C3_8 : hue(m / 12);
     if (kd == 3 || kd == 6) { const rr = (kd == 6 ? h * .5 : h * .22) * (1 - Math.exp(-a * 4)) * mm / px; for (let q = 0; q < 24; q++) { const t0 = q / 24 * 6.2832, t1 = (q + 1) / 24 * 6.2832; quad(o[0] + rr * Math.cos(t0), o[1] + rr * Math.sin(t0), o[0] + rr * Math.cos(t1), o[1] + rr * Math.sin(t1), 6 * mm, 1.6 * mm, r, g, b, 1.4 * fl * (.5 + am)); } }
     else if (kd == 4) for (let q = 0; q < 8; q++) { const t = q / 8 * 6.2832 + hsh(st, q), d = 40 * mm * (1 - Math.exp(-a * 6)); quad(o[0], o[1], o[0] + d * Math.cos(t), o[1] + d * Math.sin(t), 4 * mm, 1.2 * mm, r, g, b, 2 * fl); }
-    star(o[0], o[1], [26, 22, 30, 40, 26, 16, 50, 26, 22, 18, 22][kd] * mm, r, g, b, Math.exp(-a * 5) * (kd == 10 ? .6 : 1), st * 11 + kd);
-    const sz = [14, 10, 30, 0, 12, 7, 0, 16, 10, 9, 22][kd] * mm * (.6 + am);
+    star(o[0], o[1], K_ST[kd] * mm, r, g, b, Math.exp(-a * 5) * (kd == 10 ? .6 : 1), st * 11 + kd);
+    const sz = K_SZ[kd] * mm * (.6 + am);
     quad(o[0], o[1], o[0], o[1], sz * 2, sz * .22 * (1 + 2 * fl), .15 + .85 * r, .15 + .85 * g, .15 + .85 * b, 2.6 * fl * (kd == 10 ? .6 : 1)); }
   // and the sky answers: a field of stars hangs round the search (fixed in its space, so they swing past as the camera flies), and every one
   // of them lights on every note: each note sends a ripple out through the whole field from where it was played, every star flashing in the
   // note's colour as the wave reaches it (a guess bright, a clash brightest), and between notes they glow faintly, twinkling
-  { const ns: number[][] = [], ap = apart(T);
-    for (let i = i0; i >= 0 && T - p.t[i] < 1.4 && ns.length < 28; i--) { const e = p.ev[i]; if (e.k > 3) continue; const n = e.k == 3 ? p.nodes[e.node].up : e.node;
-      ns.push([s.x[n], s.y[n], s.z[n], T - p.t[i], [1.2, .7, 1.8, .6][e.k], ...(e.k == 2 ? [1, .35, .2] : hue(Math.abs(e.v) / N * .8 + T * .03))]); }
-    for (let j = 0; j < 480; j++) {
-      const y0 = 1 - 2 * (j + .5) / 480, th = j * 2.39996 + ap * 1.2 * (hsh(j, 16) - .5), y = Math.max(-1, Math.min(1, y0 + ap * .25 * (hsh(j, 17) - .5))), rr = Math.sqrt(1 - y * y), R = (3 + 4 * hsh(j, 13)) * (1 + ap * (.3 + .7 * hsh(j, 15))), X = c[0] + R * rr * Math.cos(th), Yy = c[1] + R * y, Z = c[3] + R * rr * Math.sin(th);
-      let br = .1 * (.6 + .4 * Math.sin(T * 3 + j * 1.7)), r = .9 * br, g = .8 * br, b = .7 * br;
-      for (const q of ns) { const ag = q[3] - Math.hypot(X - q[0], Yy - q[1], Z - q[2]) / 14; if (ag < 0) continue; const fl = q[4] * Math.exp(-ag * 4) * Math.min(1, ag * 40); br += fl; r += fl * q[5]; g += fl * q[6]; b += fl * q[7]; }
-      const o = P(X, Yy, Z); if (!o) continue;
-      const m = Math.max(.6, Math.min(2, o[2])) * px, k = 1 / br; quad(o[0], o[1], o[0], o[1], 12 * m, 2 * m * (1 + Math.min(2, br)), .1 + .9 * r * k, .1 + .9 * g * k, .1 + .9 * b * k, 2.2 * Math.min(3, br)); }
-    // and every point of the lattice, every joint where its branches meet, glows up the same way as each note's ripple passes through it: a
-    // hot bead in the note's colour, the nearer the note the sooner and the brighter (the point that played it flares first)
-    for (let j = 1; j < p.nodes.length; j++) { if (s.born[j] > T) break; const X = s.x[j], Yy = s.y[j], Z = s.z[j];
-      let br = .25, r = .25 * .9, g = .25 * .8, b = .25 * .6;
-      for (const q of ns) { const ag = q[3] - Math.hypot(X - q[0], Yy - q[1], Z - q[2]) / 10; if (ag < 0) continue; const fl = q[4] * 1.6 * Math.exp(-ag * 3.5) * Math.min(1, ag * 40); br += fl; r += fl * q[5]; g += fl * q[6]; b += fl * q[7]; }
-      const o = P(X, Yy, Z); if (!o) continue;
-      const m = Math.max(.7, Math.min(2.5, o[2])) * px, k = 1 / br, dead = T >= s.die[j] ? .5 : 1;
-      quad(o[0], o[1], o[0], o[1], 16 * m, 2.6 * m * (1 + Math.min(2.5, br)), .15 + .85 * r * k, .15 + .85 * g * k, .15 + .85 * b * k, 2.4 * Math.min(3.5, br) * dead); } }
+  { let nn = 0; const ap = apart(T);
+    for (let i = i0; i >= 0 && T - p.t[i] < 1.4 && nn < 28; i--) { const e = p.ev[i]; if (e.k > 3) continue; const n = e.k == 3 ? p.nodes[e.node].up : e.node, o = nn * 8, cl = e.k == 2 ? C3_9 : hue(Math.abs(e.v) / N * .8 + T * .03);
+      NSB[o] = s.x[n]; NSB[o + 1] = s.y[n]; NSB[o + 2] = s.z[n]; NSB[o + 3] = T - p.t[i]; NSB[o + 4] = K_NS[e.k]; NSB[o + 5] = cl[0]; NSB[o + 6] = cl[1]; NSB[o + 7] = cl[2]; nn++; }
+    sky(T, c, P, ap, nn, s, p, px); }
   if (orc >= 0 && T - orc < 4 && p.ok) { const f = 1 - (T - orc) / 4; let n = p.nodes.length - 1; while (n > 0 && s.die[n] < 1e8) n--; for (; n > 0; n = p.nodes[n].up) { const u = p.nodes[n].up, q4 = seg(s.x[u], s.y[u], s.z[u], s.x[n], s.y[n], s.z[n]); if (q4) quad(q4[0], q4[1], q4[2], q4[3], 14 * px, 3 * px, 1, .85, .3, 2 * f); } }
   rw = w; rh = h;
   // No textures anywhere: the background (sand and the ray-marched web) is drawn straight onto the screen, then the lattice over it, every
@@ -563,27 +578,26 @@ function readout(T: number, p: Puzzle, i0: number) {
   // saying what the step did to the formula and the sound it made
   const eqa = eqOn ? Math.min(1, (performance.now() - eqT) / 300) : Math.max(0, 1 - (performance.now() - eqT) / 300); // any key puts the equation away, any key brings it back
   if (eqa > .01) { x.globalAlpha = show * eqa; const SB = "₀₁₂₃₄₅₆₇₈₉", xs = (l: number) => (l < 0 ? "¬" : "") + "x" + [...String(Math.abs(l))].map(d => SB[+d]).join(""), NM = "C C# D D# E F F# G G# A A# B".split(" ");
-    const bw = Math.min(w * .42, u * 38), x0 = cx, lh = u * 1.2, y0 = h - u * 7.4;
-    x.globalAlpha = show * .4; x.fillStyle = "#00040a"; x.fillRect(x0 - u * .5, y0 - lh * 3.7, bw + u, lh * 5.3); x.globalAlpha = show * .8;
-    x.font = `${u * .95}px Menlo,Consolas,monospace`;
-    x.fillStyle = "#9bd"; x.fillText(`φ = ${p.m} rules, all at once:  (a ∨ b ∨ c) ∧ (a ∨ b ∨ c) ∧ …`, x0, y0 - lh * 3.2);
+    const bw = u * 36, x0 = w - cx - bw, lh = u * 1.7, y0 = u * 4.4;
+    x.globalAlpha = show * .6; x.fillStyle = "#00040a"; x.fillRect(x0 - u * .8, u * 1.3, bw + u * 1.6, lh * 2.6); x.globalAlpha = show;
+    x.font = `${u * 1.35}px Menlo,Consolas,monospace`;
     if (ph == 1 && e && e.k < 4) {
       const v = Math.abs(e.v), cl = e.k == 2 ? [e.c] : p.cl.map((c, j) => c.some(l => Math.abs(l) == v) ? j : -1).filter(j => j >= 0);
-      let X = x0, Y = y0 - lh * 2.1, kp = 0, sq = 0;
-      for (const j of cl.slice(0, 18)) { const c = p.cl[j], parts: [string, string][] = [["(", "#567"]];
+      let X = x0, Y = y0 - lh, kp = 0, sq = 0;
+      for (const j of cl.slice(0, 1)) { const c = p.cl[j], parts: [string, string][] = [["(", "#567"]];
         c.forEach((l, i) => { const sv = val[Math.abs(l)] * Math.sign(l); if (Math.abs(l) == v && e.k < 2) sv > 0 ? kp++ : sq++;
           parts.push([xs(l), Math.abs(l) == v && e.k != 2 ? "#fd5" : e.k == 2 ? "#f55" : sv > 0 ? "#5ff" : sv < 0 ? "#a6f" : "#778"]); if (i < 2) parts.push([" ∨ ", "#567"]); });
-        parts.push([")", "#567"]); parts.push([" ∧ ", "#456"]);
+        parts.push([")", "#567"]);
         const wd = parts.reduce((a, [t]) => a + x.measureText(t).width, 0); if (X + wd > x0 + bw) { X = x0; Y += lh; if (Y > y0) break; }
         for (const [t, col] of parts) { x.fillStyle = col; x.fillText(t, X, Y); X += x.measureText(t).width; } }
       const nt = note(e.v, chord(p.t[i0])), nn = NM[nt % 12] + ((nt / 12 | 0) - 1);
       x.fillStyle = e.k == 2 ? "#f77" : "#fe9";
-      x.fillText(e.k == 0 ? `guess ${xs(v)} = ${e.v > 0 ? 1 : 0}   keeps ${kp} rule${kp == 1 ? "" : "s"}, squeezes ${sq}   →  ♪ bell ${nn}` :
-        e.k == 1 ? `forced ${xs(v)} = ${e.v > 0 ? 1 : 0}   (no other way)  keeps ${kp}, squeezes ${sq}   →  ♪ pluck ${nn}` :
-        e.k == 2 ? `rule ${e.c + 1}: all three false, φ cannot hold here   →  ♪ stab ${p.cl[e.c].map(l => { const m = KEY + 13 + deg(Math.abs(l) % 14); return NM[m % 12]; }).join(" ")}` :
-        `back up: undo ${xs(v)}, try the other way   →  ♪ glide down from ${nn}`, x0, y0 + lh * .9); }
-    else if (ph == 2) { x.fillStyle = "#fd5"; x.fillText(`φ = 1   all ${p.m} rules kept, checked in one pass  →  ♪ check, then the answer`, x0, y0 + lh * .9); }
-    else if (ph == 3) { x.fillStyle = "#f66"; x.fillText(`φ = 0 for every setting: no answer exists  →  ♪ the boom`, x0, y0 + lh * .9); }
+      x.fillText(e.k == 0 ? `guess ${xs(v)} = ${e.v > 0 ? 1 : 0}  ·  keeps ${kp}, squeezes ${sq}  ·  ♪ ${nn}` :
+        e.k == 1 ? `forced ${xs(v)} = ${e.v > 0 ? 1 : 0}  ·  keeps ${kp}, squeezes ${sq}  ·  ♪ ${nn}` :
+        e.k == 2 ? `rule ${e.c + 1}: all false, φ breaks  ·  ♪ ${p.cl[e.c].map(l => { const m = KEY + 13 + deg(Math.abs(l) % 14); return NM[m % 12]; }).join(" ")}` :
+        `back up: undo ${xs(v)}  ·  ♪ glide from ${nn}`, x0, y0 + lh * .2); }
+    else if (ph == 2) { x.fillStyle = "#fd5"; x.fillText(`φ = 1   all ${p.m} rules kept, checked in one pass`, x0, y0 - lh); }
+    else if (ph == 3) { x.fillStyle = "#f66"; x.fillText(`φ = 0 for every setting: no answer exists`, x0, y0 - lh); }
     x.font = `${u * 1.15}px Menlo,Consolas,monospace`; x.globalAlpha = show; }
   x.globalAlpha = show;
   { const fw = u * 25, fx = w - cx - fw, fy = h - u * 9.2, ns = ph == 0 ? 0 : i0 + 1, all = Math.log(2 ** N);
