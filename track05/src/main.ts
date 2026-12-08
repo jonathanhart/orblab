@@ -247,6 +247,7 @@ let drag = { a: 0, p: 0, z: 0, x: 0, y: 0, w: 0, r: 0 }, view = { cy: 1, sy: 0, 
 
 let W = 0, H = 0;
 let NP: number[] | null = null; // where the newest note's branch is on screen (0..1), for the score's thread
+let flew = false; // has anyone touched it yet (then the hint that it is live bows out)
 let VM = [1, 0, 0, 0, 1, 0, 0, 0, 1]; // the lattice's own turn and stretch, last frame (for panning)
 /** Draw the moment T: the tree, the sparks, and the readout. */
 export function draw(T: number, w: number, h: number) {
@@ -478,6 +479,9 @@ function readout(T: number, p: Puzzle, i0: number) {
   x.globalAlpha = show; if (ph == 1) { x.fillStyle = "#fff"; x.beginPath(); x.arc(ax(p.a), ay(Math.max(1, n)), u * .45 * (1 + .3 * Math.sin(T * 20)), 0, 7); x.fill(); }
   if (orc >= 0 && T - orc < 4) { x.globalAlpha = Math.min(1, 4 - (T - orc)); x.fillStyle = "#fd5"; x.font = `${u * 1.6}px Menlo,monospace`; x.textAlign = "center";
     x.fillText(p.ok ? "ORACLE: here is the answer, for free. if only P = NP." : "ORACLE: there is no answer. proving that is the hard part.", w / 2, h * .82); x.textAlign = "start"; }
+  // up front: it is live. A few seconds in, until the first touch (never in a video, where nobody can)
+  if (!flew && T > 5 && endT > 1e8) { x.globalAlpha = Math.min(1, (T - 5) / 1.5) * (.75 + .25 * Math.sin(T * 2)); x.fillStyle = "#fff"; x.textAlign = "center"; x.font = `${u * 1.5}px Menlo,monospace`;
+    x.fillText("this is live, not a video  \u00b7  drag to fly through it", w / 2, h - u * 9); x.textAlign = "start"; x.font = `${u * 1.15}px Menlo,Consolas,monospace`; x.globalAlpha = show; }
   if (gk > .5) { x.globalAlpha = gk * (.6 + .4 * Math.sin(T * 30)); x.fillStyle = "#fd5"; x.fillText("GIMBAL LOCK", cx, u * 7.2); }
   glow(hud, u * .35);
 }
@@ -547,7 +551,7 @@ if (DEBUG && hs.length > 1) {
   // (back through the lattice's own turn, VM: its transpose undoes the turn, near enough for a finger with the stretch)
   const panBy = (sx: number, sy: number) => { const v = view, k = v.D / v.f, dx = sx * v.cr + sy * v.sr, dy = sy * v.cr - sx * v.sr, a = (v.cy * dx + v.cp * v.sy * dy) * k, b = (v.cp * v.cy * dy - v.sy * dx) * k, c = -v.sp * dy * k;
     drag.x -= VM[0] * a + VM[3] * b + VM[6] * c; drag.y -= VM[1] * a + VM[4] * b + VM[7] * c; drag.w -= VM[2] * a + VM[5] * b + VM[8] * c; };
-  cv.addEventListener("pointerdown", e => { pts.set(e.pointerId, [e.clientX, e.clientY, e.button == 2 || e.shiftKey ? 1 : 0]); cv.setPointerCapture(e.pointerId); touched = performance.now(); });
+  cv.addEventListener("pointerdown", e => { flew = true; pts.set(e.pointerId, [e.clientX, e.clientY, e.button == 2 || e.shiftKey ? 1 : 0]); cv.setPointerCapture(e.pointerId); touched = performance.now(); });
   cv.addEventListener("pointermove", e => { const o = pts.get(e.pointerId); if (!o) return; touched = performance.now();
     const dx = e.clientX - o[0], dy = e.clientY - o[1], r = W / innerWidth, s = 2 / innerHeight;
     if (pts.size == 2) { const [a, b] = [...pts.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); o[0] = e.clientX; o[1] = e.clientY; drag.z = zc(drag.z - Math.log(Math.hypot(a[0] - b[0], a[1] - b[1]) / (d0 || 1))); panBy(dx * r / 2, dy * r / 2); return; }
@@ -555,7 +559,7 @@ if (DEBUG && hs.length > 1) {
     if (o[2]) panBy(dx * r, dy * r); else { drag.a += dx * s * 1.4; drag.p = Math.max(-2, Math.min(1, drag.p - dy * s * 1.4)); } });
   const up = (e: PointerEvent) => { pts.delete(e.pointerId); drag.a -= Math.round(drag.a / (2 * Math.PI)) * 2 * Math.PI; };
   cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up); cv.addEventListener("contextmenu", e => e.preventDefault());
-  cv.addEventListener("wheel", e => { e.preventDefault(); touched = performance.now(); drag.z = zc(drag.z + e.deltaY * .0015); }, { passive: false });
+  cv.addEventListener("wheel", e => { e.preventDefault(); flew = true; touched = performance.now(); drag.z = zc(drag.z + e.deltaY * .0015); }, { passive: false });
   cv.addEventListener("dblclick", () => { touched = 0; });
   const ease = () => { const now = performance.now(), f = !pts.size && now - touched > 2500 ? Math.exp(-(now - tl) / 1500) : 1; tl = now; for (const k in drag) (drag as any)[k] *= f; requestAnimationFrame(ease); }; ease();
   // keys: m mute, t the title again, Esc the end card and goodbye; and type p, n, p for the oracle, or the name of the friend who dared it
