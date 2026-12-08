@@ -449,26 +449,6 @@ function readout(T: number, p: Puzzle, i0: number) {
   p.cl.forEach((_, j) => { x.fillStyle = j == bk ? "#f33" : ph == 2 && j / p.m < ck ? "#fd5" : ph == 3 && T > p.te ? "#511" : st[j] == 2 ? "#1a6" : st[j] == 1 ? "#334" : "#a22";
     x.fillRect(cx + j * cw, h - u * 3.2, Math.max(1, cw * .8), u * 1.2); });
   x.fillStyle = "#888"; x.fillText(`rules kept ${ph == 2 ? p.m : kept}/${p.m}`, cx, h - u * 5);
-  // the score: the last four seconds of notes, each at the pitch the synth plays for that step (up: pitch, across: time, now at the right
-  // edge), coloured by its switch and shaped by its kind (ring: a guess's bell, dot: a forced pluck, red crosses: a clash's three notes,
-  // falling tick: a back-up's glide). A thread runs from the newest note to the spark on the branch that played it: the music is not laid
-  // over the picture, both are this one list of steps
-  const sw = u * 22, sx = w - sw - cx, sy = u * 17, sh = u * 6, Y = (m: number) => sy + sh - Math.min(.94, Math.max(.06, (m - 40) / 68)) * (sh - u * 1.8), NM = "C C# D D# E F F# G G# A A# B".split(" ");
-  x.fillStyle = "rgba(0,8,16,.4)"; x.fillRect(sx, sy, sw, sh + u * 2.2); x.strokeStyle = "#245"; x.strokeRect(sx, sy, sw, sh); x.fillStyle = "#79a"; x.fillText("the score is the search", sx + u * .4, sy + u * .4);
-  let nw: number[] | null = null, cap = "";
-  for (let k = i0; k >= 0 && T - p.t[k] < 4; k--) { const e = p.ev[k], a = T - p.t[k], X = sx + sw * (1 - a / 4), c = chord(p.t[k]), f = Math.exp(-a * 1.5);
-    if (e.k > 3) continue;
-    const ms = e.k == 2 ? p.cl[e.c].map(l => KEY + 13 + deg(Math.abs(l) % 14)) : [note(e.v, c)], [r, g, b] = e.k == 2 ? [1, .25, .2] : hue(Math.abs(e.v) / N * .8 + T * .03);
-    x.strokeStyle = x.fillStyle = `rgb(${r * 255 | 0},${g * 255 | 0},${b * 255 | 0})`; x.globalAlpha = show * (.35 + .65 * f); x.lineWidth = u * .15;
-    for (const m of ms) { const yy = Y(m) + (e.k == 3 ? a * u * 2 : 0); x.beginPath();
-      if (e.k == 0) x.arc(X, yy, u * (.35 + .4 * f), 0, 7), x.stroke(); else if (e.k == 1) x.arc(X, yy, u * (.2 + .2 * f), 0, 7), x.fill();
-      else if (e.k == 2) x.moveTo(X - u * .4, yy - u * .4), x.lineTo(X + u * .4, yy + u * .4), x.moveTo(X + u * .4, yy - u * .4), x.lineTo(X - u * .4, yy + u * .4), x.stroke();
-      else x.moveTo(X, yy - u * .5), x.lineTo(X, yy + u * .5), x.stroke(); }
-    if (!nw) { const m = ms[0]; nw = [X, Y(m), r, g, b, a];
-      cap = `${["guess", "forced", "clash", "back up"][e.k]}${e.k < 2 ? `  x${Math.abs(e.v)} = ${e.v > 0 ? 1 : 0}` : ""}  →  ${["bell", "pluck", "stab", "glide"][e.k]} ${ms.map(m => NM[m % 12] + ((m / 12 | 0) - 1)).join(" ")}`; } }
-  x.globalAlpha = show; if (nw) { x.fillStyle = "#cde"; x.fillText(cap, sx + u * .4, sy + sh + u * .7); }
-  if (nw && NP && ph == 1) { const tx = NP[0] * w, ty = NP[1] * h, [X, Yn, r, g, b, a] = nw; x.globalAlpha = show * (.25 + .6 * Math.exp(-a * 3)); x.strokeStyle = `rgb(${r * 255 | 0},${g * 255 | 0},${b * 255 | 0})`; x.lineWidth = u * .08;
-    x.setLineDash([u * .4, u * .3]); x.lineDashOffset = -T * u * 4; x.beginPath(); x.moveTo(X, Yn); x.quadraticCurveTo((X + tx) / 2, Math.min(Yn, ty) - u * 4, tx, ty); x.stroke(); x.setLineDash([]); x.globalAlpha = show; }
   // the curve: steps to solve (up, log) against rules per switch (across), every finished puzzle a dot: cyan solved, red impossible
   const gw = u * 22, gh = u * 11, gx = w - gw - cx, gy = u * 3, ax = (a: number) => gx + Math.log(a) / Math.log(16) * gw, ay = (st: number) => gy + gh - Math.log(st) / Math.log(400) * gh;
   x.strokeStyle = "#245"; x.lineWidth = 1; x.strokeRect(gx, gy, gw, gh);
@@ -541,7 +521,7 @@ if (DEBUG && hs.length > 1) {
   // the sound is fed from a timer, not the frame loop: a browser stops drawing frames in a hidden or covered tab, and the music must not stop with it
   setInterval(() => { if (ctx.state == "running" && started) pump(); }, 100);
   const go = () => { if (ctx.state == "running") { if (!started) { started = true; restart(0); show(); } pump(); }
-    draw(started ? Math.max(0, ctx.currentTime - base + from) : 0, W, H); requestAnimationFrame(go); }; go();
+    draw(started ? Math.max(0, ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) - base + from) : 0, W, H); requestAnimationFrame(go); }; go(); // (the picture shows what is heard now, not what was just handed to the speakers)
   function wake() { if (ctx.state != "running") ctx.resume().then(show, () => {}); }
   for (const k of ["pointerdown", "pointerup", "click", "touchend", "keydown"]) addEventListener(k, wake, { passive: true }); wake(); show();
   btn.addEventListener("pointerdown", e => { e.stopPropagation(); wake(); });
