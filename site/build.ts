@@ -18,7 +18,7 @@ const TRACKS = [
     desc: "A 16K intro: the primes are a drum pattern made of the zeta zeros." },
   { n: "03", name: "mandelbrot meets julia", size: "11K", len: "∞", keys: "mandelbrot meets julia juliet romeo z squared plus c mandelbrot julia fractal set sets love lovers kiss tan lei waves threads", page: `${root}/track03/dist/track03.html`, build: "bun track03/build.ts", video: "https://media.synja.com/03/mandelbrot-meets-julia-1080p.mp4", og: "03/og.jpg",
     desc: "Mandelbrot and Julia, one equation, two lovers, diving into each other for ever, drawn only as woven waves." },
-  { n: "05", name: "4.27", size: "16K", len: "∞", keys: "4.27 427 four p vs np p np sat 3-sat satisfiability puzzle puzzles solver search tree switches rules phase transition hard enzo", page: `${root}/track05/dist/track05.html`, build: "bun track05/build.ts", video: "https://media.synja.com/05/4.27-1080p.mp4", og: "05/og.jpg", title: "4.27 · P vs NP, played", ogVideo: false, // the video is the old flat cut: share the picture until the 3D one is made
+  { n: "05", name: "4.27", size: "16K", len: "∞", keys: "4.27 427 four p vs np p np sat 3-sat satisfiability puzzle puzzles solver search tree switches rules phase transition hard enzo", page: `${root}/track05/dist/track05.html`, build: "bun track05/build.ts", video: "https://media.synja.com/05/4.27-3d-1080p.mp4", og: "05/og.jpg", title: "4.27 · P vs NP, played", vw: 1920,
     desc: "P vs NP, played: a real solver hunts through random puzzles, and every guess, dead end and back-up is a note. Easy to check, hard to find." },
 ];
 // The jukebox's second box: everything that is not a track page. [label, link, opens in a new tab]
@@ -43,7 +43,7 @@ for (const t of TRACKS) {
   if (!(await f.exists())) throw new Error(`no ${t.page}: run \`${t.build}\` first`);
   const html = await f.text();
   if (!html.includes("</title>")) throw new Error(`no </title> in ${t.page}`);
-  const v = (t as { video?: string }).video, ogv = v && (t as { ogVideo?: boolean }).ogVideo !== false ? `<meta property=og:video content="${v}"><meta property=og:video:type content=video/mp4><meta property=og:video:width content=1080><meta property=og:video:height content=1080>` : "";
+  const v = (t as { video?: string }).video, ogv = v && (t as { ogVideo?: boolean }).ogVideo !== false ? `<meta property=og:video content="${v}"><meta property=og:video:type content=video/mp4><meta property=og:video:width content=${(t as { vw?: number }).vw ?? 1080}><meta property=og:video:height content=1080>` : "";
   const out = html.replace("</title>", "</title>" + og(`synja · ${(t as { title?: string }).title ?? "Track " + t.n}`, `${slogan}. ${t.desc}`, `https://synja.com/${t.n}/`, (t as { og?: string }).og ? `https://synja.com/${(t as { og?: string }).og}` : undefined) + ogv) + menu(t.n);
   await Bun.write(`${dir}/public/${t.n}/index.html`, out);
   if (t.n == HOME) { const h = out.replaceAll(`https://synja.com/${t.n}/"`, `https://synja.com/"`); await Bun.write(`${dir}/public/index.html`, h); console.log(`site/public/index.html ${h.length} bytes (home: track ${t.n})`); }
