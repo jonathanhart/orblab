@@ -221,6 +221,19 @@ const heart = (T: number) => { const x = T % (BAR / 2), e = (y: number) => y < 0
 /** How far the camera has swung round in the breakdowns by T: the calm (1 - action, squared, so only real lulls count) summed over time on a
  * half-second grid, remembered as it grows (a pure function of T: a video frame is the page's), and read between the grid points */
 const CALM = [0];
+/** The heat at T (0..1): how hard the notes are coming (guesses and clashes weigh most), from the last few seconds and the next half second
+ *  (the score is known), so a smooth function of T */
+function heatAt(T: number) { const { p, q } = at(T); let ht = 0;
+  for (const z of [q, p]) if (z) for (let k = Math.max(0, last(z, T - 3)); k < z.ev.length && z.t[k] < T + .8; k++) { const e = z.ev[k], d = z.t[k] - T; if (e.k > 3) continue;
+    ht += Math.exp(-d * d / (d > 0 ? .125 : 2)) * [1.4, .6, 2.2, .8][e.k]; }
+  return 1 - Math.exp(-ht / 3); }
+/** The loop, in turns: the camera goes round the lattice end over end, pushed by the heat. When the heavy notes come it dives in and swims
+ *  down under the belly, and as they relent it carries on up and over and settles back on top (it heads for the nearest whole turn, a turn
+ *  of the loop being "on top" again). Integrated on a 10 Hz grid and kept, so it is a pure function of T. */
+const LOOP = [0];
+function loop(T: number) { const k = Math.max(0, T * 10), i = k | 0;
+  while (LOOP.length < i + 2) { const h = heatAt(LOOP.length / 10), c = LOOP[LOOP.length - 1], to = Math.round(c) - c; LOOP.push(c + h * h * .02 + (1 - h) * Math.sign(to) * Math.min(Math.abs(to), .01)); }
+  return LOOP[i] + (LOOP[i + 1] - LOOP[i]) * (k - i); }
 function swing(T: number) { const k = Math.max(0, T * 2), i = k | 0; while (CALM.length < i + 2) { const q = Math.max(0, 1 - cam(CALM.length * .5)[7] * 2.5); CALM.push(CALM[CALM.length - 1] + q * q * .5); } return CALM[i] + (CALM[i + 1] - CALM[i]) * (k - i); }
 /** The camera: the aim over 3 s either side (the score is known ahead; the heading, which way the search is going, over a wider bell than the place, so the camera turns slower than it travels), sampled on a fixed grid so a note landing never ticks it, a bell curve wide enough that a new puzzle, an answer or a turn in
  * the search is swum into, never jumped; a pure function of time, so a video frame is the page's */
@@ -275,7 +288,7 @@ export function draw(T: number, w: number, h: number) {
   const ks = Math.min(1, Math.max(0, (.95 - fl[2]) / .4)) ** 2;
   // and it orbits, without bounds: round the cloud once every two minutes or so, and over the top once every 75 s, on over the pole and
   // down the other side (the camera is matrices, not a look-at, so it never flips): looking up becomes looking down, in time
-  const sg = swing(T), yaw = T * .05 + fc + shot[0] + .5 * Math.sin(o3[0]) + .3 * sg + fl[0] + drag.a, pit = T * .084 + shot[1] - .4 * Math.atan(c[6]) * hl + .3 * Math.sin(T * .04) + .45 * Math.sin(sg * .45) + fl[1] + drag.p;
+  const sg = swing(T), yaw = T * .05 + fc + shot[0] + .5 * Math.sin(o3[0]) + .3 * sg + fl[0] + drag.a, lp = loop(T), pit = 2 * Math.PI * lp + shot[1] - .4 * Math.atan(c[6]) * hl + .3 * Math.sin(T * .04) + .45 * Math.sin(sg * .45) + fl[1] + drag.p;
   // gimbal lock, for real: the moments the orbit passes a pole (looking straight down or straight up), when spin and roll are one axis
   gk = Math.exp(-Math.pow(((pit % Math.PI) + Math.PI) % Math.PI - Math.PI / 2, 2) / .015);
   const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit), vz = Math.exp(.45 * Math.sin(T * .11 + .5 * Math.sin(T * .05))), D0 = 2.6 * fl[2] * vz * Math.exp(drag.z), FL = .55 * h / vz, ax = c[0] + fl[3] * 2.6 + drag.x, ay = c[1] + fl[4] * 2.6 + drag.y, az = c[3] + fl[5] * 2.6 + drag.w;
@@ -305,10 +318,8 @@ export function draw(T: number, w: number, h: number) {
   // the heat: how hard the notes are coming (guesses and clashes weigh most), from the last few seconds and the next half second (the score is
   // known), a smooth function of T. Hot: dive in close. When the heavy notes relent it pulls right out to take in the whole sky, and as they
   // start back it is already diving in, arriving with them (it looks ahead a quarter second; it lets go over about a second)
-  let ht = 0; for (const z of [q, p]) if (z) for (let k = Math.max(0, last(z, T - 3)); k < z.ev.length && z.t[k] < T + .8; k++) { const e = z.ev[k], d = z.t[k] - T; if (e.k > 3) continue;
-    ht += Math.exp(-d * d / (d > 0 ? .125 : 2)) * [1.4, .6, 2.2, .8][e.k]; }
-  const heat = 1 - Math.exp(-ht / 3);
-  const D = Math.min(D0 * 1.3, Math.max(D0, Dm * 1.08 * (1 - .6 * ks))) * (.8 + 1.9 * (1 - heat));
+  const heat = heatAt(T), bel = Math.sin(Math.PI * (lp - Math.floor(lp))) ** 2; // bel: how far round under the belly
+  const D = Math.min(D0 * 1.3, Math.max(D0, Dm * 1.08 * (1 - .6 * ks))) * (.8 + 1.9 * (1 - heat)) * (1 - .35 * bel);
   view = { cy, sy, cp, sp, D, f: FL, cr, sr }; if (DEBUG) (view as any).dbg = [yaw, pit, roll, 0, 0, hl, c[4], c[5], c[6], shot[0], 0];
   // and it wobbles: sine waves run through the cloud along all three axes (a few waves across the view, sized by the camera's distance so the
   // wobble reads the same near or far), as in the hair's shader
