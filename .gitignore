@@ -25,10 +25,8 @@ track03/verify/
 track03/dist/*
 !track03/dist/TRACK03
 tracks/01/take-*
-track04/sources/
-track04/audio/
-track04/renders/
-track04/refs/
+# Track 04 stays local until it is finished
+track04/
 NEXT.md
 track05/verify/
 track05/dist/*
