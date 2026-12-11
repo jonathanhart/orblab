@@ -1,106 +1,159 @@
 <!doctype html>
 <meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>synja</title>
+<title>synja · menu</title>
 <!--OG-->
 <style>
-:root{--bg:#000;--fg:#aaa;--hi:#fff;--c:#5ff;--y:#ff5;--m:#f5f;--b:#00a}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:16px/1.25 "SF Mono",Menlo,Consolas,monospace}
-body{display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
+:root{--bg:#000;--fg:#aaa;--hi:#fff;--c:#5ff;--y:#ff5;--m:#f5f;--d:#555}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--fg);font:clamp(10px,calc((100vw - 32px) / 29),19px)/1.25 "SF Mono",Menlo,Consolas,monospace}
+body{display:flex;flex-direction:column;align-items:center;padding:16px 16px 56px;box-sizing:border-box;min-height:100vh}
+#sky{position:fixed;inset:0;z-index:0;width:100%;height:100%}
+#box{position:relative;z-index:1;margin:auto 0;max-width:100%;overflow:hidden}
 pre{margin:0;white-space:pre;font:inherit}
-#box{max-width:100%;overflow:hidden}
-.t{color:var(--m)}.c{color:var(--c)}.y{color:var(--y)}.w{color:var(--hi)}.d{color:#555}
+.c{color:var(--c)}.y{color:var(--y)}.m{color:var(--m)}.w{color:var(--hi)}.d{color:var(--d)}
+/* The logo's colour cycling: each line steps through the same palette a beat behind the one above (the 90s palette-rotation trick). */
+#logo{line-height:1}#logo span{display:block;animation:cyc 1.6s steps(1) infinite}
+#logo span:nth-child(2){animation-delay:-.27s}#logo span:nth-child(3){animation-delay:-.53s}#logo span:nth-child(4){animation-delay:-.8s}#logo span:nth-child(5){animation-delay:-1.07s}#logo span:nth-child(6){animation-delay:-1.33s}
+@keyframes cyc{0%{color:#f5f}16%{color:#f5c}33%{color:#c5f}50%{color:#55f}66%{color:#5cf}83%{color:#5ff}}
 .row{cursor:pointer;display:block;color:var(--fg);text-decoration:none}
 .row.on .in{background:var(--c);color:#000}
-.row.soon{color:#555;cursor:default}
-#p{color:var(--fg)}#cur{animation:b 1s steps(1) infinite}@keyframes b{50%{opacity:0}}
-#out{color:var(--fg);min-height:2.5em}
-@media (max-width:560px){body{font-size:12px}}
-#sjg{position:fixed;right:8px;bottom:8px;z-index:99;font:12px/1.3 "SF Mono",Menlo,Consolas,monospace;padding:3px 7px;background:rgba(0,0,0,.6);color:#f5f;border:1px solid #505;text-decoration:none;transition:opacity .6s}#sjg:hover{color:#000;background:#f5f}
-</style>
-<a id=sjg href="https://github.com/jonathanhart/orblab" target=_blank rel=noopener title="the source: every byte, open">&lt;/&gt; made of math · read the source ♥</a><div id=box><pre><span class=c>╔═════════════════════════════════════════════╗
-║</span>  <span class=t>▓▓▒▒░░ S Y N J A ░░▒▒▓▓</span>  <span class=d>jukebox v1.0</span>      <span class=c>║
-╠═════════════════════════════════════════════╣</span>
-<span id=list></span><span class=c>╠════════════════════ more ═══════════════════╣</span>
-<span id=more></span><span class=c>╚═════════════════════════════════════════════╝</span>
- <span class=y>click any track to play it</span> <span class=d>(or ↑↓ ENTER, or type)</span>
+.row .k{color:var(--y)}
+.row.on .in .k{color:#000}
+.row.soon{color:var(--d);cursor:default}
+#cur{animation:b 1s steps(1) infinite}@keyframes b{50%{opacity:0}}
+#out{min-height:2.5em}
+#scroll{position:fixed;left:0;right:0;bottom:10px;z-index:1;height:2.2em;overflow:hidden;white-space:pre;pointer-events:none}
+#scroll span{display:inline-block;will-change:transform}
 
-<span id=out></span><span id=p>C:\SYNJA&gt; <span id=typed></span><span id=cur>_</span></span></pre></div>
+@media (prefers-reduced-motion:reduce){#logo span,#cur{animation:none}}
+</style>
+<canvas id=sky aria-hidden=true></canvas>
+<div id=box><pre id=logo aria-label="synja"><span>███████╗██╗   ██╗███╗   ██╗     ██╗ █████╗ </span><span>██╔════╝╚██╗ ██╔╝████╗  ██║     ██║██╔══██╗</span><span>███████╗ ╚████╔╝ ██╔██╗ ██║     ██║███████║</span><span>╚════██║  ╚██╔╝  ██║╚██╗██║██   ██║██╔══██║</span><span>███████║   ██║   ██║ ╚████║╚█████╔╝██║  ██║</span><span>╚══════╝   ╚═╝   ╚═╝  ╚═══╝ ╚════╝ ╚═╝  ╚═╝</span></pre><pre class=d>  watch from your ears, listen from your eyes
+</pre><pre id=rooms></pre><pre> <span class=y>click anything to run it</span> <span class=d>(or ↑↓ ENTER, or type)</span>
+
+<span id=out></span>C:\SYNJA&gt; <span id=typed></span><span id=cur>_</span></pre></div>
+<div id=scroll aria-hidden=true></div>
 <script>
-// The tracks come from site/build.ts (TRACKS), the one place a new track is added; its page lives at /NN/.
-const T = /*TRACKS*/;
-const X = /*EXTRAS*/; // everything else: the videos, the downloads, YouTube, the source
-const more = document.getElementById("more");
-const list = document.getElementById("list"), typed = document.getElementById("typed"), out = document.getElementById("out");
+// The rooms come from site/build.ts (ROOMS): ORBLAB is the art, THINKABOT the interactive ideas, ETC everything else.
+// A row is [code, name, meta, link, opens in a new tab, prompt keywords]; a null code can't be picked.
+const R = /*ROOMS*/;
+const W = 45; // the boxes' inner width, in characters
+const rooms = document.getElementById("rooms"), typed = document.getElementById("typed"), out = document.getElementById("out");
 const pad = (s, n) => (s + " ".repeat(n)).slice(0, n);
-let sel = 0, cmd = "";
-const play = n => { location.href = "/" + n + "/"; };
-// one selection runs down the tracks and on into the extras
-const go = i => { const n = live().length; if (i < n) return play(live()[i][0]); const [, href, ext] = X[i - n]; ext ? open(href, "_blank", "noopener") : (location.href = href); };
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const all = R.flatMap(r => r.rows.filter(x => x[0])); // every row you can pick: one selection runs through all three boxes
+let sel = 0, cmd = "", greets = false;
+const go = x => { x[4] ? open(x[3], "_blank", "noopener") : (location.href = x[3]); };
+// ╔═[ ORBLAB ]════════════════════════ art ═╗ : a room's name on the left of its top edge, what it is on the right
+function edge(l, r, title, tag) {
+  const a = "═[ " + title + " ]", b = tag ? " " + tag + " ═" : "";
+  return `<span class=c>${l}═[ </span><span class=w>${title}</span><span class=c> ]${"═".repeat(W - a.length - b.length)}</span>` +
+    (tag ? `<span class=m> ${tag} </span><span class=c>═</span>` : "") + `<span class=c>${r}</span>\n`;
+}
 function draw() {
-  list.innerHTML = "";
-  T.forEach(([n, name, size, len], i) => {
-    const a = document.createElement(n ? "a" : "span");
-    a.className = "row" + (n ? "" : " soon") + (i === sel && n ? " on" : "");
-    a.innerHTML = "<span class=c>║</span><span class=in> " + (i === sel && n ? "► " : "  ") + pad(n ? n + "  " + name : "    " + name, 30) + pad(size, 5) + pad(len, 7) + "</span><span class=c>║</span>";
-    if (n) { a.href = "/" + n + "/"; a.onmouseenter = () => { sel = i; draw(); }; }
-    list.appendChild(a);
+  let h = "", i = 0;
+  R.forEach((r, ri) => {
+    h += edge(ri ? "╠" : "╔", ri ? "╣" : "╗", r.title, r.tag);
+    if (r.sub) h += `<span class=c>║</span><span class=d> ${esc(pad(r.sub, W - 1))}</span><span class=c>║</span>\n`;
+    for (const [code, name, meta = "", href, ext] of r.rows) {
+      const on = code && i === sel;
+      const body = " " + (on ? "► " : "  ") + `<span class=k>${esc(pad(code || "", 5))}</span>` + esc(pad(name, 27)) + esc(pad(meta, W - 35));
+      h += code ? `<a class="row${on ? " on" : ""}" data-i=${i++} href="${esc(href)}"${ext ? " target=_blank rel=noopener" : ""}><span class=c>║</span><span class=in>${body}</span><span class=c>║</span></a>`
+                : `<span class="row soon"><span class=c>║</span>${body}<span class=c>║</span></span>`;
+    }
   });
-  more.innerHTML = ""; const n = live().length;
-  X.forEach(([label, href, ext], i) => {
-    const a = document.createElement("a"), on = sel === n + i;
-    a.className = "row" + (on ? " on" : ""); a.href = href; if (ext) { a.target = "_blank"; a.rel = "noopener"; }
-    a.innerHTML = "<span class=c>║</span><span class=in> " + (on ? "► " : "  ") + pad(label, 42).replace(/[<>]/g, c => c == "<" ? "&lt;" : "&gt;") + "</span><span class=c>║</span>";
-    a.onmouseenter = () => { sel = n + i; draw(); }; more.appendChild(a);
-  });
+  rooms.innerHTML = h + `<span class=c>╚${"═".repeat(W)}╝</span>`;
+  for (const a of rooms.querySelectorAll("a.row")) a.onmouseenter = () => { if (sel != +a.dataset.i) { sel = +a.dataset.i; draw(); } };
 }
 const say = s => { out.textContent = s + "\n"; };
-// The prompt is real (the series' easter egg, like the DOS screen at the end of each track): DIR, VER, CLS, HELP, a track number,
-// or anything else for the classic answer.
-// Intent, not just syntax: "load track 01", "play the zeta one", "run TRACK02.EXE", "start riemann", "surprise me" all work.
+// The prompt is real (the series' easter egg, like the DOS screen at the end of each track): DIR, VER, CLS, HELP, GREETS,
+// a track number, or what you want in words: "load track 01", "play the zeta one", "run QUE", "the map one", "surprise me".
 const NUM = { ONE: 1, FIRST: 1, TWO: 2, SECOND: 2, THREE: 3, THIRD: 3 };
-const VERB = /^(LOAD|PLAY|RUN|START|OPEN|LAUNCH|GO|SHOW|WATCH|LISTEN|PUT|SPIN|CD|EXEC|BOOT)$/;
+const VERB = /^(LOAD|PLAY|RUN|START|OPEN|LAUNCH|GO|SHOW|WATCH|LISTEN|PUT|SPIN|CD|EXEC|BOOT|SOLVE|TRY)$/;
 const FILL = /^(UP|ON|ME|TO|THE|A|AN|PLEASE|PLZ|TRACK|TRACKS|SONG|TUNE|DEMO|INTRO|ONE|THAT|IT|LETS|LET|S|I|WANT|WANNA|HEAR|SEE|COULD|YOU|CAN|EXE|COM|BAT|NUMBER|NO)$/;
-const live = () => T.filter(t => t[0]);
+const pages = () => all.filter(x => x[5]); // the rows that are pages here (tracks and ideas), not the extras
+const tracks = () => R[0].rows.filter(x => x[0]);
+const isTrack = x => /^\d+$/.test(x[0]);
+const file = x => isTrack(x) ? "TRACK" + x[0] + ".EXE" : x[0] + ".COM";
 function intent(u) {
   const w = u.replace(/[^A-Z0-9 ]/g, " ").replace(/TRACK(\d+)/g, "TRACK $1").split(/\s+/).filter(Boolean);
   if (!w.length) return null;
-  if (w.some(x => /^(RANDOM|SURPRISE|SHUFFLE|ANY|WHATEVER)$/.test(x))) return live()[Math.floor(Math.random() * live().length)];
-  if (w.some(x => /^(LATEST|NEWEST|NEW|LAST)$/.test(x))) return live()[live().length - 1];
-  const pick = n => live().find(t => +t[0] === n);
-  for (const x of w) if (/^\d+$/.test(x) && pick(+x)) return pick(+x);        // digits win: "01", "track 2"
+  if (w.some(x => /^(RANDOM|SURPRISE|SHUFFLE|ANY|WHATEVER)$/.test(x))) return pages()[Math.floor(Math.random() * pages().length)];
+  if (w.some(x => /^(LATEST|NEWEST|NEW|LAST)$/.test(x))) return tracks()[tracks().length - 1];
+  const pick = n => tracks().find(t => +t[0] === n);
+  for (const x of w) if (/^\d+$/.test(x) && pick(+x)) return pick(+x);           // digits win: "01", "track 2"
   const words = w.filter(x => !VERB.test(x) && !FILL.test(x));
-  let best = null, score = 0;                                                    // then names: "zeta", "the orb one"
-  for (const t of live()) { const k = (t[4] || t[1]).toUpperCase().split(" "); const sc = words.filter(x => x.length > 2 && k.some(y => y.startsWith(x))).length; if (sc > score) { best = t; score = sc; } }
+  let best = null, score = 0;                                                      // then names: "zeta", "the map one", "que"
+  for (const t of pages()) { const k = (t[5] + " " + t[0] + " " + t[1]).toUpperCase().split(" "); const sc = words.filter(x => x.length > 2 && k.some(y => y.startsWith(x))).length; if (sc > score) { best = t; score = sc; } }
   if (best) return best;
-  for (const x of w) if (NUM[x] && pick(NUM[x])) return pick(NUM[x]);           // then number words: "play two"
+  for (const x of w) if (NUM[x] && pick(NUM[x])) return pick(NUM[x]);             // then number words: "play two"
   return null;
 }
 function run(c) {
   const u = c.trim().toUpperCase();
   if (!u) return;
-  if (u === "DIR" || u === "LS" || u === "LIST") return say(live().map(t => "TRACK" + t[0] + "    EXE   " + t[2] + "   " + t[1]).join("\n") + "\n        " + live().length + " file(s)");
-  if (u === "VER") return say("SYNJA-DOS Version 1.0   (c) synja");
+  if (u === "DIR" || u === "LS" || u === "LIST") return say(pages().map(t => pad(file(t), 14) + t[1]).join("\n") + "\n        " + pages().length + " file(s)");
+  if (u === "VER") return say("SYNJA-DOS Version 2.0   (c) synja   two rooms: art and ideas");
   if (u === "CLS" || u === "CLEAR") return say("");
-  if (u === "HELP" || u === "?") return say("type what you want: \"load track 01\", \"play zeta\", \"run TRACK02\", \"surprise me\"\nDIR  list    VER  version    CLS  clear    the videos, downloads and source are in the box under the tracks");
+  if (u === "HELP" || u === "?") return say("type what you want: \"load track 01\", \"play zeta\", \"run QUE\", \"surprise me\"\nDIR  list    VER  version    CLS  clear");
   if (u === "SYNJA") return say("watch from your ears, listen from your eyes");
-  if (u === "EXIT" || u === "QUIT") return say("there is no escape from the jukebox. pick a track.");
+  if (u === "GREETS" || u === "GREETZ") { greets = true; return say("greets are go. watch the scroller."); }
+  if (u === "EXIT" || u === "QUIT") return say("there is no escape from the menu. pick something.");
   // Bare numbers are the catalogue: 0X now, XX later. A number with no track yet says so instead of "Bad command".
   const m = /^(?:TRACK\s*)?0*(\d{1,2})(?:\.EXE)?$/.exec(u);
-  if (m && !live().some(t => +t[0] === +m[1])) return say("TRACK" + String(+m[1]).padStart(2, "0") + ".EXE  not released yet. watch this space.");
+  if (m && !tracks().some(t => +t[0] === +m[1])) return say("TRACK" + String(+m[1]).padStart(2, "0") + ".EXE  not released yet. watch this space.");
   const hit = intent(u);
-  if (hit) { say("Loading TRACK" + hit[0] + ".EXE  (" + hit[1] + ") ..."); return setTimeout(() => play(hit[0]), 450); }
+  if (hit) { say("Loading " + file(hit) + "  (" + hit[1] + ") ..."); return setTimeout(() => go(hit), 450); }
   say("Bad command or file name");
 }
 addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const n = T.filter(t => t[0]).length + X.length;
+  const n = all.length;
   if (e.key === "ArrowDown") { sel = (sel + 1) % n; draw(); e.preventDefault(); }
   else if (e.key === "ArrowUp") { sel = (sel + n - 1) % n; draw(); e.preventDefault(); }
-  else if (e.key === "Enter") { if (cmd) { run(cmd); cmd = ""; } else go(sel); }
+  else if (e.key === "Enter") { if (cmd) { run(cmd); cmd = ""; } else go(all[sel]); }
   else if (e.key === "Backspace") cmd = cmd.slice(0, -1);
   else if (e.key === "Escape") cmd = "";
   else if (e.key.length === 1 && cmd.length < 32) cmd += e.key;
   typed.textContent = cmd;
 });
 draw();
+
+// The demo bits: a three-layer starfield behind everything and a sine scroller along the bottom. Both stand still for
+// reduced motion, and the per-frame step is capped so a backgrounded tab picks up where it was instead of jumping.
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const sky = document.getElementById("sky"), g = sky.getContext("2d"), scroll = document.getElementById("scroll");
+const stars = Array.from({ length: 160 }, (_, i) => ({ x: Math.random(), y: Math.random(), z: 1 + i % 3 }));
+const MSG = "      *** synja presents: the menu ***   ORBLAB is the art: demos where the sound and the picture come out of one set of equations ...   THINKABOT is the ideas: things you can poke, and they poke back ...   every byte is open source, read it on github ...   type HELP at the prompt ...   ";
+const GREETS = "      greets fly out to: everyone who reads the source ... the 16K crowd ... the riemann zeros ... mandelbrot and julia ... anyone still typing at a DOS prompt ... and you, for reading the scroller to the end   ";
+let text = "", spans = [], x0 = 0, last = 0, cw = 10;
+function setText(t) {
+  text = t; scroll.textContent = "";
+  spans = [...t].map(ch => { const s = document.createElement("span"); s.textContent = ch; scroll.appendChild(s); return s; });
+  cw = (spans[1].offsetLeft - spans[0].offsetLeft) || 10; x0 = still ? 16 : innerWidth * 0.55;
+}
+function size() { sky.width = innerWidth * devicePixelRatio; sky.height = innerHeight * devicePixelRatio; }
+function frame(t) {
+  const dt = Math.min(0.05, (t - last) / 1000 || 0); last = t;
+  g.fillStyle = "#000"; g.fillRect(0, 0, sky.width, sky.height);
+  for (const s of stars) {
+    if (!still) s.x = (s.x - dt * 0.012 * s.z * s.z + 1) % 1;
+    g.fillStyle = ["", "#335", "#77a", "#ddf"][s.z];
+    const r = s.z * devicePixelRatio * 0.8; g.fillRect(s.x * sky.width, s.y * sky.height, r, r);
+  }
+  if (still) return;
+  if (greets && text !== GREETS) setText(GREETS);
+  x0 -= dt * 90;
+  if (x0 < -text.length * cw) { if (greets && text === GREETS) { greets = false; setText(MSG); } else x0 = innerWidth; }
+  spans.forEach((s, i) => {
+    const x = x0 + i * cw;
+    if (x < -cw || x > innerWidth + cw) { s.style.visibility = "hidden"; return; }
+    s.style.visibility = "visible";
+    s.style.transform = `translate(${x0}px, ${Math.sin(t / 380 + i * 0.28) * 7}px)`;
+    s.style.color = `hsl(${(300 - i * 4 + t / 20) % 360} 100% 70%)`;
+  });
+  requestAnimationFrame(frame);
+}
+addEventListener("resize", () => { size(); if (still) frame(0); });
+size(); setText(MSG);
+if (still) { spans.forEach(s => { s.style.transform = "translateX(16px)"; s.style.color = "#f5f"; }); frame(0); } else requestAnimationFrame(frame);
 </script>
