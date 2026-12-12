@@ -42,12 +42,12 @@ const RECENT = [
   ["PHN", "thephenom.app", "phenom", "https://thephenom.app"],
   ["MLT", "molten.art", "molten", "https://molten.art"],
   ["TAG", "tagalong.shop", "tagalong", "https://tagalong.shop/"],
-  ["DMX", "dropmix controller", "dropmix ableton live harmony github", "https://github.com/jonathanhart/harmony"],
 ];
-// GITHUB: the code behind both rooms (all of it open source).
+// GITHUB: the code behind the rooms, and the DropMix controller (all of it open source).
 const SOURCES = [
   ["SRC", "orblab: the art's code", "https://github.com/jonathanhart/orblab", 1],
   ["SRC", "thinkabot: the ideas' code", "https://github.com/jonathanhart/thinkabot", 1],
+  ["DMX", "dropmix controller", "https://github.com/jonathanhart/harmony", 1], // DropMix board as an Ableton Live controller
 ];
 const slogan = "watch from your ears, listen from your eyes";
 const og = (title: string, desc: string, url: string, img = "https://synja.com/og.jpg") =>
@@ -75,7 +75,7 @@ const ROOMS = [
     rows: THINK.map(i => [i.code, i.name, i.meta, i.href, 0, i.keys]) },
   { title: "RECENT", tag: "work", sub: "live projects out in the world",
     rows: RECENT.map(([code, site, name, href]) => [code, site, "", href, 1, name + " " + site + " recent work"]) },
-  { title: "GITHUB", tag: "code", sub: "every line of it, open source", rows: SOURCES.map(([code, label, href, ext]) => [code, label, "", href, ext, "github source code git repo"]) },
+  { title: "GITHUB", tag: "code", sub: "every line of it, open source", rows: SOURCES.map(([code, label, href, ext]) => [code, label, "", href, ext, "github source code git repo" + (code == "DMX" ? " dropmix ableton live harmony" : "")]) },
   { title: "ME", tag: "", sub: "", rows: ME.map(([code, label, href, ext]) => [code, label, "", href, ext, ""]) },
 ];
 const menuPage = (await Bun.file(`${dir}/jukebox.html`).text()).replace("/*ROOMS*/", JSON.stringify(ROOMS)).replace("<!--OG-->", og("synja", `${slogan}. Everything synja: art in ORBLAB, interactive ideas in THINKABOT.`, "https://synja.com/menu/"));
