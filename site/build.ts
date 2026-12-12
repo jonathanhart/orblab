@@ -1,9 +1,8 @@
 // bun site/build.ts: builds synja.com into site/public/.
-//   /        the home: the thinkabot map puzzle (since 2026-12-11; Track 05 before, Track 03 before that), with the synja logo
-//            top right leading to the menu
-//   /que/    the same puzzle at its first address (links already shared point here)
-//   /menu/   the menu (site/jukebox.html, also at /jukebox/ for old links): a 90s ANSI demo menu of everything live, in two rooms:
-//            ORBLAB (art: the tracks) and THINKABOT (interactive ideas), then the videos, downloads and sources (EXTRAS)
+//   /        the home: the menu (since 2026-12-12; the map puzzle, Track 05 and Track 03 before that)
+//   /menu/   the same menu (site/jukebox.html, also at /jukebox/ for old links): a 90s ANSI demo menu of everything live, in rooms:
+//            ORBLAB (art: the tracks), THINKABOT (interactive ideas), GITHUB (the sources), then the videos and downloads (ETC)
+//   /que/    the thinkabot map puzzle, with the synja logo top right leading to the menu
 //   /dl/     the macOS releases as zips (TRACKnn.zip from each track's build)
 //   /01/     Track 01's site page (demo/dist/track01.site.html, from `bun demo/build.ts --site`: the release plus drag and equations)
 //   /02/     Track 02's site page (track02/dist/track02.site.html, from `bun track02/build.ts --site`: the release plus drag)
@@ -33,9 +32,13 @@ const QUE = `${process.env.HOME}/thinkabot/out/common-ground`; // map.html + og.
 // The menu's last box: everything that is not a page of its own. [code, label, link, opens in a new tab]
 const ZIPS = ["03", "05"]; // tracks with a macOS release zip, served from /dl/
 const EXTRAS = [
+  ["_CV", "jonathan hart on LinkedIn", "https://www.linkedin.com/in/jonathan-hart/", 1],
   ...TRACKS.filter(t => (t as { video?: string }).video).map(t => ["VID", `${t.n}  the video (1080p)`, (t as { video?: string }).video!, 1]),
   ...ZIPS.map(n => ["ZIP", `TRACK${n}.zip  for macOS`, `/dl/TRACK${n}.zip`, 0]),
   ["WWW", "synja on YouTube", "https://www.youtube.com/@synja", 1],
+];
+// GITHUB: the code behind both rooms (all of it open source).
+const SOURCES = [
   ["SRC", "orblab: the art's code", "https://github.com/jonathanhart/orblab", 1],
   ["SRC", "thinkabot: the ideas' code", "https://github.com/jonathanhart/thinkabot", 1],
 ];
@@ -63,9 +66,11 @@ const ROOMS = [
     rows: [...TRACKS.map(t => [t.n, t.name, `${t.size} ${t.len}`, `/${t.n}/`, 0, t.keys]), [null, "--- coming soon ---"]] },
   { title: "THINKABOT", tag: "ideas", sub: "ideas you can poke, and they poke back",
     rows: THINK.map(i => [i.code, i.name, i.meta, i.href, 0, i.keys]) },
+  { title: "GITHUB", tag: "code", sub: "every line of it, open source", rows: SOURCES.map(([code, label, href, ext]) => [code, label, "", href, ext, "github source code git repo"]) },
   { title: "ETC", tag: "", sub: "", rows: EXTRAS.map(([code, label, href, ext]) => [code, label, "", href, ext, ""]) },
 ];
 const menuPage = (await Bun.file(`${dir}/jukebox.html`).text()).replace("/*ROOMS*/", JSON.stringify(ROOMS)).replace("<!--OG-->", og("synja", `${slogan}. Everything synja: art in ORBLAB, interactive ideas in THINKABOT.`, "https://synja.com/menu/"));
+await Bun.write(`${dir}/public/index.html`, menuPage.replace(`content="https://synja.com/menu/"`, `content="https://synja.com/"`)); // the home (since 2026-12-12)
 await Bun.write(`${dir}/public/menu/index.html`, menuPage);
 await Bun.write(`${dir}/public/jukebox/index.html`, menuPage.replace(`content="https://synja.com/menu/"`, `content="https://synja.com/jukebox/"`));
 
@@ -78,8 +83,7 @@ if (!que.includes("<body>")) throw new Error(`no <body> in ${QUE}/map.html`);
 const withLogo = que.replace("<body>", "<body>" + sjy);
 await Bun.write(`${dir}/public/que/index.html`, withLogo);
 await Bun.write(`${dir}/public/que/og.png`, Bun.file(`${QUE}/og.png`));
-await Bun.write(`${dir}/public/index.html`, withLogo.replaceAll(`content="https://synja.com/que/"`, `content="https://synja.com/"`));
-console.log(`site/public/index.html ${withLogo.length} bytes (home: the puzzle)`);
+console.log(`site/public/que/index.html ${withLogo.length} bytes (the puzzle)`);
 await Bun.write(`${dir}/public/og.jpg`, Bun.file(`${dir}/static/og.jpg`));
 for (const n of ZIPS) { const z = Bun.file(`${root}/track${n}/dist/TRACK${n}.zip`); if (!(await z.exists())) throw new Error(`no TRACK${n}.zip: run \`bun track${n}/build.ts\` first`); await Bun.write(`${dir}/public/dl/TRACK${n}.zip`, z); }
 await Bun.write(`${dir}/public/logo.png`, Bun.file(`${dir}/static/logo.png`)); // the synja tag, pegged bottom right on every track page (menu.html) and top right on the home; a click on it opens the menu

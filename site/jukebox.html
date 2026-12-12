@@ -33,7 +33,7 @@ pre{margin:0;white-space:pre;font:inherit}
 <span id=out></span>C:\SYNJA&gt; <span id=typed></span><span id=cur>_</span></pre></div>
 <div id=scroll aria-hidden=true></div>
 <script>
-// The rooms come from site/build.ts (ROOMS): ORBLAB is the art, THINKABOT the interactive ideas, ETC everything else.
+// The rooms come from site/build.ts (ROOMS): ORBLAB is the art, THINKABOT the interactive ideas, GITHUB the sources, ETC everything else.
 // A row is [code, name, meta, link, opens in a new tab, prompt keywords]; a null code can't be picked.
 const R = /*ROOMS*/;
 const W = 45; // the boxes' inner width, in characters
@@ -92,7 +92,7 @@ function run(c) {
   const u = c.trim().toUpperCase();
   if (!u) return;
   if (u === "DIR" || u === "LS" || u === "LIST") return say(pages().map(t => pad(file(t), 14) + t[1]).join("\n") + "\n        " + pages().length + " file(s)");
-  if (u === "VER") return say("SYNJA-DOS Version 2.0   (c) synja   two rooms: art and ideas");
+  if (u === "VER") return say("SYNJA-DOS Version 2.1   (c) synja   three rooms: art, ideas and code");
   if (u === "CLS" || u === "CLEAR") return say("");
   if (u === "HELP" || u === "?") return say("type what you want: \"load track 01\", \"play zeta\", \"run QUE\", \"surprise me\"\nDIR  list    VER  version    CLS  clear");
   if (u === "SYNJA") return say("watch from your ears, listen from your eyes");
