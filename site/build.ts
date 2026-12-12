@@ -42,6 +42,7 @@ const RECENT = [
   ["PHN", "thephenom.app", "phenom", "https://thephenom.app"],
   ["MLT", "molten.art", "molten", "https://molten.art"],
   ["TAG", "tagalong.shop", "tagalong", "https://tagalong.shop/"],
+  ["DMX", "dropmix controller", "dropmix ableton live harmony github", "https://github.com/jonathanhart/harmony"],
 ];
 // GITHUB: the code behind both rooms (all of it open source).
 const SOURCES = [
