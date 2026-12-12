@@ -197,7 +197,7 @@ void main() {
   for (int i = 0; i < 4; i++) {
     if (float(i) >= uAA) break;
     vec2 o = uAA < 1.5 ? vec2(0.0) : vec2(i == 1 || i == 3 ? 0.25 : -0.25, i >= 2 ? 0.25 : -0.25);   // 2×2 samples per pixel
-    vec2 uv = (gl_FragCoord.xy + o - 0.5 * uRes) / uRes.y;
+    vec2 uv = (gl_FragCoord.xy + o - 0.5 * uRes) / /*smin(uRes.x, */uRes.y/*s)*/;
     col += trace(mat2(cos(uRoll), sin(uRoll), -sin(uRoll), cos(uRoll)) * uv);   // the view rolls
   }
   col *= uBright / float(uAA);
@@ -210,7 +210,7 @@ void main() {
   // The lime voices are the lead: they punch on every beat (a flash and a swell that falls through the
   // beat) and burn hot. The purple voices work for them: drawn first, underneath, thinner and darker
   // in the core but with a wide violet glow, the bed the lime sits on, breathing on the off-beat.
-  vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
+  vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / /*smin(uRes.x, */uRes.y/*s)*/;
   float on = exp(-fract(uBeat) * 5.0), off = exp(-fract(uBeat + 0.5) * 5.0), bass = exp(-max(uT - uHitT, 0.0) * 2.2);
   for (int p = 0; p < 2; p++) for (int q = 0; q < 2; q++) {
     // purples (1, 3) first, then limes (0, 2) over them; picked with a mask (WebGL 1 cannot index by a computed int)
@@ -235,21 +235,22 @@ void main() {
   // Compose the frame the way the page and the bounce do: the orb through the amber palette, screened
   // over the field (the orb is light on black), then the coloured note boxes over the top.
   vec2 q = gl_FragCoord.xy / uRes;
+  //#site q = 0.5 + (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y); float qin = step(max(abs(q.x - 0.5), abs(q.y - 0.5)), 0.5); // site: the square orb in the middle of a screen-shaped picture
   // Light rays, a radial blur: three passes, each averaging the image with a copy zoomed about the centre, add up
   // to the mean of eight zooms (the zoom to the power 0..7) of the sharp image; the rays are added onto it once.
-  float o = texture2D(uOrb, q).r, z = 1.0, ray = 0.0;
-  for (int i = 0; i < 8; i++) { ray += texture2D(uOrb, (q - 0.5) / z + 0.5).r; z *= uRay.x; }
+  float o = texture2D(uOrb, q).r/*s * qin*/, z = 1.0, ray = 0.0;
+  for (int i = 0; i < 8; i++) { ray += texture2D(uOrb, (q - 0.5) / z + 0.5).r/*s * step(max(abs(q.x - 0.5), abs(q.y - 0.5)) / z, 0.5)*/; z *= uRay.x; }
   o = clamp(o + uRay.y * ray / 8.0, 0.0, 1.0) * 4.0;
   vec3 p = mix(vec3(8, 4, 2), vec3(74, 34, 12), clamp(o, 0.0, 1.0));
   p = mix(p, vec3(190, 96, 32), clamp(o - 1.0, 0.0, 1.0));
   p = mix(p, vec3(255, 196, 120), clamp(o - 2.0, 0.0, 1.0));
   p = mix(p, vec3(255, 250, 236), clamp(o - 3.0, 0.0, 1.0)) / 255.0;
   col = 1.0 - (1.0 - p) * (1.0 - clamp(col, 0.0, 1.0));
-  vec4 f = texture2D(uFL, q);
+  vec4 f = texture2D(uFL, q)/*s * qin*/;
   float r = step(f.g * 2.0, f.r); // the red boxes add light; the green ones lie over the top
   gl_FragColor = vec4(mix(col * (1.0 - f.a) + f.rgb, col + f.rgb * 1.6, r) * uFade, 1.0);
   // The equations (site build): nine rows of 16 px in the top left of a 480 px picture, premultiplied, over everything; row i has opacity uE[i].
-  //#site vec2 eq = vec2(gl_FragCoord.x / uRes.x * 480.0 - 10.0, (1.0 - gl_FragCoord.y / uRes.y) * 480.0 - 12.0) / vec2(480.0, 144.0); float ea = 0.0;
+  //#site vec2 eq = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / min(uRes.x, uRes.y) * 480.0 - vec2(10.0, 12.0); eq = eq / vec2(480.0, 144.0); float ea = 0.0;
   //#site for (int i = 0; i < 9; i++) if (floor(eq.y * 9.0) == float(i)) ea = uE[i];
   //#site if (eq.x >= 0.0 && eq.x < 1.0 && eq.y >= 0.0 && eq.y < 1.0) gl_FragColor.rgb = gl_FragColor.rgb * (1.0 - texture2D(uEq, eq).a * ea * uFade) + texture2D(uEq, eq).rgb * ea * uFade;
 }

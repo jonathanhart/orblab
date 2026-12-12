@@ -91,7 +91,7 @@ async function font() {
 }
 
 const page = (js: string, site = false) =>
-  `<meta charset=utf-8><title>Track 01</title><style>body{margin:0;background:#000;overflow:hidden}canvas{position:fixed;inset:0;margin:auto;${site ? "touch-action:none;" : ""}width:min(100vw,100vh);height:min(100vw,100vh)}#k{width:min(100vw,133vh);height:min(75vw,100vh);image-rendering:pixelated}</style><canvas id=c width=480 height=480 hidden></canvas><canvas id=k width=720 height=400></canvas><script>${js}</script>`;
+  `<meta charset=utf-8>${site ? "<meta name=viewport content=\"width=device-width,initial-scale=1\">" : ""}<title>Track 01</title><style>body{margin:0;background:#000;overflow:hidden}canvas{position:fixed;inset:0;margin:auto;${site ? "touch-action:none;" : ""}width:min(100vw,100vh);height:min(100vw,100vh)}${site ? "#c{width:100vw;height:100vh;height:100dvh}" : ""}#k{width:min(100vw,133vh);height:min(75vw,100vh);image-rendering:pixelated}</style><canvas id=c width=480 height=480 hidden></canvas><canvas id=k width=720 height=400></canvas><script>${js}</script>`;
 
 const kb = (n: number) => (n / 1024).toFixed(2) + " KB";
 function sizes(name: string, html: string) {

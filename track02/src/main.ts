@@ -188,15 +188,15 @@ function draw(T: number, n: number, fade = 1) {
   const w1 = zq * Math.sin(T * 14.1347 * .25), w2 = zq * Math.sin(T * 21.022 * .25 + 1.3), nud = .004 * gG * kk;
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, ZW, ZH); gl.useProgram(field);
   gl.uniform3f(fC, ct, Math.ceil((Math.abs(ct) + 14) / 4) + 14, cX + .5); gl.uniform2f(fS, ZW, ZH); gl.drawArrays(gl.TRIANGLES, 0, 3);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, n, n); gl.useProgram(view);
-  gl.uniform2f(vR, n, n);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, n, /*sH2 || */n); gl.useProgram(view);
+  gl.uniform2f(vR, n, /*sH2 || */n);
   gl.uniform4f(vA, T, tc, fade, kick ? T % beat : -1);
   gl.uniform4f(vH, hage, hV[hi] || 0, hN[hi] || 0, Math.max(mi ? .9 * Math.exp(-ma / .25) : 0, li > 0 ? .9 * Math.exp(-(T - tl) / .25) : 0, bar >= SEC.outro ? .5 : bar >= SEC.climax || bar >= SEC.brk && bar < SEC.climax - 4 ? .25 : 0)); gl.uniform4f(vM, look, hr, fam, 0);
   gl.uniform4f(vY, w1, w2, gG, spinA); gl.uniform4f(vX, kk, rotA, cuw, rotB);
   { // the panel's size is the text's: crop [cw, y0, y1] px of its 1024x256 canvas, scaled so the type is half what it was (the centred one 60%); the ticker opposite
     const [cw, y0, y1] = eqC[Math.max(ei, 0)] || [1024, 0, 256], sc = (sd ? .37 : .59) / 1024, w = cw * sc, hh = (y1 - y0) * sc, tw2 = .3, th = .075;
-    gl.uniform4f(vL, sd < 0 ? .03 : sd ? .97 - w : (1 - w) / 2, (row == 1 ? .965 - hh : row ? .5 - hh / 2 : .035) + nud, w, hh); gl.uniform4f(vCr, cw / 1024, 1 - y1 / 256, 1 - y0 / 256, 0);
-    gl.uniform4f(vK, sd > 0 ? .03 : .97 - tw2, row == 1 ? .035 : .965 - th, tw2, th);
+    gl.uniform4f(vL, /*sedge(*/sd < 0 ? .03 : sd ? .97 - w : (1 - w) / 2/*s, w, AX)*/, /*sedge(*/(row == 1 ? .965 - hh : row ? .5 - hh / 2 : .035) + nud/*s, hh, AY, 1)*/, w, hh); gl.uniform4f(vCr, cw / 1024, 1 - y1 / 256, 1 - y0 / 256, 0);
+    gl.uniform4f(vK, /*sedge(*/sd > 0 ? .03 : .97 - tw2/*s, tw2, AX)*/, /*sedge(*/row == 1 ? .035 : .965 - th/*s, th, AY, 1)*/, tw2, th);
   }
   gl.uniform4f(vP, cX, cY, 0, 0); gl.uniform3f(vD, fx, fy, fz); gl.uniform3f(vW, ux, uy, uz); gl.uniform4fv(vN, UN); gl.uniform4fv(vTg, UT);
   //#site cYv = cY; siteFx(T, cX, ct, fx, fy, fz, ux, uy, uz, rx, ry, rz);
@@ -205,6 +205,9 @@ function draw(T: number, n: number, fade = 1) {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 let size = 1080;
+//#site let H2 = 0, AX = 1, AY = 1; // site: the picture takes the screen's shape (0: square) with the square's pixel count; AX, AY: the screen in units of its short side
+//#site const fit = () => { const a = Math.sqrt(Math.min(2.4, Math.max(innerWidth / innerHeight, 1 / 2.4))), b = size; cv.width = size = Math.round(b * a); cv.height = H2 = Math.round(b / a); const m = Math.min(size, H2); AX = size / m; AY = H2 / m; };
+//#site const edge = (x: number, w: number, A: number, top = 0) => { const c = x + w / 2 - .5; return Math.abs(c) < .1 ? x : x + Math.sign(c) * (A - 1) / 2 - (top && c > 0 ? 40 / Math.min(innerWidth, innerHeight) : 0); }; // a panel pinned to an edge of the square moves out to the screen's edge (a top one clear of the music button)
 const reset = () => { hi = ji = mi = tkT = tk = tagN = 0; ci = li = ei = si = -1; tagEv[0] = tagEv[1] = -1; };
 
 // ---------- the show ----------
@@ -239,7 +242,9 @@ async function compose() {
 let rst = false;
 function piece() {
   screenOf(cv);/*s lv[15] = 0; lv[21] = 1;*/
-  cv.width = cv.height = size = opts.hi ? 540 : 1080; reset(); draw(0, size);
+  cv.width = cv.height = size = opts.hi ? 540 : 1080;
+  //#site fit(); const s0 = opts.hi ? 540 : 1080; onresize = () => { size = s0; fit(); };
+  reset(); draw(0, size);
   const src = ctx.createBufferSource(), t0 = ctx.currentTime + 0.2;
   src.buffer = buf!; if (opts.snd < 2) src.connect(out);
   src.start(t0);

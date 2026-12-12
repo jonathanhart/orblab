@@ -91,18 +91,20 @@ hook.paint = (level, nf) => {
   gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 };
 let W2 = W; // the field's backing store (the orb buffers stay W)
+//#site let H2 = 0; // site: the picture takes the screen's shape (0: square) with the square's pixel count; the orb square sits in the middle, the field fills the rest
+//#site const fit = () => { const a = Math.sqrt(Math.min(2.4, Math.max(innerWidth / innerHeight, 1 / 2.4))); cv.width = W2 = Math.round(W * a); cv.height = H2 = Math.round(W / a); };
 let AA = 2; // rays per pixel on the hex field (the reference render used 4); the page drops to 1 if the frame rate can't hold
 
 /** Draw the frame for the sim's current tick (the orb is already in its buffers). */
 function show(fade = 1) {
   use(field); gl.bindBuffer(gl.ARRAY_BUFFER, tri); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   const t = S.t, rib = ribbons(t);
-  u("uRes", W2, W2); u("uT", t); u("uHitT", hitT()); u("uAA", AA); u("uKey", fieldKeyDeg());
+  u("uRes", W2, /*sH2 || */W2); u("uT", t); u("uHitT", hitT()); u("uAA", AA); u("uKey", fieldKeyDeg());
   u("uVoices", ...keysGlow(t)); u("uRibY", ...rib.y); u("uRibK", ...rib.k); u("uBeat", rib.beat); u("uPluck", ...plucks()); u("uKick", kickT());
   u("uBright", 0.75 * S.bass); u("uSpin", fieldSpin(t)/*s+ dr[0]*/); u("uPitch", fieldPitch(t)/*s+ dr[1]*/); u("uRoll", roll(t)); u("uCam", ...fieldCam(t)); u("uFade", fade); u("uRay", rayZoom(), S.rayGain);
   //#site eqUp(gl, tickNow() / 60);
   cells(0); u("uCp", 1); gl.bindFramebuffer(gl.FRAMEBUFFER, fboC); gl.viewport(0, 0, 256, 128); gl.drawArrays(gl.TRIANGLES, 0, 3);
-  cells(4); u("uCp", 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W2, W2); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  cells(4); u("uCp", 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W2, /*sH2 || */W2); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
 /** Run the sim up to tick `target`, drawing only what shows: the last ~20 ticks feed the light trails. */
@@ -163,6 +165,7 @@ async function compose() {
 /** Play the piece: the picture is drawn from the audio clock. Resolves true when it ends, false on a key press. */
 function piece() {
   screenOf(cv);
+  //#site fit(); onresize = fit;
   AA = opts.hi ? 1 : 2;
   reset(); first(); show();
   const src = ctx.createBufferSource(), t0 = ctx.currentTime + 0.2;

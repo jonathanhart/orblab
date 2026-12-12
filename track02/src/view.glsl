@@ -160,6 +160,7 @@ vec3 wires(vec3 ro,vec3 rd,vec3 S,out float wd,out vec2 wc){
 }
 void main(){
   vec2 uv=(gl_FragCoord.xy-.5*uRes)/uRes.y;
+//S uv=(gl_FragCoord.xy-.5*uRes)/min(uRes.x,uRes.y); // site: a screen-shaped picture, scaled by its short side
   //X float M=uM.x;
   float T=uA.x,g=max(uH.y*exp(-uH.x/.16),uH.w),bk=uA.w<0.?0.:exp(-uA.w/.14);
   // the picture tears only for a moment on a hit (no section floor: that left it chopped into slabs), in thin rows and small shifts
@@ -179,6 +180,7 @@ void main(){
   if(uA.w>=0.&&hs(uH.z)>.8&&g>.8&&uH.x<.07)c=1.-c;
   c*=1.-.3*dot(uv,uv);
   vec2 sc=gl_FragCoord.xy/uRes;
+//S sc=.5+(gl_FragCoord.xy-.5*uRes)/min(uRes.x,uRes.y); // site: the square's 0..1 sits in the middle, the screen reaches past it
 //S for(int i=0;i<12;i++){vec4 s=uSp[i];if(s.z>0.){vec2 d=(sc-s.xy)/vec2(s.z*2.67,s.z)+.5;if(d.x>0.&&d.x<1.&&d.y>0.&&d.y<1.){float cl=floor(s.w),al=s.w-cl;c+=vec3(.75,1,.95)*texture2D(uNm,vec2((mod(cl,uAt.x)+d.x)/uAt.x,1.-(floor(cl/uAt.x)+1.-d.y)/uAt.y)).a*al*1.4;}}}
   // the equations: a dark terminal panel over the top of the picture, the text typed on with a block cursor, split in colour and torn in rows on every hit
   // the equations: a dark glass panel just the size of the text, the text typed on with a block cursor, split in colour and torn in rows on every hit
