@@ -43,6 +43,7 @@ const RECENT = [
   ["IDL", "idleworship.me", "idle worship", "https://idleworship.me"],
   ["PHN", "thephenom.app", "phenom", "https://thephenom.app"],
   ["MLT", "molten.art", "molten", "https://molten.art"],
+  ["TAG", "tagalong.shop", "tagalong", "https://tagalong.shop/"],
 ];
 // GITHUB: the code behind both rooms (all of it open source).
 const SOURCES = [
