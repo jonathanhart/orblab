@@ -1,7 +1,7 @@
 // bun site/build.ts: builds synja.com into site/public/.
 //   /        the home: the menu (since 2026-12-12; the map puzzle, Track 05 and Track 03 before that)
 //   /menu/   the same menu (site/jukebox.html, also at /jukebox/ for old links): a 90s ANSI demo menu of everything live, in rooms:
-//            ORBLAB (art: the tracks), THINKABOT (interactive ideas), GITHUB (the sources), then the videos and downloads (ETC)
+//            ORBLAB (art: the tracks), THINKABOT (interactive ideas), RECENT (live projects elsewhere), GITHUB (the sources), then the videos and downloads (ETC)
 //   /que/    the thinkabot map puzzle, with the synja logo top right leading to the menu
 //   /dl/     the macOS releases as zips (TRACKnn.zip from each track's build)
 //   /01/     Track 01's site page (demo/dist/track01.site.html, from `bun demo/build.ts --site`: the release plus drag and equations)
@@ -37,6 +37,13 @@ const EXTRAS = [
   ...ZIPS.map(n => ["ZIP", `TRACK${n}.zip  for macOS`, `/dl/TRACK${n}.zip`, 0]),
   ["WWW", "synja on YouTube", "https://www.youtube.com/@synja", 1],
 ];
+// RECENT: live projects beyond synja, each opening in a new tab. [code, site (shown), name (for the prompt), link]
+const RECENT = [
+  ["UWD", "unitedwedance.tv", "united we dance", "https://www.unitedwedance.tv/"],
+  ["IDL", "idleworship.me", "idle worship", "https://idleworship.me"],
+  ["PHN", "thephenom.app", "phenom", "https://thephenom.app"],
+  ["MLT", "molten.art", "molten", "https://molten.art"],
+];
 // GITHUB: the code behind both rooms (all of it open source).
 const SOURCES = [
   ["SRC", "orblab: the art's code", "https://github.com/jonathanhart/orblab", 1],
@@ -66,6 +73,8 @@ const ROOMS = [
     rows: [...TRACKS.map(t => [t.n, t.name, `${t.size} ${t.len}`, `/${t.n}/`, 0, t.keys]), [null, "--- coming soon ---"]] },
   { title: "THINKABOT", tag: "ideas", sub: "ideas you can poke, and they poke back",
     rows: THINK.map(i => [i.code, i.name, i.meta, i.href, 0, i.keys]) },
+  { title: "RECENT", tag: "work", sub: "live projects out in the world",
+    rows: RECENT.map(([code, site, name, href]) => [code, site, "", href, 1, name + " " + site + " recent work"]) },
   { title: "GITHUB", tag: "code", sub: "every line of it, open source", rows: SOURCES.map(([code, label, href, ext]) => [code, label, "", href, ext, "github source code git repo"]) },
   { title: "ETC", tag: "", sub: "", rows: EXTRAS.map(([code, label, href, ext]) => [code, label, "", href, ext, ""]) },
 ];

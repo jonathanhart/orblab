@@ -92,7 +92,7 @@ function run(c) {
   const u = c.trim().toUpperCase();
   if (!u) return;
   if (u === "DIR" || u === "LS" || u === "LIST") return say(pages().map(t => pad(file(t), 14) + t[1]).join("\n") + "\n        " + pages().length + " file(s)");
-  if (u === "VER") return say("SYNJA-DOS Version 2.1   (c) synja   three rooms: art, ideas and code");
+  if (u === "VER") return say("SYNJA-DOS Version 2.1   (c) synja   four rooms: art, ideas, recent work and code");
   if (u === "CLS" || u === "CLEAR") return say("");
   if (u === "HELP" || u === "?") return say("type what you want: \"load track 01\", \"play zeta\", \"run QUE\", \"surprise me\"\nDIR  list    VER  version    CLS  clear");
   if (u === "SYNJA") return say("watch from your ears, listen from your eyes");
