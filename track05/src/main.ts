@@ -677,7 +677,15 @@ if (DEBUG && hs.length > 1) {
   addEventListener("error", e => post("/error", String(e.error?.stack || e.message))); addEventListener("unhandledrejection", e => post("/error", String(e.reason?.stack || e.reason)));
   // the picture with the HUD and the cards over it, as one image
   const shot = (type: string, q?: number) => { const k = document.createElement("canvas"), x = k.getContext("2d")!; k.width = W; k.height = H; x.drawImage(cv, 0, 0);
-    x.drawImage(hud, 0, 0, W, H); for (const c of [tc, ec]) if (+c.style.opacity > 0) { x.globalAlpha = +c.style.opacity; x.imageSmoothingEnabled = false; const s = Math.min(W, H); x.drawImage(c, (W - s) / 2, (H - s) / 2, s, s); } return k.toDataURL(type, q); };
+    if (!hs.includes("@reels")) x.drawImage(hud, 0, 0, W, H);
+    // @reels (an upright video for Instagram and Facebook): the HUD is laid out landscape (tools/video.ts sizes the window so), then its pieces
+    // go inside the apps' safe area, clear of the top 15% and the bottom 35% where their buttons and captions sit (and inside the feed's 4:5 crop)
+    else { const w = hud.width, h = hud.height, u = h / 60, S = W - 120, put = (sx: number, sy: number, sw: number, sh: number, dy: number, dw: number) => (x.drawImage(hud, sx, sy, sw, sh, 60, dy, dw, dw * sh / sw), dw * sh / sw);
+      const top = H * .155 + put(u, u * 1.5, u * 47, u * 5.2, H * .155, S) + 16; put(w - u * 39.8, u * 1.2, u * 39.6, u * 4.6, top, S * .9); // the puzzle line and switches, the equation under them
+      let y = H * .65; const up = (sx: number, sy: number, sw: number, sh: number, dw: number, gap: number) => { y -= dw * sh / sw + gap; put(sx, sy, sw, sh, y, dw); };
+      up(u * 2, h - u * 3.4, w - u * 18.5, u * 1.6, S, 0); up(u * 2, h - u * 5.3, u * 14, u * 1.7, S * .4, 6); up(w - u * 28.2, h - u * 9.9, u * 28, u * 6.3, S * .8, 20); // the rules and how many are kept, find/check
+      up(w / 2 - u * 26, h * .82 - u * .3, u * 52, u * 2.2, S, 16); } // the oracle (now and then)
+    for (const c of [tc, ec]) if (+c.style.opacity > 0) { x.globalAlpha = +c.style.opacity; x.imageSmoothingEnabled = false; const s = Math.min(W, H); x.drawImage(c, (W - s) / 2, (H - s) / 2, s, s); } return k.toDataURL(type, q); };
   const size = () => { const [a, b] = (hs.split("@")[1] || "1280x720").split("x").map(Number); hud.style.width = a / devicePixelRatio + "px"; return [a, b]; };
   // #frames=10,30,50[@WxH][@spin,tilt,zoom]: those instants as PNGs, optionally from where a viewer has turned the camera
   if (hs.startsWith("#frames=")) (async () => { const [w, h] = size(), v = (hs.split("@")[2] || "0,0,0").split(",").map(Number); drag.a = v[0]; drag.p = v[1]; drag.z = v[2]; for (const t of hs.slice(8).split("@")[0].split(",").map(Number)) { draw(t, w, h); await post(`/frame?t=${t}`, shot("image/png").split(",")[1]); } })();

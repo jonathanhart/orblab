@@ -34,8 +34,8 @@ try {
     return new Response("ok", { headers: cors });
   } });
   web = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async req => { const f = Bun.file(`${dir}/dist${new URL(req.url).pathname}`); return (await f.exists()) ? new Response(f) : new Response("", { status: 404 }); } });
-  chrome = Bun.spawn(["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--headless=new", `--user-data-dir=${prof}`, "--enable-gpu",
-    `http://127.0.0.1:${web.port}/track05.debug.html?r=${stamp}&seed=${SEED}#video=${fps}@${pw * SS}x${ph * SS}@${secs}`], { stdout: "ignore", stderr: "ignore" });
+  chrome = Bun.spawn(["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--headless=new", `--user-data-dir=${prof}`, "--enable-gpu", process.env.REELS ? "--window-size=1920,1080" : `--window-size=${pw},${ph}`,
+    `http://127.0.0.1:${web.port}/track05.debug.html?r=${stamp}&seed=${SEED}#video=${fps}@${pw * SS}x${ph * SS}@${secs}${process.env.REELS ? "@reels" : ""}`], { stdout: "ignore", stderr: "ignore" });
   const timer = setTimeout(() => finish("timeout"), 3 * 3600 * 1000);
   const result = await done; clearTimeout(timer);
   enc.stdin.end(); await enc.exited;
